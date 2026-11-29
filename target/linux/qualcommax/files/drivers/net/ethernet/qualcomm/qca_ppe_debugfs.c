@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later OR MIT
 /* Copyright (c) 2026 Julius Bairaktaris <julius@bairaktaris.de> */
-/* Read-only dumps of the PPE's hardware counters.
- *
- * The driver switches most of these on at probe and reads none of them back,
- * so every question about where a frame stopped has so far been answered with
- * devmem. Nothing here writes hardware, not even the tables the hardware lets
- * a host clear.
+/* Read-only dumps of the PPE's hardware counters, for locating the stage that
+ * stopped a frame. Nothing here writes hardware, not even the tables the
+ * hardware lets a host clear.
  */
 
 #include <linux/bitfield.h>
@@ -14,9 +11,6 @@
 #include <linux/seq_file.h>
 
 #include "qca_ppe.h"
-
-/* Every packet-and-byte counter table below is three words wide. */
-#define PPE_CNT_WORDS		3
 
 /* The counter tables share one shape: a 32-bit packet count followed by a
  * 40-bit byte count, both straddling word boundaries.
@@ -61,8 +55,7 @@ DEFINE_SHOW_ATTRIBUTE(ppe_l3_interface);
 
 /* The ingress policer's own view of what it did to a port's traffic. Red is the
  * colour a token-bucket overrun is painted and the packets counted there are
- * the ones it dropped, which until now was inferred from the throughput that
- * came out the other side.
+ * the ones it dropped.
  */
 static int ppe_policer_show(struct seq_file *s, void *data)
 {
@@ -93,7 +86,7 @@ DEFINE_SHOW_ATTRIBUTE(ppe_policer);
 
 /* Why frames left the datapath. A CPU code says which exception handed the
  * frame to the host; a drop code says which stage discarded it, and is the
- * only counter that names the stage. Drop code zero means no drop reason.
+ * only counter that names the stage.
  */
 static int ppe_drop_code_show(struct seq_file *s, void *data)
 {
@@ -116,13 +109,12 @@ static int ppe_drop_code_show(struct seq_file *s, void *data)
 		if (i < PPE_CPU_CODE_ENTRIES)
 			seq_printf(s, "cpu  %-4u -    %llu %llu\n", i, pkts,
 				   bytes);
-		else {
-			u32 code = (i - PPE_CPU_CODE_ENTRIES) / PPE_DROP_CODE_PORTS;
-			u32 port = (i - PPE_CPU_CODE_ENTRIES) % PPE_DROP_CODE_PORTS;
-
-			seq_printf(s, "%-4s %-4u %-4u %llu %llu\n",
-				   code ? "drop" : "none", code, port, pkts, bytes);
-		}
+		else
+			seq_printf(s, "drop %-4u %-4u %llu %llu\n",
+				   (i - PPE_CPU_CODE_ENTRIES) /
+				   PPE_DROP_CODE_PORTS,
+				   (i - PPE_CPU_CODE_ENTRIES) %
+				   PPE_DROP_CODE_PORTS, pkts, bytes);
 	}
 
 	return 0;
@@ -130,8 +122,7 @@ static int ppe_drop_code_show(struct seq_file *s, void *data)
 DEFINE_SHOW_ATTRIBUTE(ppe_drop_code);
 
 /* What each egress queue has transmitted and what it is holding right now.
- * Depth in buffers is the direct readout of standing queue occupancy, which
- * has so far only been inferred from the latency it causes.
+ * Depth in buffers is the standing queue occupancy.
  */
 static int ppe_queues_show(struct seq_file *s, void *data)
 {
@@ -434,6 +425,7 @@ static int ppe_acl_show(struct seq_file *s, void *data)
 	return 0;
 }
 DEFINE_SHOW_ATTRIBUTE(ppe_acl);
+DEFINE_SHOW_ATTRIBUTE(ppe_aqm);
 
 void ppe_debugfs_init(struct qca_ppe_priv *priv)
 {
@@ -455,6 +447,7 @@ void ppe_debugfs_init(struct qca_ppe_priv *priv)
 	debugfs_create_file("egress", 0400, priv->debugfs, priv,
 			    &ppe_egress_fops);
 	debugfs_create_file("acl", 0400, priv->debugfs, priv, &ppe_acl_fops);
+	debugfs_create_file("aqm", 0400, priv->debugfs, priv, &ppe_aqm_fops);
 }
 
 void ppe_debugfs_exit(struct qca_ppe_priv *priv)

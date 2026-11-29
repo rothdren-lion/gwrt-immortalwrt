@@ -31,7 +31,6 @@
 #include <linux/regulator/consumer.h>
 #include <linux/rtnetlink.h>
 #include <linux/seq_file.h>
-#include <linux/sysfs.h>
 #include <linux/soc/qcom/qca_edma.h>
 #include <linux/soc/qcom/qca_ppe.h>
 
@@ -888,22 +887,16 @@ static int nss_core_boot(struct nss_core *core)
 	 * the host everything it receives.
 	 */
 	ret = qca_edma_cpu_queues_to_ring(core->conduit, 0);
-	if (ret) {
+	if (ret)
 		dev_err(core->dev, "CPU queues not moved to ring 0: %d\n", ret);
-		goto halt;
-	}
 
 	ret = qca_ppe_fw_booted(core->conduit);
-	if (ret) {
+	if (ret)
 		dev_err(core->dev, "PPE tables not restored: %d\n", ret);
-		goto halt;
-	}
 
 	ret = qca_ppe_fw_carrier_set(core->conduit, nss_flow_is_ours);
-	if (ret) {
+	if (ret)
 		dev_err(core->dev, "flows not steered to the firmware: %d\n", ret);
-		goto halt;
-	}
 
 	nss_pool_configure(core);
 	nss_accel_in_core(core);
@@ -913,10 +906,6 @@ static int nss_core_boot(struct nss_core *core)
 	nss_bridge_start(core);
 
 	return 0;
-
-halt:
-	nss_core_halt(core);
-	return ret;
 
 free:
 	nss_mem_free_all(core);
@@ -949,21 +938,6 @@ void nss_core_fault(struct nss_core *core)
 	qca_edma_cpu_queues_to_host(core->conduit);
 	core->faulted = true;
 	schedule_work(&core->restart);
-}
-
-/* An authorization message failed. Stop the processor synchronously, but
- * retain shared DMA until WLAN reset has stopped every radio using it.
- */
-void nss_core_block(struct nss_core *core)
-{
-	guard(mutex)(&core->lock);
-	WRITE_ONCE(core->up, false);
-	if (!core->loaded)
-		return;
-	dev_err(core->dev, "authorization failed; halting offload until reboot\n");
-	writel(1, core->nphys + NSS_CORE_RESET_CTRL);
-	readl(core->nphys + NSS_CORE_RESET_CTRL);
-	nss_core_fault(core);
 }
 
 /* The WLAN driver has described its rings again. */
@@ -1355,65 +1329,6 @@ static int nss_region_get(struct nss_core *core)
 	return nss_aux_clocks_get(core, cmn);
 }
 
-static ssize_t boot_show(struct device *dev, struct device_attribute *attr,
-			 char *buf)
-{
-	u64 running;
-
-	nss_boot_get(dev_get_drvdata(dev), &running);
-	return sysfs_emit(buf, "%llu\n", running);
-}
-
-static ssize_t boot_store(struct device *dev, struct device_attribute *attr,
-			  const char *buf, size_t count)
-{
-	bool value;
-	int ret = kstrtobool(buf, &value);
-
-	if (!ret)
-		ret = nss_boot_set(dev_get_drvdata(dev), value);
-	return ret ? ret : count;
-}
-static DEVICE_ATTR_RW(boot);
-
-static ssize_t wifi_start_store(struct device *dev,
-			       struct device_attribute *attr,
-			       const char *buf, size_t count)
-{
-	struct seq_file s = {};
-	bool value;
-	int ret = kstrtobool(buf, &value);
-
-	if (ret || !value)
-		return -EINVAL;
-	ret = nss_wifili_start(&s);
-	return ret ? ret : count;
-}
-static DEVICE_ATTR_WO(wifi_start);
-
-static ssize_t state_show(struct device *dev, struct device_attribute *attr,
-			  char *buf)
-{
-	return nss_wifili_state(dev_get_drvdata(dev), buf);
-}
-static DEVICE_ATTR_RO(state);
-
-static ssize_t flow_stats_show(struct device *dev,
-			      struct device_attribute *attr, char *buf)
-{
-	return nss_flow_summary(buf);
-}
-static DEVICE_ATTR_RO(flow_stats);
-
-static struct attribute *nss_attrs[] = {
-	&dev_attr_boot.attr,
-	&dev_attr_wifi_start.attr,
-	&dev_attr_state.attr,
-	&dev_attr_flow_stats.attr,
-	NULL,
-};
-ATTRIBUTE_GROUPS(nss);
-
 static int nss_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -1452,10 +1367,6 @@ static int nss_probe(struct platform_device *pdev)
 	ret = of_property_read_u32(dev->of_node, "qcom,id", &core->id);
 	if (ret)
 		return dev_err_probe(dev, ret, "no qcom,id\n");
-
-	/* WiFiLi and the flow engines currently bind one core. */
-	if (core->id)
-		return dev_err_probe(dev, -EOPNOTSUPP, "only NSS core 0 is supported\n");
 
 	ret = of_property_read_u32(dev->of_node, "qcom,load-addr", &load_addr);
 	if (ret)
@@ -1533,19 +1444,16 @@ static int nss_probe(struct platform_device *pdev)
 	debugfs_create_file("boot", 0600, core->debugfs, core, &nss_boot_fops);
 	debugfs_create_file("fault", 0200, core->debugfs, core, &nss_fault_fops);
 	debugfs_create_file("log", 0400, core->debugfs, core, &nss_log_fops);
-	if (IS_ENABLED(CONFIG_NSS_WIFI_DEBUG))
-		debugfs_create_file("msg_probe", 0400, core->debugfs, core,
-				    &nss_probe_fops);
+	debugfs_create_file("msg_probe", 0400, core->debugfs, core,
+			    &nss_probe_fops);
 	debugfs_create_file("rx", 0400, core->debugfs, core, &nss_rx_fops);
-	if (IS_ENABLED(CONFIG_NSS_WIFI_DEBUG))
-		debugfs_create_file("wifili_start", 0400, core->debugfs, core,
-				    &nss_wifili_fops);
+	debugfs_create_file("wifili_start", 0400, core->debugfs, core,
+			    &nss_wifili_fops);
 	debugfs_create_file("msgs", 0400, core->debugfs, core, &nss_msgs_fops);
 	debugfs_create_file("wifili_rx", 0400, core->debugfs, core,
 			    &nss_wifili_rx_fops);
-	if (IS_ENABLED(CONFIG_NSS_WIFI_DEBUG))
-		debugfs_create_file("wifili_tx", 0400, core->debugfs, core,
-				    &nss_wifili_tx_fops);
+	debugfs_create_file("wifili_tx", 0400, core->debugfs, core,
+			    &nss_wifili_tx_fops);
 	debugfs_create_file("fw_ports", 0600, core->debugfs, core,
 			    &nss_phys_fops);
 	debugfs_create_file("flows", 0400, core->debugfs, core,
@@ -1596,7 +1504,6 @@ static struct platform_driver nss_driver = {
 	.driver = {
 		.name = "nss-wifi-drv",
 		.of_match_table = nss_of_match,
-		.dev_groups = nss_groups,
 	},
 };
 

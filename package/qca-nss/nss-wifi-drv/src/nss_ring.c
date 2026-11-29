@@ -347,24 +347,7 @@ int nss_data_send(struct nss_core *core, struct sk_buff *skb, u32 if_num,
  * against the risk of missing a line rather than argued about.
  */
 static unsigned int nss_log_poll_us = 200;
-static int nss_log_poll_set(const char *value, const struct kernel_param *kp)
-{
-	unsigned int interval;
-	int ret = kstrtouint(value, 0, &interval);
-
-	if (ret)
-		return ret;
-	if (interval < 100 || interval > 1000000)
-		return -ERANGE;
-	WRITE_ONCE(*(unsigned int *)kp->arg, interval);
-	return 0;
-}
-
-static const struct kernel_param_ops nss_log_poll_ops = {
-	.set = nss_log_poll_set,
-	.get = param_get_uint,
-};
-module_param_cb(log_poll_us, &nss_log_poll_ops, &nss_log_poll_us, 0644);
+module_param_named(log_poll_us, nss_log_poll_us, uint, 0644);
 MODULE_PARM_DESC(log_poll_us, "how often to sample the firmware log ring");
 
 /* Runs from a timer and from whoever is reading, so it is serialised: two
@@ -404,7 +387,7 @@ static enum hrtimer_restart nss_log_shadow_tick(struct hrtimer *t)
 	struct nss_core *core = container_of(t, struct nss_core, shadow_timer);
 
 	nss_log_shadow_take(core);
-	hrtimer_forward_now(t, us_to_ktime(READ_ONCE(nss_log_poll_us)));
+	hrtimer_forward_now(t, us_to_ktime(nss_log_poll_us));
 
 	return HRTIMER_RESTART;
 }
@@ -430,7 +413,7 @@ void nss_log_shadow_start(struct nss_core *core)
 		core->shadow_held = 0;
 	}
 
-	hrtimer_start(&core->shadow_timer, us_to_ktime(READ_ONCE(nss_log_poll_us)),
+	hrtimer_start(&core->shadow_timer, us_to_ktime(nss_log_poll_us),
 		      HRTIMER_MODE_REL);
 }
 

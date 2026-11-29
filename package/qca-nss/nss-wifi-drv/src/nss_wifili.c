@@ -22,9 +22,7 @@
 #include <linux/ieee80211.h>
 #include <linux/if_ether.h>
 #include <linux/igmp.h>
-#include <linux/pci.h>
 #include <linux/seq_file.h>
-#include <linux/sysfs.h>
 #include <linux/slab.h>
 #include <linux/workqueue.h>
 #include <net/addrconf.h>
@@ -43,10 +41,12 @@
 /* Transmit descriptors per pool. The firmware holds one for every frame in
  * flight and refuses the frame when it cannot get one, silently as far as the
  * host is concerned - only the firmware's own desc_alloc_fail counter shows
- * it, and at 64 it read three times the number of frames that got through.
- * A descriptor is under 128 bytes, so this many still fit the page below.
+ * it, and at 512 it still dropped frames on a busy radio; at 8192 the counter
+ * stayed at zero. The probe below hands over a single page and keeps a pool
+ * that fits it.
  */
-#define NSS_WIFILI_TX_DESC		512
+#define NSS_WIFILI_TX_DESC		8192
+#define NSS_WIFILI_PROBE_TX_DESC	512
 #define NSS_WIFILI_TX_PROCESSQ		1024
 
 /* The firmware carves both kinds out of the memory given here, at a stride
@@ -57,8 +57,14 @@
 #define NSS_WIFILI_TX_DESC_STRIDE	80
 #define NSS_WIFILI_TX_DESC_EXT_STRIDE	160
 
-#define NSS_WIFILI_TX_DESC_MEM(pools, stride) \
-	PAGE_ALIGN(((NSS_WIFILI_TX_DESC + 1) * (pools)) * (stride))
+#define NSS_WIFILI_TX_DESC_MEM(n, pools, stride) \
+	(((n) + 1) * (pools) * (stride))
+
+/* The firmware finds a descriptor by page and offset, and a page is at most
+ * this long: one larger block starts but transmits nothing. It is a whole
+ * number of descriptors of either stride.
+ */
+#define NSS_WIFILI_TX_DESC_PAGE		(240 * SZ_1K)
 
 /* The receive buffer the hardware would be programmed with, and the tag block
  * in front of it. Both are bounds-checked by the firmware, which is why they
@@ -129,15 +135,18 @@ struct nss_wifili_soc {
 	u8 pdevs;
 	bool used;
 	bool started;
-	int last_error;
 	/* The device of the radios whose rings the firmware reaps. Every
 	 * interface on it is the firmware's, with or without a virtual device
 	 * of its own. The bus device outlives the WLAN driver, so its address
 	 * stays its own.
 	 */
 	struct device *radio;
-	struct nss_wifili_mem txdesc;
-	struct nss_wifili_mem txdescext;
+	/* The descriptor pages, normal ones first, then from txext on the
+	 * extension ones.
+	 */
+	struct nss_wifili_mem txdesc[NSS_WIFILI_TX_DESC_PAGES];
+	u8 txpages;
+	u8 txext;
 	struct nss_wifili_device_stats stats;
 	u32 stats_seen;
 };
@@ -588,13 +597,13 @@ static void nss_wifili_init_fill(struct nss_wifili_init_msg *init,
 	nss_wifili_srng(&init->reo_exception_ring, w,
 			NSS_WIFILI_RING_REO_EXCEPTION, 1);
 
-	init->wtdim.num_tx_desc = NSS_WIFILI_TX_DESC;
-	init->wtdim.num_tx_desc_ext = NSS_WIFILI_TX_DESC;
+	init->wtdim.num_tx_desc = NSS_WIFILI_PROBE_TX_DESC;
+	init->wtdim.num_tx_desc_ext = NSS_WIFILI_PROBE_TX_DESC;
 	init->wtdim.num_pool = 1;
 	init->wtdim.num_memaddr = 1;
 	init->wtdim.memory_addr[0] = w->txdesc.dma;
 	init->wtdim.memory_size[0] = w->txdesc.size;
-	init->wtdim.num_tx_device_limit = NSS_WIFILI_TX_DESC;
+	init->wtdim.num_tx_device_limit = NSS_WIFILI_PROBE_TX_DESC;
 
 	init->target_type = NSS_WIFILI_TARGET_QCA8074V2;
 	init->wrip.tlv_size = NSS_WIFILI_TLV_SIZE;
@@ -644,7 +653,8 @@ static int nss_wifili_alloc(struct nss_core *core, struct nss_wifili_ctx *w)
 		return ret;
 
 	return nss_wifili_mem_get(core, &w->txdesc,
-				  NSS_WIFILI_TX_DESC_MEM(1, NSS_WIFILI_TX_DESC_STRIDE));
+				  PAGE_ALIGN(NSS_WIFILI_TX_DESC_MEM(NSS_WIFILI_PROBE_TX_DESC,
+								    1, NSS_WIFILI_TX_DESC_STRIDE)));
 }
 
 static void nss_wifili_arm(struct nss_core *core, struct seq_file *s,
@@ -1680,7 +1690,7 @@ int nss_wifi_peer_authorize(int id, u16 peer_id, bool authorized)
 	if (!authorized) {
 		ret = nss_wifili_peer_isolate(core, soc, peer_id, true);
 		if (ret)
-			goto block;
+			return ret;
 	}
 
 	au.peer_id = peer_id;
@@ -1688,18 +1698,10 @@ int nss_wifi_peer_authorize(int id, u16 peer_id, bool authorized)
 
 	ret = nss_wifili_soc_msg(core, soc, NSS_WIFILI_PEER_UPDATE_AUTH_FLAG,
 				 &au, sizeof(au));
-	if (ret)
-		goto block;
-	if (!authorized)
-		return 0;
+	if (ret || !authorized)
+		return ret;
 
-	ret = nss_wifili_peer_isolate(core, soc, peer_id, false);
-	if (!ret)
-		return 0;
-block:
-	soc->last_error = ret;
-	nss_core_block(core);
-	return ret;
+	return nss_wifili_peer_isolate(core, soc, peer_id, false);
 }
 EXPORT_SYMBOL_GPL(nss_wifi_peer_authorize);
 
@@ -2416,10 +2418,36 @@ static void nss_wifili_radio_free(struct nss_core *core,
 static void nss_wifili_txdesc_free(struct nss_core *core,
 				   struct nss_wifili_soc *soc)
 {
-	nss_mem_free(core, soc->txdesc.cpu);
-	nss_mem_free(core, soc->txdescext.cpu);
-	memset(&soc->txdesc, 0, sizeof(soc->txdesc));
-	memset(&soc->txdescext, 0, sizeof(soc->txdescext));
+	int i;
+
+	for (i = 0; i < soc->txpages; i++)
+		nss_mem_free(core, soc->txdesc[i].cpu);
+	memset(soc->txdesc, 0, sizeof(soc->txdesc));
+	soc->txpages = 0;
+	soc->txext = 0;
+}
+
+/* One kind of descriptor for every radio, cut into pages after those already
+ * taken.
+ */
+static int nss_wifili_txdesc_get(struct nss_core *core,
+				 struct nss_wifili_soc *soc, size_t len)
+{
+	while (len) {
+		size_t size = min_t(size_t, len, NSS_WIFILI_TX_DESC_PAGE);
+		int ret;
+
+		if (soc->txpages == NSS_WIFILI_TX_DESC_PAGES)
+			return -ENOSPC;
+		ret = nss_wifili_mem_get(core, &soc->txdesc[soc->txpages],
+					 PAGE_ALIGN(size));
+		if (ret)
+			return ret;
+		soc->txpages++;
+		len -= size;
+	}
+
+	return 0;
 }
 
 /* Take one instance off its rings while the core runs on for the others: its
@@ -2492,15 +2520,18 @@ static int nss_wifili_soc_start(struct nss_core *core,
 	 * host's to provide, so they are not part of what the WLAN driver
 	 * describes.
 	 */
-	ret = nss_wifili_mem_get(core, &soc->txdesc,
-				 NSS_WIFILI_TX_DESC_MEM(soc->pdevs,
-							NSS_WIFILI_TX_DESC_STRIDE));
+	ret = nss_wifili_txdesc_get(core, soc,
+				    NSS_WIFILI_TX_DESC_MEM(NSS_WIFILI_TX_DESC,
+							   soc->pdevs,
+							   NSS_WIFILI_TX_DESC_STRIDE));
 	if (ret)
 		goto out;
 
-	ret = nss_wifili_mem_get(core, &soc->txdescext,
-				 NSS_WIFILI_TX_DESC_MEM(soc->pdevs,
-							NSS_WIFILI_TX_DESC_EXT_STRIDE));
+	soc->txext = soc->txpages;
+	ret = nss_wifili_txdesc_get(core, soc,
+				    NSS_WIFILI_TX_DESC_MEM(NSS_WIFILI_TX_DESC,
+							   soc->pdevs,
+							   NSS_WIFILI_TX_DESC_EXT_STRIDE));
 	if (ret)
 		goto out;
 
@@ -2556,12 +2587,12 @@ static int nss_wifili_soc_start(struct nss_core *core,
 		m->msg.init.wtdim.num_tx_desc_ext_3 = NSS_WIFILI_TX_DESC;
 	}
 
-	m->msg.init.wtdim.num_memaddr = 2;
-	m->msg.init.wtdim.memory_addr[0] = soc->txdesc.dma;
-	m->msg.init.wtdim.memory_size[0] = soc->txdesc.size;
-	m->msg.init.wtdim.memory_addr[1] = soc->txdescext.dma;
-	m->msg.init.wtdim.memory_size[1] = soc->txdescext.size;
-	m->msg.init.wtdim.ext_desc_page_num = 1;
+	m->msg.init.wtdim.num_memaddr = soc->txpages;
+	for (i = 0; i < soc->txpages; i++) {
+		m->msg.init.wtdim.memory_addr[i] = soc->txdesc[i].dma;
+		m->msg.init.wtdim.memory_size[i] = soc->txdesc[i].size;
+	}
+	m->msg.init.wtdim.ext_desc_page_num = soc->txext;
 	m->msg.init.wtdim.num_tx_device_limit = NSS_WIFILI_TX_DESC *
 						soc->pdevs;
 
@@ -2577,10 +2608,10 @@ static int nss_wifili_soc_start(struct nss_core *core,
 	 * handed over so a trapped address can be told apart from a stray one.
 	 */
 	dev_info(core->dev,
-		 "wifili: txdesc %pad+%zx ext %pad+%zx, %u pools, %u tcl, %u reo\n",
-		 &soc->txdesc.dma, soc->txdesc.size, &soc->txdescext.dma,
-		 soc->txdescext.size, soc->pdevs, desc->num_tcl,
-		 desc->num_reo);
+		 "wifili: txdesc %pad ext %pad, %u+%u pages, %u pools, %u tcl, %u reo\n",
+		 &soc->txdesc[0].dma, &soc->txdesc[soc->txext].dma,
+		 soc->txext, soc->txpages - soc->txext, soc->pdevs,
+		 desc->num_tcl, desc->num_reo);
 	for (i = 0; i < desc->num_tcl; i++)
 		dev_info(core->dev,
 			 "wifili: tcl%d id %u base %#x x%u  txcomp id %u base %#x x%u hw %#x/%#x  tclhw %#x/%#x tcle %u\n",
@@ -2731,8 +2762,6 @@ static int nss_wifili_soc_start(struct nss_core *core,
 		if (first) {
 			ret = nss_wifili_vdev_next_hop(core);
 			seq_printf(s, "%-14s rc %d\n", "next hop:", ret);
-			if (ret)
-				goto out;
 		}
 
 		/* Ask for the statistics push. The firmware raises no wifili
@@ -2761,13 +2790,13 @@ out:
 	/* Nothing the firmware has been given rings for is left half
 	 * started: it is told to let them go, as on a reset.
 	 */
-	if (ret && inited)
+	if (!soc->started && inited)
 		nss_wifili_soc_stop(core, soc);
 	else if (!soc->started)
 		nss_wifili_txdesc_free(core, soc);
 	kfree(m);
 
-	return ret;
+	return soc->started ? 0 : ret;
 }
 
 /* What a halted core held went with it, its memory freed by the halt and its
@@ -2800,8 +2829,9 @@ static void nss_wifili_forget(struct nss_core *core)
 		struct nss_wifili_soc *soc = &nss_wifili_socs[i];
 
 		soc->started = false;
-		memset(&soc->txdesc, 0, sizeof(soc->txdesc));
-		memset(&soc->txdescext, 0, sizeof(soc->txdescext));
+		memset(soc->txdesc, 0, sizeof(soc->txdesc));
+		soc->txpages = 0;
+		soc->txext = 0;
 		memset(soc->radio_if, 0xff, sizeof(soc->radio_if));
 	}
 }
@@ -2813,103 +2843,59 @@ void nss_wifili_halted(struct nss_core *core)
 	nss_wifili_forget(core);
 }
 
-static unsigned int nss_wifili_expected(void);
-
-/* Called under the WiFiLi mutex; the core mutex follows it everywhere. */
-static int nss_wifili_start_locked(struct nss_core *core, struct seq_file *s)
+/* Start every instance that has described its radios and is not running yet.
+ * A resume waits for every radio of an instance; a start asked for by hand
+ * takes the radios there are.
+ */
+static void nss_wifili_start_locked(struct nss_core *core, struct seq_file *s,
+				    bool resume)
 {
 	struct nss_wifili_soc *soc;
-	int i, ret, error = 0, instances = 0;
+	int i, ret;
 
+	/* Against a halt freeing the memory this hands over. */
 	guard(mutex)(&core->lock);
+
 	if (!core->running)
-		return -ENODEV;
+		return;
 
 	for (i = 0; i < ARRAY_SIZE(nss_wifili_socs); i++) {
 		soc = &nss_wifili_socs[i];
-		if (!soc->used)
+
+		if (!soc->used || soc->started || !soc->pdevs ||
+		    (resume && !nss_wifili_described(soc)))
 			continue;
-		instances++;
-		if (soc->started)
-			continue;
-		ret = nss_wifili_described(soc) ?
-			nss_wifili_soc_start(core, soc, s) : -EAGAIN;
-		soc->last_error = ret;
-		if (ret && !error)
-			error = ret;
-		seq_printf(s, "instance: %u rc %d\n",
+
+		ret = nss_wifili_soc_start(core, soc, s);
+		seq_printf(s, "%-14s %u rc %d\n", "instance:",
 			   nss_wifili_soc_ifnum(soc), ret);
 	}
-	return error ?: (instances == nss_wifili_expected() ? 0 : -EAGAIN);
 }
 
 int nss_wifili_start(struct seq_file *s)
 {
 	guard(mutex)(&nss_wifili_lock);
+
 	if (!nss_wifili_core)
 		return -ENODEV;
-	return nss_wifili_start_locked(nss_wifili_core, s);
+
+	nss_wifili_start_locked(nss_wifili_core, s, false);
+
+	return 0;
 }
 
+/* Start Wi-Fi again on a core that ran it before it was restarted. */
 void nss_wifili_resume(struct nss_core *core)
 {
+	/* No buffer: what the start prints is discarded. */
 	struct seq_file s = {};
-	int ret;
 
 	guard(mutex)(&nss_wifili_lock);
+
 	if (!core->wifi_on)
 		return;
-	ret = nss_wifili_start_locked(core, &s);
-	dev_info(core->dev, "Wi-Fi data plane resume: %d\n", ret);
-}
 
-/* Count physical targets too, so a late PCI probe cannot look complete. */
-static unsigned int nss_wifili_expected(void)
-{
-	struct pci_dev *pdev = NULL;
-	unsigned int expected = 1;
-
-	while ((pdev = pci_get_device(0x17cb, 0x1104, pdev)))
-		if (pci_resource_start(pdev, 0) <= U32_MAX)
-			expected++;
-	return expected;
-}
-
-ssize_t nss_wifili_state(struct nss_core *core, char *buf)
-{
-	unsigned int expected, registered = 0, described = 0, started = 0;
-	unsigned int vdevs = 0, peers = 0;
-	struct nss_wifili_soc *soc;
-	bool rings_ready, ready;
-	ssize_t len;
-	int i;
-
-	guard(mutex)(&nss_wifili_lock);
-	guard(mutex)(&core->lock);
-	expected = nss_wifili_expected();
-	for (i = 0; i < ARRAY_SIZE(nss_wifili_socs); i++) {
-		soc = &nss_wifili_socs[i];
-		registered += soc->used;
-		described += nss_wifili_described(soc);
-		started += soc->used && soc->started;
-	}
-	for (i = 0; i < ARRAY_SIZE(nss_wifili_vdev_tbl); i++)
-		vdevs += !!nss_wifili_vdev_tbl[i].dev;
-	for (i = 0; i < ARRAY_SIZE(nss_wifili_peer_tbl); i++)
-		peers += !!nss_wifili_peer_tbl[i].mem;
-	rings_ready = registered == expected && described == expected;
-	ready = core->running && rings_ready && started == expected;
-	len = sysfs_emit(buf,
-		"running=%u expected=%u registered=%u described=%u started=%u rings_ready=%u ready=%u vdevs=%u peers=%u\n",
-		core->running, expected, registered, described, started,
-		rings_ready, ready, vdevs, peers);
-	for (i = 0; i < ARRAY_SIZE(nss_wifili_socs); i++) {
-		soc = &nss_wifili_socs[i];
-		len += sysfs_emit_at(buf, len,
-			"instance=%u registered=%u radios=%u expected_radios=%u started=%u last_error=%d\n",
-			nss_wifili_soc_ifnum(soc), soc->used, soc->pdevs,
-			soc->used ? soc->desc.num_pdevs : 0,
-			soc->used && soc->started, soc->last_error);
-	}
-	return len;
+	nss_wifili_start_locked(core, &s, true);
+	dev_info(core->dev, "Wi-Fi data plane %s\n",
+		 core->wifili_started ? "restarted" : "did not restart");
 }

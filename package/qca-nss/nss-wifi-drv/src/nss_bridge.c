@@ -2,8 +2,8 @@
 /* Giving the firmware a connection the bridge forwards between a radio and a
  * port.
  *
- * Where no kernel bridge flowtable owns a connection, learn it here. The
- * firmware has no MAC forwarder: it carries a connection as a 5-tuple rule that
+ * The kernel has no flow table for bridged traffic, and the firmware has no
+ * MAC forwarder: it carries a bridged connection as a 5-tuple rule that
  * changes neither addresses nor TTL. So the connection is learned here, from
  * bridge conntrack and the frames the bridge forwards: each direction gives
  * the port it arrives on and the address it is sent to, and once both
@@ -15,7 +15,6 @@
  * bridge learns an end station's address on a different port.
  */
 
-#include <linux/cleanup.h>
 #include <linux/etherdevice.h>
 #include <linux/hashtable.h>
 #include <linux/if_bridge.h>
@@ -155,8 +154,7 @@ static unsigned int nss_br_hook(void *priv, struct sk_buff *skb,
 	u8 proto;
 
 	ct = nf_ct_get(skb, &ctinfo);
-	if (!ct || test_bit(IPS_OFFLOAD_BIT, &ct->status) ||
-	    !is_unicast_ether_addr(eth_hdr(skb)->h_dest))
+	if (!ct || !is_unicast_ether_addr(eth_hdr(skb)->h_dest))
 		return NF_ACCEPT;
 
 	e = nss_br_find(ct);
@@ -309,22 +307,10 @@ static int nss_br_keep(struct nss_br_conn *e)
 	u32 mtu;
 	int d;
 
-	for (d = 0; d < IP_CT_DIR_MAX; d++) {
-		struct net_device *dev, *real;
-		u16 vid, vtpid;
-		guard(rcu)();
-
-		/* Keep the bridge-port identity for FDB moves, but resolve
-		 * its VLAN exactly as at creation before checking the NSS node.
-		 */
-		dev = dev_get_by_index_rcu(&init_net, e->ifindex[d]);
-		real = dev ? nss_br_real(dev, &vid, &vtpid) : NULL;
-		if (!real || vid != e->dir[d].vid ||
-		    vtpid != e->dir[d].vtpid ||
-		    nss_flow_ifnum(nss_br_core, real->ifindex, &mtu) !=
+	for (d = 0; d < IP_CT_DIR_MAX; d++)
+		if (nss_flow_ifnum(nss_br_core, e->ifindex[d], &mtu) !=
 		    e->dir[d].ifnum)
 			return NSS_BR_GONE;
-	}
 
 	used = nss_flow_br_used(e->ct);
 	if (!used)
@@ -346,8 +332,6 @@ static void nss_br_tend(struct nss_br_conn *e)
 
 	if (nf_ct_is_dying(e->ct))
 		why = NSS_BR_DYING;
-	else if (test_bit(IPS_OFFLOAD_BIT, &e->ct->status))
-		why = NSS_BR_CT;
 	else if (READ_ONCE(e->moved))
 		why = NSS_BR_MOVED;
 	else if (state == NSS_BR_READY)

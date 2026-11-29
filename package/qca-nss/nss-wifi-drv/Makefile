@@ -2,9 +2,7 @@ include $(TOPDIR)/rules.mk
 include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=nss-wifi-drv
-PKG_VERSION:=20261029
-PKG_RELEASE:=3
-PKG_CONFIG_DEPENDS:=CONFIG_NSS_WIFI_DEBUG
+PKG_RELEASE:=1
 PKG_LICENSE:=GPL-2.0-only
 
 include $(INCLUDE_DIR)/package.mk
@@ -15,18 +13,8 @@ define KernelPackage/nss-wifi-drv
   SUBMENU:=Network Devices
   TITLE:=NSS firmware host driver for the Wi-Fi data plane
   DEPENDS:=@(TARGET_qualcommax_ipq807x||TARGET_qualcommax_ipq60xx) \
-	+nss-firmware +kmod-nft-bridge
+	+nss-firmware +kmod-nft-bridge +kmod-qca-edma +kmod-qca-ppe
   FILES:=$(PKG_BUILD_DIR)/nss-wifi-drv.ko
-endef
-
-define KernelPackage/nss-wifi-drv/config
-  config NSS_WIFI_DEBUG
-    bool "Enable active NSS/WLAN diagnostic probes"
-    depends on PACKAGE_kmod-nss-wifi-drv
-    default n
-    help
-      Exposes probes and experimental ring ownership parameters. Leave
-      disabled for normal firmware; passive status remains available.
 endef
 
 define KernelPackage/nss-wifi-drv/conffiles
@@ -35,9 +23,8 @@ endef
 
 define KernelPackage/nss-wifi-drv/description
   Boots the NSS firmware and speaks its message protocol, so the Wi-Fi
-  data plane runs on the NSS cores instead of the host. Generic redirect
-  nodes also carry raw-IP and USB Ethernet devices through their host
-  drivers. The wired switch ports belong to qca_edma and qca_ppe.
+  data plane runs on the NSS cores instead of the host. Carries only what
+  a Wi-Fi offload needs: the wired ports belong to qca_edma and qca_ppe.
 
   The module does not autoload: the nss-wifi service loads it and boots a
   core when nss-wifi.general.offload is 1, the default. The wired ports
@@ -51,7 +38,7 @@ define Build/Prepare
 endef
 
 define Build/Compile
-	+$(KERNEL_MAKE) M="$(PKG_BUILD_DIR)" CONFIG_NSS_WIFI_DEBUG=$(if $(CONFIG_NSS_WIFI_DEBUG),y,n) modules
+	+$(KERNEL_MAKE) M="$(PKG_BUILD_DIR)" modules
 endef
 
 # The WLAN driver describes its rings through this, and is built by another

@@ -1,11 +1,27 @@
 #!/bin/sh /etc/rc.common
-# The radios choose ring ownership at probe. Changing it requires a reboot.
+# START and USE_PROCD are read by /etc/rc.common, not by this file.
 # shellcheck disable=SC2034
+# Wi-Fi data-path decision, made once before netifd builds the topology.
+#
+# The radios bind their data path at probe and never rebind, so which path
+# they take is a module parameter and not a runtime switch: it has to be
+# decided before the WLAN driver loads. That is the whole reason this service
+# exists, and it is why the bus module carries no autoload - unloading and
+# reloading the WLAN driver to change the decision is what wedges the board.
+#
+# The decision is on by default and turned off with:
+#   uci set nss-wifi.general.offload='0'; uci commit nss-wifi
+# Anything else loads the driver exactly as an image without this package
+# would. A failure once the radios have probed for the offload leaves Wi-Fi
+# down until the next boot. Wired networking never depends on either path.
+# A bring-up the board did not survive is not tried again until
+# /etc/nss-wifi.pending is removed; the setting itself is left alone.
+
 START=19
 USE_PROCD=1
 
+# Present from the start of a bring-up until the board has survived it.
 PENDING=/etc/nss-wifi.pending
-LOCK=/var/run/nss-wifi-start.lock
 
 wifi_load_host() {
 	modprobe ath11k 2>/dev/null
@@ -13,148 +29,122 @@ wifi_load_host() {
 	modprobe ath11k_pci 2>/dev/null
 }
 
-nss_state_has() {
-	local state
-	[ -r "$dir/state" ] || return 1
-	read -r state < "$dir/state" || return 1
-	case " $state " in
-		*" $1 "*) return 0 ;;
-	esac
-	return 1
-}
+start_service() {
+	local dev dir fw i param qcn want
 
-nss_start() {
-	local dir fw i param token
-
-	dir=/sys/bus/platform/devices/39000000.nss
-	# Check before touching pending or boot: repeated service actions must
-	# leave an already healthy data plane and its boot guard intact.
-	if nss_state_has ready=1; then
-		[ "$(uci -q get nss-wifi.general.offload)" = 1 ] ||
-			logger -t nss-wifi "offload is running; reboot to apply the changed setting"
-		return 0
-	fi
-	if nss_state_has running=1; then
-		logger -t nss-wifi "core is running with incomplete WLAN state; reboot to recover"
-		return 1
-	fi
-	[ "$(uci -q get nss-wifi.general.offload)" = 1 ] || {
+	[ "$(uci -q get nss-wifi.general.offload)" = "1" ] || {
 		wifi_load_host
 		return 0
 	}
+
 	[ -e "$PENDING" ] && {
-		logger -t nss-wifi "offload skipped: $(cat "$PENDING"); remove $PENDING to retry after reboot"
+		logger -t nss-wifi "offload skipped: $(cat "$PENDING"); rm $PENDING to try again"
 		wifi_load_host
 		return 0
 	}
+
+	# ath11k offloads the IPQ8074 and IPQ6018 radios and a QCN9074 beside
+	# them; elsewhere none would ever hand its rings over and the wait
+	# below would only delay the boot.
 	grep -qsE 'qcom,ipq(8074|6018)-wifi' /proc/device-tree/soc*/wifi@*/compatible || {
 		wifi_load_host
 		return 0
 	}
-	if ls -d /sys/class/ieee80211/phy* >/dev/null 2>&1; then
-		logger -t nss-wifi "WLAN already probed; reboot to select offload"
-		return 1
-	fi
-	token="$(cat /proc/sys/kernel/random/boot_id):$$"
-	echo "$token" > "$PENDING"
+
+	# Marked before anything is tried, and cleared only once the board
+	# has survived the bring-up. A bring-up that hangs the board therefore
+	# costs one boot, not every boot after it.
+	echo "the last bring-up did not complete" > "$PENDING"
 	sync
+
+	# The conduit driver (qca_edma/qca_ppe) exports the handover points
+	# this module links against, and it is a module here, so it has to be
+	# in before the insert or the module resolves nothing.
+	modprobe qca_edma 2>/dev/null
+	modprobe qca_ppe 2>/dev/null
 	modprobe nss-wifi-drv 2>/dev/null
-	[ -e "$dir/state" ] || {
-		logger -t nss-wifi "no NSS core; using the host path"
+
+	# The radios are handed over below, so a board whose device tree
+	# describes no NSS core keeps them on the host path instead.
+	dir=$(ls -d /sys/kernel/debug/*.nss 2>/dev/null | head -1)
+	[ -n "$dir" ] || {
+		logger -t nss-wifi "no NSS core to boot, staying on the host path"
 		rm -f "$PENDING"
 		wifi_load_host
 		return 0
 	}
+
+	# Parameters are read when the plane is brought up below, and modprobe
+	# on this image carries none, so anything to be varied between boots is
+	# written here:
+	#   uci add_list nss-wifi.general.param='payloads=32768'
 	fw=$(uci -q get nss-wifi.general.firmware) &&
 		printf %s "$fw" > /sys/module/nss_wifi_drv/parameters/firmware
 	for param in $(uci -q get nss-wifi.general.param); do
-		case "$param" in
-			*=*) ;;
-			*) continue ;;
-		esac
-		case "${param%%=*}" in
-			*[!a-zA-Z0-9_]*|'') continue ;;
-		esac
-		if ! echo "${param#*=}" > "/sys/module/nss_wifi_drv/parameters/${param%%=*}" 2>/dev/null; then
-			logger -t nss-wifi "parameter rejected: ${param%%=*}"
-		fi
+		echo "${param#*=}" > "/sys/module/nss_wifi_drv/parameters/${param%%=*}" 2>/dev/null &&
+			logger -t nss-wifi "$param"
 	done
+
+	# A radio reads these when it probes, and the bus module is what
+	# probes one, so they are written between the two modprobes.
 	modprobe ath11k 2>/dev/null
 	if ! echo 1 > /sys/module/ath11k/parameters/nss_offload 2>/dev/null; then
-		logger -t nss-wifi "ath11k offload unavailable; using the host path"
+		logger -t nss-wifi "ath11k has no offload parameter, staying on the host path"
 		rm -f "$PENDING"
 		wifi_load_host
 		return 0
 	fi
-	if ! echo 2 > /sys/module/ath11k/parameters/frame_mode 2>/dev/null; then
-		echo 0 > /sys/module/ath11k/parameters/nss_offload 2>/dev/null
-		rm -f "$PENDING"
-		wifi_load_host
-		return 0
-	fi
+	echo 2 > /sys/module/ath11k/parameters/frame_mode 2>/dev/null
 	modprobe ath11k_ahb 2>/dev/null
 	modprobe ath11k_pci 2>/dev/null
+
+	# A radio describes its rings from its own probe, which loading the
+	# bus module only begins, so the bring-up waits for that rather than
+	# racing it. Reading wifili_start is what sends the sequence.
+	#
+	# A radio logs its rings as it hands them over, and that line is the
+	# only thing that says the description is complete: the phy appears
+	# early in the probe, well before it. Releasing the core while a radio
+	# is still probing hangs the board. A QCN9074 is one radio, and boots
+	# its own firmware first, so it finishes well after the SoC radios.
+	qcn=0
+	for dev in /sys/bus/pci/devices/*; do
+		[ "$(cat "$dev/vendor"):$(cat "$dev/device")" = 0x17cb:0x1104 ] &&
+			qcn=$((qcn + 1))
+	done
 	i=0
-	while [ "$i" -lt 60 ]; do
-		nss_state_has rings_ready=1 && break
+	while [ $i -lt 60 ]; do
+		want=$(ls -d /sys/bus/platform/drivers/ath11k/*/ieee80211/phy* 2>/dev/null | wc -l)
+		[ "$want" -gt 0 ] &&
+			[ "$(dmesg | grep -c 'nss-wifi-drv: radio')" -ge $((want + qcn)) ] && break
 		sleep 1
 		i=$((i + 1))
 	done
-	if ! nss_state_has rings_ready=1; then
-		echo "WLAN ring descriptions incomplete" > "$PENDING"
-		logger -t nss-wifi "WLAN ring descriptions incomplete; NSS remains stopped"
-		return 1
-	fi
-	if ! echo 1 > "$dir/boot"; then
-		echo "NSS core boot failed" > "$PENDING"
-		logger -t nss-wifi "NSS core boot failed"
-		return 1
-	fi
-	if ! echo 1 > "$dir/wifi_start" || ! nss_state_has ready=1; then
-		echo "WiFiLi initialization incomplete" > "$PENDING"
-		logger -t nss-wifi "WiFiLi initialization incomplete; reboot to recover"
-		return 1
-	fi
-	# An older checker cannot clear a newer boot's failure marker.
-	(
-	 # The delayed checker must not retain rc.common/procd's flock.
-	 # BusyBox ash supports the same fd 1000 used by procd.sh.
-	 # shellcheck disable=SC3023
-	 exec 1000>&-
-	 sleep 120
-	 [ "$(cat "$PENDING" 2>/dev/null)" = "$token" ] &&
-	 nss_state_has ready=1 || exit 0
+	sleep 3
+
+	echo 1 > "$dir/boot" || {
+		echo "the NSS core would not boot" > "$PENDING"
+		logger -t nss-wifi "the NSS core would not boot"
+		return 0
+	}
+	cat "$dir/wifili_start" | logger -t nss-wifi
+
+	[ "$(cat "$dir/boot")" = "1" ] || {
+		echo "the NSS core did not stay up" > "$PENDING"
+		logger -t nss-wifi "the NSS core did not stay up"
+		return 0
+	}
+
+	# Cleared only once the board has been up long enough to have survived
+	# the bring-up, not when the core reports itself started: a hang
+	# arrives after that, and clearing before it turns one bad boot into
+	# every boot.
+	(sleep 120
 	 rm -f "$PENDING"
 	 sync
-	 logger -t nss-wifi "bring-up survived; all WLAN instances ready"
-	) </dev/null >/dev/null 2>&1 &
-}
-
-start_service() {
-	local owner ret
-	if ! mkdir "$LOCK" 2>/dev/null; then
-		owner=$(cat "$LOCK/pid" 2>/dev/null)
-		if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
-			rm -f "$LOCK/pid"
-			rmdir "$LOCK" 2>/dev/null
-			mkdir "$LOCK" 2>/dev/null || return 1
-		else
-			logger -t nss-wifi "another bring-up is in progress"
-			return 1
-		fi
-	fi
-	echo $$ > "$LOCK/pid"
-	nss_start
-	ret=$?
-	rm -f "$LOCK/pid"
-	rmdir "$LOCK" 2>/dev/null
-	return "$ret"
-}
-
-reload_service() {
-	start_service
+	 logger -t nss-wifi "bring-up survived, offload stays on for the next boot") &
 }
 
 stop_service() {
-	logger -t nss-wifi "WLAN ring ownership is chosen at probe; reboot to change it"
+	echo "The Wi-Fi data path is chosen at probe; reboot to change it."
 }

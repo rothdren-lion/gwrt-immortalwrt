@@ -6,7 +6,7 @@
  * a back end that refuses one leaves it for the others and for software. So
  * this is a second back end beside the switch's, and neither needs to know the
  * other exists: the switch declines a flow that did not arrive on one of its
- * ports, and this declines one with no wireless or redirected end.
+ * ports, and this declines one with no wireless end.
  *
  * The kernel offers the two directions of a connection separately and the
  * firmware wants a single rule carrying both. The two offers arrive one after
@@ -29,7 +29,6 @@
 #include <linux/mutex.h>
 #include <linux/netdevice.h>
 #include <linux/rhashtable.h>
-#include <linux/sysfs.h>
 #include <linux/soc/qcom/nss_wifi.h>
 #include <net/flow_offload.h>
 #include <net/netfilter/nf_conntrack.h>
@@ -112,7 +111,6 @@ struct nss_flow_entry {
 	bool v6;
 	bool installed;
 	bool bridged;
-	bool learned;	/* bridge learner, rather than a flowtable, owns it */
 	struct nss_flow_pppoe *pppoe;
 	enum flow_offload_tuple_dir pppoe_dir;	/* the side that is PPPoE */
 	u64 lastused;
@@ -330,8 +328,8 @@ static bool nss_flow_is_wireless(int ifindex)
 	return dev && dev->ieee80211_ptr;
 }
 
-/* A connection this firmware may carry has a station or a redirected device
- * at one end; between two switch ports the switch carries it.
+/* A connection this firmware may carry has a station or a modem at one end;
+ * between two switch ports the switch carries it.
  */
 bool nss_flow_is_ours(int ifindex)
 {
@@ -598,13 +596,10 @@ static int nss_flow_pppoe_take(struct nss_core *core, struct nss_flow_entry *e)
 	if (e->pppoe)
 		return 0;
 
-	/* VLAN tags are carried inline by the IPv4/IPv6 rule, including
-	 * when neither side uses PPPoE. Only PPPoE needs a session node.
-	 * Keep two PPPoE endpoints in software until separate sessions can
-	 * be represented; a single session cannot describe both ends.
-	 */
-	if (o->pppoe == r->pppoe)
-		return o->pppoe ? -EOPNOTSUPP : 0;
+	if (o->pppoe == r->pppoe) {
+		/* ponytail: VLAN without PPPoE is not offloaded yet */
+		return (o->pppoe || o->vtpid || r->vtpid) ? -EOPNOTSUPP : 0;
+	}
 
 	push = o->pppoe ? o : r;
 	wan = o->pppoe ? r : o;
@@ -949,7 +944,6 @@ static int nss_flow_replace(struct nss_core *core, struct flow_cls_offload *f)
 	struct flow_offload *flow = nss_flow_of(f->cookie);
 	unsigned long key = (unsigned long)flow;
 	struct nss_flow_entry *e;
-	bool bridged = flow->type == NF_FLOW_OFFLOAD_UNSPEC;
 	struct flow_match_meta meta;
 	struct flow_match_basic basic;
 	struct flow_rule *rule = flow_cls_offload_flow_rule(f);
@@ -961,23 +955,9 @@ static int nss_flow_replace(struct nss_core *core, struct flow_cls_offload *f)
 	    !flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_BASIC))
 		return nss_flow_reject_at(NSS_FLOW_REJECT_KEY, -EOPNOTSUPP, f, 0);
 
-	/* route_init sets ROUTE; bridge_init leaves the zero-initialized
-	 * UNSPEC type. Unlike routed rules, these must preserve L3 hop limits.
-	 * A kernel flowtable supersedes an earlier bridge-learner rule.
-	 */
-	if (bridged && flow->ct) {
-		unsigned long ct_key = (unsigned long)flow->ct;
-		struct nss_flow_entry *learned;
-
-		learned = rhashtable_lookup_fast(&nss_flow_table, &ct_key,
-						nss_flow_ht_params);
-		if (learned)
-			nss_flow_forget(core, learned);
-	}
-
 	e = rhashtable_lookup_fast(&nss_flow_table, &key, nss_flow_ht_params);
 	if (!e) {
-		/* Only a connection a station or a redirected device is one end of
+		/* Only a connection a station or a modem is one end of
 		 * belongs here. The switch carries everything else, and a
 		 * flow claimed by both would be forwarded twice. Either
 		 * direction may be that end, and the offer in hand names only
@@ -1010,7 +990,6 @@ static int nss_flow_replace(struct nss_core *core, struct flow_cls_offload *f)
 			return -ENOMEM;
 
 		e->flow = key;
-		e->bridged = bridged;
 		e->protocol = basic.key->ip_proto;
 		e->v6 = basic.key->n_proto == htons(ETH_P_IPV6);
 		e->lastused = jiffies;
@@ -1045,18 +1024,6 @@ static int nss_flow_replace(struct nss_core *core, struct flow_cls_offload *f)
 
 	if (!flow->ct) {
 		ret = nss_flow_reject_at(NSS_FLOW_REJECT_NO_CT, -EOPNOTSUPP, f, 0);
-		goto drop;
-	}
-
-	/* Both bridge entry points support one VLAN tag per direction.
-	 * Translation and PPPoE bridging still have no firmware contract.
-	 */
-	if (e->bridged &&
-	    (test_bit(NF_FLOW_SNAT, &flow->flags) ||
-	     test_bit(NF_FLOW_DNAT, &flow->flags) ||
-	     e->dir[0].pppoe || e->dir[1].pppoe)) {
-		ret = nss_flow_reject_at(NSS_FLOW_REJECT_ACTION,
-					 -EOPNOTSUPP, f, 0);
 		goto drop;
 	}
 
@@ -1398,7 +1365,7 @@ void nss_flow_withdraw_dev(const struct net_device *dev)
 		rhashtable_walk_enter(&nss_flow_table, &iter);
 		rhashtable_walk_start(&iter);
 		while ((e = rhashtable_walk_next(&iter)) != NULL)
-			if (!IS_ERR(e) && !e->learned &&
+			if (!IS_ERR(e) && !e->bridged &&
 			    (e->dir[0].ifindex == dev->ifindex ||
 			     e->dir[1].ifindex == dev->ifindex))
 				break;
@@ -1410,8 +1377,8 @@ void nss_flow_withdraw_dev(const struct net_device *dev)
 }
 
 /* Take the flow table's block on @dev. A wireless device's driver forwards
- * the offer from its own traffic-control entry point; raw-IP and USB Ethernet
- * devices use the indirect callback with @cleanup.
+ * the offer from its own traffic-control entry point; a raw-IP device has
+ * none, and the offer arrives through the indirect callback with @cleanup.
  */
 static int nss_flow_block(struct net_device *dev, struct flow_block_offload *f,
 			  struct Qdisc *sch, void *data,
@@ -1477,16 +1444,15 @@ int nss_flow_setup_block(struct net_device *dev, struct flow_block_offload *f)
 }
 EXPORT_SYMBOL_GPL(nss_flow_setup_block);
 
-/* Take raw-IP and USB Ethernet devices whether paired or not: a core restart
- * unpairs them for a while. Reachability is decided per connection.
+/* Every raw-IP device is taken, paired or not: a core restart unpairs it for
+ * a while, and whether the firmware reaches it is decided per connection.
  */
 static int nss_flow_indr_cb(struct net_device *dev, struct Qdisc *sch,
 			    void *cb_priv, enum tc_setup_type type,
 			    void *type_data, void *data,
 			    void (*cleanup)(struct flow_block_cb *block_cb))
 {
-	if (!dev || type != TC_SETUP_FT ||
-	    (dev->type != ARPHRD_RAWIP && !nss_redir_is_usb(dev)))
+	if (!dev || type != TC_SETUP_FT || dev->type != ARPHRD_RAWIP)
 		return -EOPNOTSUPP;
 
 	return nss_flow_block(dev, type_data, sch, data, cleanup);
@@ -1506,9 +1472,6 @@ int nss_flow_br_add(struct nf_conn *ct, const struct nss_flow_br_dir *dir,
 
 	if (!nss_flow_core || !nss_flow_core->running)
 		return -ENODEV;
-	/* The local bridge flowtable owns both rule and lifetime once set. */
-	if (test_bit(IPS_OFFLOAD_BIT, &ct->status))
-		return -EOPNOTSUPP;
 
 	e = kzalloc(sizeof(*e), GFP_KERNEL);
 	if (!e)
@@ -1516,7 +1479,6 @@ int nss_flow_br_add(struct nf_conn *ct, const struct nss_flow_br_dir *dir,
 
 	e->flow = (unsigned long)ct;
 	e->bridged = true;
-	e->learned = true;
 	e->protocol = nf_ct_protonum(ct);
 	e->v6 = nf_ct_l3num(ct) == NFPROTO_IPV6;
 	e->priority = priority;
@@ -1588,29 +1550,6 @@ unsigned long nss_flow_br_used(const struct nf_conn *ct)
 	return e && e->installed ? e->lastused : 0;
 }
 
-/* Match firmware counters to the immutable tuple sent at rule creation. */
-static void nss_flow_tuple_print(struct seq_file *s,
-                                const struct nss_flow_entry *e)
-{
-	if (e->v6) {
-		struct in6_addr src, dst;
-		int i;
-
-		for (i = 0; i < 4; i++) {
-			src.s6_addr32[i] = htonl(e->t6.flow_ip[i]);
-			dst.s6_addr32[i] = htonl(e->t6.return_ip[i]);
-		}
-		seq_printf(s, " [%pI6c]:%u -> [%pI6c]:%u",
-			   &src, e->t6.flow_ident, &dst, e->t6.return_ident);
-	} else {
-		__be32 src = htonl(e->t4.flow_ip);
-		__be32 dst = htonl(e->t4.return_ip);
-
-		seq_printf(s, " %pI4:%u -> %pI4:%u",
-			   &src, e->t4.flow_ident, &dst, e->t4.return_ident);
-	}
-}
-
 void nss_flow_print(struct seq_file *s)
 {
 	struct rhashtable_iter iter;
@@ -1658,7 +1597,7 @@ void nss_flow_print(struct seq_file *s)
 	while ((e = rhashtable_walk_next(&iter)) != NULL) {
 		if (IS_ERR(e))
 			continue;
-		seq_printf(s, "proto %u %s%s if %d/%d prio %u installed %d age %ums fw flow rx %llu tx %llu return rx %llu tx %llu",
+		seq_printf(s, "proto %u %s%s if %d/%d prio %u installed %d age %ums fw flow rx %llu tx %llu return rx %llu tx %llu\n",
 			   e->protocol, e->v6 ? "v6" : "v4",
 			   e->bridged ? " bridged" : "",
 			   e->dir[FLOW_OFFLOAD_DIR_ORIGINAL].ifnum,
@@ -1666,38 +1605,9 @@ void nss_flow_print(struct seq_file *s)
 			   e->priority, e->installed,
 			   jiffies_to_msecs(jiffies - e->lastused),
 			   e->cnt[0], e->cnt[1], e->cnt[2], e->cnt[3]);
-		if (e->installed)
-			nss_flow_tuple_print(s, e);
-		seq_putc(s, '\n');
 	}
 	rhashtable_walk_stop(&iter);
 	rhashtable_walk_exit(&iter);
-}
-
-/* One installed rule is one bidirectional connection. No tuple formatting
- * or firmware transaction is needed by periodic status readers.
- */
-ssize_t nss_flow_summary(char *buf)
-{
-	struct rhashtable_iter iter;
-	struct nss_flow_entry *e;
-	unsigned int v4 = 0, v6 = 0;
-
-	guard(mutex)(&nss_flow_lock);
-	rhashtable_walk_enter(&nss_flow_table, &iter);
-	rhashtable_walk_start(&iter);
-	while ((e = rhashtable_walk_next(&iter))) {
-		if (IS_ERR(e) || !e->installed)
-			continue;
-		if (e->v6)
-			v6++;
-		else
-			v4++;
-	}
-	rhashtable_walk_stop(&iter);
-	rhashtable_walk_exit(&iter);
-	/* NSS_FW_DEFAULT_NUM_CONN is 1024 per family; no resize is sent. */
-	return sysfs_emit(buf, "%u %u %u 2048\n", v4, v6, v4 + v6);
 }
 
 /* Halting a core takes every rule it held with it, so the entries only

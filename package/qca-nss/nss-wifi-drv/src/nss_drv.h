@@ -466,7 +466,6 @@ void nss_mem_free_all(struct nss_core *core);
 int nss_wifi_pool_set(struct nss_core *core, u32 payloads);
 void nss_pbuf_pool_free(struct nss_core *core);
 void nss_core_stop(struct nss_core *core);
-void nss_core_block(struct nss_core *core);
 void nss_core_fault(struct nss_core *core);
 void nss_core_resume(struct nss_core *core);
 int nss_rings_start(struct nss_core *core);
@@ -487,8 +486,6 @@ void nss_msg_seen(struct nss_core *core, const struct nss_cmn_msg *ncm,
 		  u32 len);
 int nss_wifili_probe(struct nss_core *core, struct seq_file *s);
 int nss_wifili_start(struct seq_file *s);
-ssize_t nss_wifili_state(struct nss_core *core, char *buf);
-ssize_t nss_flow_summary(char *buf);
 void nss_wifili_resume(struct nss_core *core);
 void nss_wifili_halted(struct nss_core *core);
 bool nss_wifili_reset(struct nss_core *core, bool started);
@@ -569,7 +566,6 @@ void nss_flow_notify(const struct nss_cmn_msg *ncm, u32 len);
 void nss_flow_print(struct seq_file *s);
 int nss_flow_init(void);
 void nss_flow_exit(void);
-bool nss_redir_is_usb(const struct net_device *dev);
 bool nss_redir_bound(int ifindex);
 bool nss_redir_recv(struct nss_core *core, const struct n2h_descriptor *desc,
 		    struct sk_buff *skb);
