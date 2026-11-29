@@ -83,7 +83,7 @@ jobs:
             g++-multilib gettext git libbpf-dev libclang-dev libncurses-dev \
             libssl-dev pkg-config python3-setuptools python3-pyelftools rsync \
             squashfs-tools unzip util-linux zlib1g-dev file wget swig xz-utils \
-            zstd cmake dwarves
+            zstd libzstd-dev cmake dwarves
           LLVM_BIN="$(dirname "$(readlink -f "$(command -v clang)")")"
           for tool in llvm-strip llc opt llvm-dis; do
             [ -x "$LLVM_BIN/$tool" ] && sudo ln -sf "$LLVM_BIN/$tool" "/usr/local/bin/$tool"
