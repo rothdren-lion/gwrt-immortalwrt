@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=tyfza1-storage
 PKG_VERSION:=1
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 PKG_LICENSE:=GPL-2.0-only
 PKGARCH:=all
 
@@ -13,7 +13,7 @@ define Package/tyfza1-storage
   SECTION:=base
   CATEGORY:=Base system
   TITLE:=TYFZA1 factory capsules and storage migration
-  DEPENDS:=@TARGET_rtl9617c +ubi-utils +uboot-envtools +tyfza1-pon-control
+  DEPENDS:=@TARGET_rtl9617c +ubi-utils +uboot-envtools +rtl9617c-pon-control
 endef
 
 define Build/Prepare
