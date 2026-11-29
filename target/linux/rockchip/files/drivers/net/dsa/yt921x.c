@@ -1371,21 +1371,22 @@ static void yt921x_dsa_port_policer_del(struct dsa_switch *ds, int port)
 
 static int
 yt921x_dsa_port_policer_add(struct dsa_switch *ds, int port,
-			    struct dsa_mall_policer_tc_entry *policer)
+			    const struct flow_action_police *policer,
+			    struct netlink_ext_ack *extack)
 {
 	struct yt921x_priv *priv = to_yt921x_priv(ds);
 	struct yt921x_marker marker;
 	u32 ctrl;
 	int res;
 
-	/* The 6.18 DSA core only passes rate/burst in bytes; packet-per-second
-	 * policers (rate == 0 here) cannot be expressed and must be rejected
-	 * instead of programming a zero CIR.
+	/* The DSA core passes rate/burst in bytes; packet-per-second policers
+	 * (rate == 0 here) cannot be expressed and must be rejected instead of
+	 * programming a zero CIR.
 	 */
-	if (!policer->rate_bytes_per_sec)
+	if (!policer->rate_bytes_ps)
 		return -EOPNOTSUPP;
 
-	res = yt921x_marker_tfm(&marker, policer->rate_bytes_per_sec,
+	res = yt921x_marker_tfm(&marker, policer->rate_bytes_ps,
 				policer->burst, 0, priv->meter_slot_ns,
 				YT921X_METER_CIR_MAX, YT921X_METER_CBS_MAX,
 				YT921X_METER_UNIT_MAX, priv, port, NULL);
@@ -4933,9 +4934,7 @@ static const struct dsa_switch_ops yt921x_dsa_switch_ops = {
 	/* acl */
 	.cls_flower_del		= yt921x_dsa_cls_flower_del,
 	.cls_flower_add		= yt921x_dsa_cls_flower_add,
-	/* hsr */
-	.port_hsr_leave		= dsa_port_simple_hsr_leave,
-	.port_hsr_join		= dsa_port_simple_hsr_join,
+	/* hsr: dsa_port_simple_hsr_* helpers are 6.19-only, not in 6.18 */
 	/* mirror */
 	.port_mirror_del	= yt921x_dsa_port_mirror_del,
 	.port_mirror_add	= yt921x_dsa_port_mirror_add,
