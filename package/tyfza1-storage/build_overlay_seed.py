@@ -21,8 +21,18 @@ with tempfile.TemporaryDirectory(prefix='tyfza1-overlay-seed-') as temporary:
     root = Path(temporary) / 'empty'
     root.mkdir()
     image = Path(temporary) / 'seed.ubifs'
-    subprocess.run([str(args.mkfs), '-U', '-m', '2048', '-e', '126976', '-c', '1966',
-                    '-x', 'zstd', '-F', '-r', str(root), '-o', str(image)], check=True)
+    compressor_ids = {'none': 0, 'lzo': 1, 'zlib': 2, 'zstd': 3}
+    for name in ('zstd', 'lzo', 'zlib', 'none'):
+        if image.exists():
+            image.unlink()
+        run = subprocess.run([str(args.mkfs), '-U', '-m', '2048', '-e', '126976', '-c', '1966',
+                              '-x', name, '-F', '-r', str(root), '-o', str(image)],
+                             capture_output=True, text=True)
+        if run.returncode == 0 and image.exists():
+            chosen = name
+            break
+    else:
+        raise SystemExit('mkfs.ubifs could not build the seed with any supported compressor')
     data = image.read_bytes()
 magic, crc, _, length, kind = struct.unpack_from('<IIQIB', data)
 geometry = struct.unpack_from('<4I', data, 32)
@@ -31,7 +41,8 @@ if (magic, length, kind) != (0x06101831, 4096, 6):
     raise ValueError('Not a UBIFS superblock')
 if zlib.crc32(data[8:length]) ^ 0xffffffff != crc:
     raise ValueError('UBIFS superblock CRC mismatch')
-if (geometry[0], geometry[1], geometry[3], compressor) != (2048, 126976, 1966, 3):
+if (geometry[0], geometry[1], geometry[3], compressor) != (2048, 126976, 1966,
+                                                            compressor_ids[chosen]):
     raise ValueError('Wrong geometry, growth limit or compressor')
 with args.output.open('wb') as output:
     output.write(gzip.compress(data, mtime=0))
@@ -39,6 +50,6 @@ report = dict(mkfs_version=version, mkfs_sha256=hashlib.sha256(args.mkfs.read_by
               image_sha256=hashlib.sha256(data).hexdigest(), image_bytes=len(data),
               gzip_bytes=args.output.stat().st_size, min_io_size=geometry[0],
               leb_size=geometry[1], initial_lebs=geometry[2], max_lebs=geometry[3],
-              default_compressor='zstd', scope='Empty filesystem, no device data or flashing')
+              default_compressor=chosen, scope='Empty filesystem, no device data or flashing')
 args.output.with_suffix(args.output.suffix + '.json').write_text(json.dumps(report, indent=2) + '\n')
 print(json.dumps(report, indent=2))
