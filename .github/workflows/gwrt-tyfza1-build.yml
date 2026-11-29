@@ -51,7 +51,8 @@ jobs:
           git checkout origin/master -- \
             package/ gwrt-theme-V3/ docs/ scripts/ configs/ .github/ AGENTS.md 'gwrt-*.sh' \
             ':(exclude)package/rtl9617c-*' ':(exclude)package/luci-app-rtl9617c-*' \
-            ':(exclude)gwrt-mk-tyfza1-config.sh' ':(exclude)configs/tyfza1-feeds.conf'
+            ':(exclude)gwrt-mk-tyfza1-config.sh' ':(exclude)configs/tyfza1-feeds.conf' \
+            ':(exclude)package/tyfza1-*' ':(exclude)package/luci-app-tyfza1-pon'
           echo "=== shared layer synced from master ==="
           git status --short | sed -n '1,20p'
 
