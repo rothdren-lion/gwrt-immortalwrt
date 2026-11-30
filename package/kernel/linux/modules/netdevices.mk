@@ -2131,25 +2131,25 @@ $(eval $(call KernelPackage,net-selftests))
 
 define KernelPackage/qca-ppe
   SUBMENU:=$(NETWORK_DEVICES_MENU)
+  # qca_ppe.ko 与 qca_edma.ko 互相引用（ppe 调 edma 的寄存器/环 API，edma 调
+  # qca_ppe_fw_* 的固件状态）。两个模块打成同一个包：拆成两个包时，apk/ipk 的
+  # "missing dependencies for the following libraries" 检查会在并行构建里
+  # 互相等待，报 qca_edma.ko 缺失。
   DEPENDS:=@TARGET_qualcommax +kmod-nf-flow
-  TITLE:=Qualcomm IPQ60xx/IPQ807x DSA PPE switch
-  KCONFIG:=CONFIG_QCOM_80211AX_PPE
-  FILES:=$(LINUX_DIR)/drivers/net/ethernet/qualcomm/qca_ppe.ko
-  AUTOLOAD:=$(call AutoProbe,qca_ppe)
+  TITLE:=Qualcomm IPQ60xx/IPQ807x DSA PPE/EDMA Ethernet
+  KCONFIG:=CONFIG_QCOM_EDMA CONFIG_QCOM_80211AX_PPE
+  FILES:= \
+	$(LINUX_DIR)/drivers/net/ethernet/qualcomm/qca_edma.ko \
+	$(LINUX_DIR)/drivers/net/ethernet/qualcomm/qca_ppe.ko
+  AUTOLOAD:=$(call AutoProbe,qca_edma qca_ppe)
+endef
+
+define KernelPackage/qca-ppe/description
+  DSA PPE switch plus the EDMA Ethernet controller it drives, as one
+  package because the two modules call into each other.
 endef
 
 $(eval $(call KernelPackage,qca-ppe))
-
-define KernelPackage/qca-edma
-  SUBMENU:=$(NETWORK_DEVICES_MENU)
-  DEPENDS:=@TARGET_qualcommax +kmod-qca-ppe
-  TITLE:=Qualcomm IPQ60xx/IPQ807x EDMA Ethernet
-  KCONFIG:=CONFIG_QCOM_EDMA
-  FILES:=$(LINUX_DIR)/drivers/net/ethernet/qualcomm/qca_edma.ko
-  AUTOLOAD:=$(call AutoProbe,qca_edma)
-endef
-
-$(eval $(call KernelPackage,qca-edma))
 
 define KernelPackage/qcom-ppe
   SUBMENU:=$(NETWORK_DEVICES_MENU)

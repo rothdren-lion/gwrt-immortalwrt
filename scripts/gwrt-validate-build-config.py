@@ -67,7 +67,7 @@ _HONK_KMODS = {
 }
 # CS-02 走 "有线 DSA PPE/EDMA + 无线 NSS 固件"（canon ppe-nss 方案）：
 # QSDK 的 nss-dp/nss-drv/ecm/ssdk 全部不入镜，只要 PPE/EDMA 与 nss-wifi-drv。
-_WIRED_PPE_PKGS = {'kmod-qca-edma', 'kmod-qca-ppe'}
+_WIRED_PPE_PKGS = {'kmod-qca-ppe'}
 _WIFI_NSS_PKGS = {'nss-firmware', 'nss-firmware-ipq60xx', 'kmod-nss-wifi-drv'}
 _QSDK_NSS_PKGS = {
     'kmod-qca-nss-dp', 'kmod-qca-nss-drv', 'kmod-qca-nss-drv-bridge-mgr',
@@ -109,7 +109,7 @@ def requirements(device):
             if values.get('KERNEL_DEBUG_INFO_BTF') != 'y':
                 fail('Honk eBPF requires KERNEL_DEBUG_INFO_BTF')
         elif args.preset != 'ss01':
-            required |= {'kmod-qca-edma', 'kmod-qca-ppe'}
+            required |= {'kmod-qca-ppe'}
             forbidden |= {'kmod-qca-nss-dp', 'kmod-qca-nss-drv', 'kmod-qca-nss-ecm',
                           'kmod-qca-nss-drv-bridge-mgr', 'kmod-qca-ssdk'}
     if values.get('EMMC_SUPPORT') == 'y' and 'gwrt-device-defaults' in packages:

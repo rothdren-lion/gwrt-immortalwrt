@@ -136,7 +136,7 @@ define Device/jdcloud_re-cs-02
 	# kmod-ath11k-ahb comes from the board-wide DEFAULT_PACKAGES.
 	DEVICE_PACKAGES := -ath11k-firmware-ipq6018 ath11k-firmware-ipq6018-ddwrt -ath11k-firmware-qcn9074 ath11k-firmware-qcn9074-ddwrt ipq-wifi-jdcloud_re-cs-02 kmod-ath11k-pci luci-app-athena-led \
 		-kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr \
-		kmod-qca-edma kmod-qca-ppe kmod-nss-wifi-drv
+		kmod-qca-ppe kmod-nss-wifi-drv
 	IMAGES += factory.bin
 	IMAGE/factory.bin := append-kernel | pad-to $$$$(KERNEL_SIZE) | append-rootfs | append-metadata
 endef
@@ -155,7 +155,7 @@ define Device/jdcloud_re-cs-02-gwrt2
 	# there.
 	DEVICE_PACKAGES := -ath11k-firmware-ipq6018 ath11k-firmware-ipq6018-ddwrt -ath11k-firmware-qcn9074 ath11k-firmware-qcn9074-ddwrt ipq-wifi-jdcloud_re-cs-02 kmod-ath11k-pci luci-app-athena-led \
 		-kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr \
-		kmod-qca-edma kmod-qca-ppe kmod-nss-wifi-drv
+		kmod-qca-ppe kmod-nss-wifi-drv
 	IMAGES += factory.bin
 	IMAGE/factory.bin := append-kernel | pad-to $$$$(KERNEL_SIZE) | append-rootfs | append-metadata
 endef
@@ -173,7 +173,7 @@ define Device/jdcloud_re-cs-07
 	# (the integrated IPQ6018 2.4G/5G) nor &pcie0 (a PCIe card). Strip the
 	# inherited wireless defaults from the board/subtarget package list.
 	DEVICE_PACKAGES := -ath11k-firmware-ipq6018 -kmod-ath11k-ahb -wpad-openssl \
-		-kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr kmod-qca-edma kmod-qca-ppe
+		-kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr kmod-qca-ppe
 	IMAGES += factory.bin
 	IMAGE/factory.bin := append-kernel | pad-to $$$$(KERNEL_SIZE) | append-rootfs | append-metadata
 endef
