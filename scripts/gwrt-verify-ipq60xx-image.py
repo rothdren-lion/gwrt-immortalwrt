@@ -142,9 +142,16 @@ def main():
             require(re.search(r'/' + module + r'\.ko(?:\s|$|\.)', listing), 'missing Ethernet module: ' + module)
         if args.preset == 'cs07':
             require(not re.search(r'/(?:qca-nss-dp|qca-ssdk)\.ko(?:\s|$|\.)', listing), 'NSS/SSDK modules present in DSA image')
+        elif args.preset in ('cs02', 'cs02-gwrt2'):
+            # 有线走 DSA PPE/EDMA，无线数据面交给 NSS 固件：有线 NSS 栈
+            # （nss-dp/ssdk/ECM）依赖 ess-switch 节点，DSA 板上 probe 不了。
+            require(not re.search(r'/(?:qca-nss-dp|qca-ssdk|qca-nss-ecm)\.ko(?:\s|$|\.)', listing),
+                    'wired NSS/SSDK modules present in DSA image')
+            require(re.search(r'/nss-wifi-drv\.ko(?:\s|$|\.)', listing), 'missing NSS WiFi dataplane driver')
+            require(re.search(r'/qca-nss0-retail-[0-9.]+?\.bin\s*$', listing, re.M), 'missing NSS WiFi firmware')
+            require(re.search(r'/etc/init\.d/nss-wifi\s*$', listing, re.M), 'missing nss-wifi service')
+            require(re.search(r'/etc/config/nss-wifi\s*$', listing, re.M), 'missing nss-wifi UCI config')
         else:
-            # CS-02/CS-02-GWRT2 要求 NSS+PPE 同镜像：NSS 栈模块必须存在，
-            # 但绑定哪一路由 DTS 决定（当前 DTS 为 ipq6018-ess.dtsi，PPE/EDMA 生效）。
             for module in ('qca-nss-dp', 'qca-ssdk'):
                 require(re.search(r'/' + module + r'\.ko(?:\s|$|\.)', listing), 'missing NSS module: ' + module)
         if args.preset in ('cs02', 'cs02-gwrt2'):
