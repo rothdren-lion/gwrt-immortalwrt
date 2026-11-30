@@ -39,6 +39,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          submodules: recursive
 
       # 混合模型：分支只放"内核 + 机型专属"的差异，共享层（主题/插件/脚本/
       # 文档/配置生成器）每次从 master 取最新。这样改一次主题或插件，所有

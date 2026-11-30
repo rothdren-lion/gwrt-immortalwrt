@@ -1,0 +1,9 @@
+[submodule "package/rtl9617c-pon-control"]
+	path = package/rtl9617c-pon-control
+	url = https://github.com/crysister/rtl9617c-pon-control.git
+[submodule "package/luci-app-rtl9617c-pon"]
+	path = package/luci-app-rtl9617c-pon
+	url = https://github.com/crysister/luci-app-rtl9617c-pon.git
+[submodule "package/luci-app-rtl9617c-qos"]
+	path = package/luci-app-rtl9617c-qos
+	url = https://github.com/crysister/luci-app-rtl9617c-qos.git
