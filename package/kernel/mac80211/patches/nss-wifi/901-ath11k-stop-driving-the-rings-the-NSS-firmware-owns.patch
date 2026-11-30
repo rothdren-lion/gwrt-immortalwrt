@@ -66,7 +66,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 +	 * stops receiving, so a station's frames go unacknowledged.
 +	 */
 +	ab->nss_offload = ath11k_nss_offload &&
-+			  (ab->hw_rev == ATH11K_HW_IPQ8074 ||
++			  (ab->hw_rev == ATH11K_HW_IPQ8074_HW20 ||
 +			   ab->hw_rev == ATH11K_HW_IPQ6018_HW10);
 +	if (ab->nss_offload && !ath11k_nss_keep_mask) {
 +		const struct ath11k_hw_ring_mask *m = ab->hw_params.ring_mask;

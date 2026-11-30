@@ -26,7 +26,7 @@ Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
 @@ -2807,7 +2807,8 @@ static int ath11k_init_hw_params(struct
  	 */
  	ab->nss_offload = ath11k_nss_offload &&
- 			  (ab->hw_rev == ATH11K_HW_IPQ8074 ||
+ 			  (ab->hw_rev == ATH11K_HW_IPQ8074_HW20 ||
 -			   ab->hw_rev == ATH11K_HW_IPQ6018_HW10);
 +			   ab->hw_rev == ATH11K_HW_IPQ6018_HW10 ||
 +			   ab->hw_rev == ATH11K_HW_QCN9074_HW10);
