@@ -78,6 +78,12 @@ kmod-usb-storage-extras
 kmod-sched-bpf
 kmod-tcp-bbr
 kmod-tpm
+kmod-mt76x0u
+kmod-mt76x2u
+kmod-mt7601u
+kmod-mt7921u
+kmod-ath9k-htc
+kmod-rtl8xxxu
 docker
 dockerd
 docker-compose
@@ -140,6 +146,19 @@ luci-app-dockerman
 	echo "CONFIG_PACKAGE_fdisk=y"
 	echo "CONFIG_PACKAGE_parted=y"
 	echo "CONFIG_PACKAGE_gwrt-agent=y"
+	echo
+	echo "# ===== 无线 + GWRT 组网（主题用最新 master；USB/PCIe 网卡驱动仍为 =m） ====="
+	echo "CONFIG_PACKAGE_kmod-cfg80211=y"
+	echo "CONFIG_PACKAGE_kmod-mac80211=y"
+	echo "CONFIG_PACKAGE_wpad-basic-mbedtls=y"
+	echo "CONFIG_PACKAGE_wifi-scripts=y"
+	echo "CONFIG_PACKAGE_iw=y"
+	echo "CONFIG_PACKAGE_wireless-regdb=y"
+	echo "CONFIG_PACKAGE_gwrt-wifi-defaults=y"
+	echo "CONFIG_PACKAGE_gwrt-device-defaults=y"
+	echo "CONFIG_PACKAGE_gwrt-mesh-apmode=y"
+	echo "CONFIG_PACKAGE_gwrt-mesh-led=y"
+	echo "CONFIG_PACKAGE_gwrt-wifiroam-v5=y"
 	echo
 	echo "# ===== 可选模块 =m（不进镜像，后期安装） ====="
 	printf '%s\n' $M_LIST | sed 's/^/CONFIG_PACKAGE_/; s/$/=m/'
