@@ -21,6 +21,10 @@ on:
         required: false
         default: false
         type: boolean
+      models:
+        description: 'Limit to these device profiles (space or comma separated), empty = all'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -32,4 +36,5 @@ jobs:
       device: an758x
       version: ${{ inputs.version }}
       images: flashable
+      models: ${{ inputs.models }}
       release: ${{ inputs.release }}
