@@ -149,6 +149,17 @@ for p in \
 	add_pkg "$p"
 done
 
+echo "[an7581] MT7916 无线与 NPU 卸载:"
+# DEVICE_PACKAGES 里的包只有在 .config 选中后才会被编出来，apk 镜像会静默跳过
+# 未构建的包（261201-01 首版镜像就没有任何 mt76 模块）。这里显式选上。
+for p in \
+	kmod-mt7915e \
+	kmod-mt7916-firmware \
+	wpad-openssl \
+	airoha-mt7916-npu-firmware ; do
+	add_pkg "$p"
+done
+
 echo "[an7581] zram / NAND 工具链:"
 for p in \
 	kmod-zram \
