@@ -46,6 +46,11 @@ on:
         type: choice
         options:
           - flashable
+      rootfs_mb:
+        description: 'Root filesystem partition size in MiB (x86: 1024 default, larger = room for extra packages)'
+        required: false
+        default: '1024'
+        type: string
       release:
         description: 'Publish images to GitHub Releases'
         required: false
@@ -67,6 +72,9 @@ on:
         type: string
       images:
         default: 'flashable'
+        type: string
+      rootfs_mb:
+        default: '1024'
         type: string
       release:
         default: false
@@ -190,6 +198,7 @@ jobs:
       - name: Generate config
         env:
           GWRT_MODELS: ${{ inputs.models || inputs.model }}
+          GWRT_ROOTFS_MB: ${{ inputs.rootfs_mb }}
         run: |
           VER="${{ inputs.version }}"
           [ -n "$VER" ] || VER="$(date -u +%y%m%d)-01"
@@ -221,7 +230,7 @@ jobs:
             mt7986) OUT=.config GWRT_NO_SELF_DEFCONFIG=1 VER="$VER" sh gwrt-mk-mt7986-config.sh ;;
             an758x) OUT=.config VER="$VER" DEVICE=all WITH_OPENCLASH=1 WITH_SMB=1 sh gwrt-mk-an7581-config.sh ;;
             an7583) OUT=.config VER="$VER" DEVICE=all SUB=an7583 WITH_OPENCLASH=1 WITH_SMB=1 sh gwrt-mk-an7581-config.sh ;;
-            x86) OUT=.config VER="$VER" sh gwrt-mk-x86-config.sh ;;
+            x86) OUT=.config VER="$VER" ROOTFS_MB="${GWRT_ROOTFS_MB:-1024}" sh gwrt-mk-x86-config.sh ;;
             *) echo "unknown device preset: ${{ inputs.device }}"; exit 1 ;;
           esac
           if [ -n "$GWRT_MODELS" ]; then

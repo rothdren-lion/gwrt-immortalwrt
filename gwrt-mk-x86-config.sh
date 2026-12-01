@@ -19,6 +19,12 @@ set -eu
 TOP=$(cd "$(dirname "$0")" && pwd)
 SRC=${SRC:-$TOP/configs/config.cs06-261026-01}
 VER=${VER:-261201-01}
+ROOTFS_MB=${ROOTFS_MB:-1024}
+# 大于 1 GiB 视为"预留全插"变体，文件名带 -full，避免与标准版混淆
+if [ -z "${EXTRA_NAME:-}" ] && [ "$ROOTFS_MB" -gt 1024 ]; then
+	EXTRA_NAME=full
+fi
+EXTRA_NAME=${EXTRA_NAME:-}
 OUT=${OUT:-${1:-$TOP/config.x86-64-$VER}}
 
 [ -f "$SRC" ] || { echo "缺少基线配置: $SRC" >&2; exit 1; }
@@ -80,7 +86,7 @@ luci-app-dockerman
 '
 
 {
-	echo "# GWRT x86_64 (generic) — 生成自 configs/config.cs06-261026-01，VER=$VER"
+	echo "# GWRT x86_64 (generic) — 生成自 configs/config.cs06-261026-01，VER=$VER，rootfs=${ROOTFS_MB}MiB${EXTRA_NAME:+，variant=$EXTRA_NAME}"
 	echo "# 生成器: gwrt-mk-x86-config.sh；UEFI + Legacy BIOS；可选模块 =m"
 	echo
 	echo "# ===== 目标：x86/64 generic ====="
@@ -98,7 +104,7 @@ luci-app-dockerman
 	echo "CONFIG_GRUB_TITLE=\"GWRT\""
 	echo "CONFIG_IMAGEOPT=y"
 	echo "CONFIG_VERSIONOPT=y"
-	echo "CONFIG_EXTRA_IMAGE_NAME=\"\""
+	echo "CONFIG_EXTRA_IMAGE_NAME=\"$EXTRA_NAME\""
 	echo "CONFIG_VERSION_DIST=\"GWRT\""
 	echo "CONFIG_VERSION_NUMBER=\"$VER\""
 	echo "CONFIG_VERSION_CODE=\"\""
@@ -109,7 +115,7 @@ luci-app-dockerman
 	echo "# CONFIG_ISO_IMAGES is not set"
 	echo "CONFIG_TARGET_ROOTFS_SQUASHFS=y"
 	echo "CONFIG_TARGET_KERNEL_PARTSIZE=16"
-	echo "CONFIG_TARGET_ROOTFS_PARTSIZE=1024"
+	echo "CONFIG_TARGET_ROOTFS_PARTSIZE=$ROOTFS_MB"
 	echo
 	echo "# ===== 内核选项：沿用 eMMC 基线（BTF/XDP 供 honk、daed 使用） ====="
 	# 同时保留 "# ... is not set" 行（例如 DEBUG_INFO_REDUCED 必须关闭，否则 BTF 失效）
