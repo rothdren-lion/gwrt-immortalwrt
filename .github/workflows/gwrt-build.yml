@@ -134,6 +134,15 @@ jobs:
           restore-keys: |
             gwrt-tc-2404-
 
+      - name: Fetch locked Honk source
+        if: contains(fromJSON('["cs02","cs02-gwrt2","x86"]'), inputs.device)
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/honk-source"
+          git clone --depth 1 --branch v0.1.0-beta.6 \
+            https://github.com/daeuniverse/honk.git "$RUNNER_TEMP/honk-source"
+          git -C "$RUNNER_TEMP/honk-source" rev-parse HEAD
+
       - name: Install feeds
         run: |
           case "${{ inputs.device }}" in
@@ -141,6 +150,11 @@ jobs:
             x86) cp configs/x86-feeds.conf feeds.conf ;;
           esac
           ./scripts/feeds update -a
+          case "${{ inputs.device }}" in
+            cs02|cs02-gwrt2|x86)
+              test -f feeds/daeuniverse/honk/Makefile
+              rsync -a --delete --exclude=.git "$RUNNER_TEMP/honk-source/" feeds/daeuniverse/honk/src/ ;;
+          esac
           for feed in feeds/*; do
             [ -d "$feed/.git" ] || continue
             printf '%s %s\n' "$feed" "$(git -C "$feed" rev-parse HEAD)"
@@ -160,7 +174,18 @@ jobs:
           rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl --toolchain 1.99.1 || true
           rustup toolchain install nightly-2026-10-20 --profile minimal --component rust-src || true
           rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl --toolchain nightly-2026-10-20 || true
-          command -v bpf-linker || cargo +nightly-2026-10-20 install bpf-linker --locked || true
+          # bpf-linker: pinned release binary, same pins as the Honk CI
+          version="$(sed -n 's/^BPF_LINKER_VERSION=//p' "$RUNNER_TEMP/honk-source/.github/ci/pins.env" 2>/dev/null || true)"
+          sha="$(sed -n 's/^BPF_LINKER_SHA256=//p' "$RUNNER_TEMP/honk-source/.github/ci/pins.env" 2>/dev/null || true)"
+          if [ -n "$version" ] && [ -n "$sha" ]; then
+            mkdir -p "${CARGO_HOME:-$HOME/.cargo}/bin"
+            archive="$RUNNER_TEMP/bpf-linker.tar.zst"
+            curl -fsSL --retry 3 -o "$archive" \
+              "https://github.com/aya-rs/bpf-linker/releases/download/v$version/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
+            echo "$sha  $archive" | sha256sum -c -
+            zstd -dc "$archive" | tar -xf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+          fi
+          bpf-linker --version || true
 
       - name: Generate config
         env:
