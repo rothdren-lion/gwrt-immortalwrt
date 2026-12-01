@@ -90,15 +90,15 @@
 
 		<div class="stat-card gwrt-menu-card-link" data-gwrt="memstore" data-gwrt-menu-target="store" aria-label="运行存储，按回车打开存储菜单" tabindex="0">
 			<div class="stat-card-label" data-i18n="运行存储">运行存储</div>
+			<div class="stat-row"><span class="stat-row-label">MEM</span><div class="mini-bar"><div class="mini-bar-fill" id="gwrtMemBar" style="width:0;background:var(--accent-primary)"></div></div><span class="stat-row-val" id="gwrtMemVal">-</span></div>
+			<div class="stat-row"><span class="stat-row-label">SWAP</span><div class="mini-bar"><div class="mini-bar-fill" id="gwrtSwapBar" style="width:0;background:var(--accent-warning)"></div></div><span class="stat-row-val" id="gwrtSwapVal">-</span></div>
+			<div class="stat-row"><span class="stat-row-label">ROOTFS</span><div class="mini-bar"><div class="mini-bar-fill" id="gwrtRootfsBar" style="width:0;background:var(--accent-success)"></div></div><span class="stat-row-val" id="gwrtRootfsVal">-</span></div>
+			<div class="stat-row"><span class="stat-row-label">DISK</span><div class="mini-bar"><div class="mini-bar-fill" id="gwrtDiskBar" style="width:0;background:var(--accent-secondary)"></div></div><span class="stat-row-val" id="gwrtDiskVal">-</span></div>
 			<div class="stat-row gwrt-chip-row" id="gwrtChipRow" hidden>
 				<span class="stat-row-label">颗粒</span>
 				<span class="stat-chip-val" id="gwrtChipText">-</span>
 				<span class="stat-chip-sub" id="gwrtChipSub"></span>
 			</div>
-			<div class="stat-row"><span class="stat-row-label">MEM</span><div class="mini-bar"><div class="mini-bar-fill" id="gwrtMemBar" style="width:0;background:var(--accent-primary)"></div></div><span class="stat-row-val" id="gwrtMemVal">-</span></div>
-			<div class="stat-row"><span class="stat-row-label">SWAP</span><div class="mini-bar"><div class="mini-bar-fill" id="gwrtSwapBar" style="width:0;background:var(--accent-warning)"></div></div><span class="stat-row-val" id="gwrtSwapVal">-</span></div>
-			<div class="stat-row"><span class="stat-row-label">ROOTFS</span><div class="mini-bar"><div class="mini-bar-fill" id="gwrtRootfsBar" style="width:0;background:var(--accent-success)"></div></div><span class="stat-row-val" id="gwrtRootfsVal">-</span></div>
-			<div class="stat-row"><span class="stat-row-label">DISK</span><div class="mini-bar"><div class="mini-bar-fill" id="gwrtDiskBar" style="width:0;background:var(--accent-secondary)"></div></div><span class="stat-row-val" id="gwrtDiskVal">-</span></div>
 		</div>
 
 		<div class="stat-card gwrt-menu-card-link" data-gwrt="active_apps" data-gwrt-menu-target="service" aria-label="活跃应用，按回车打开服务菜单" tabindex="0">
@@ -191,7 +191,7 @@
 	</div>
 </div>
 
-<script src="/luci-static/gwrt/resources/router-models.js?v=20261119r126"></script>
+<script src="/luci-static/gwrt/resources/router-models.js?v=20261128r136"></script>
 <script>
 (function(){
 function S(id,t){var e=document.getElementById(id);if(e)e.textContent=t;}
@@ -3877,7 +3877,7 @@ function loadStorageChip(){
     if(d.type==='emmc'||d.type==='ufs')extra=d.life_text||'';
     else extra=d.bad_text||(d.bad_blocks!=null?'坏块 '+d.bad_blocks:'');
     sub.textContent=extra;
-    row.title=d.model||'';
+    row.title=[d.model||'',d.size||''].filter(Boolean).join(' · ');
     row.hidden=false;
   }).catch(function(){});
 }

@@ -776,7 +776,8 @@ body::before{content:"";position:fixed;inset:0;z-index:20000;pointer-events:none
 .gwrt-port.pon .gwrt-pon-state{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* PON 光链路面板：状态徽章 / 遥测网格 / 流量行 */
-.gwrt-pon-panel{width:min(720px,94vw)}
+.gwrt-pon-panel{max-height:min(90vh,940px);overflow-y:auto;overflow-x:hidden}
+.gwrt-settings-panel.gwrt-pon-panel{width:min(1080px,96vw);max-width:min(1080px,96vw)}
 .gwrt-pon-badge{font-size:10px;font-weight:700;letter-spacing:.4px;padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--accent-primary) 14%,transparent);color:var(--accent-primary);white-space:nowrap}
 .gwrt-pon-status{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;padding:9px 12px;border-radius:var(--radius-lg);margin:2px 0 10px}
 .gwrt-pon-status .dot{width:8px;height:8px;border-radius:50%;flex:none;background:currentColor;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 18%,transparent)}
@@ -785,10 +786,10 @@ body::before{content:"";position:fixed;inset:0;z-index:20000;pointer-events:none
 .gwrt-pon-status.idle{color:var(--text-secondary);background:var(--bg-tertiary)}
 .gwrt-pon-status.idle .dot{opacity:.55;box-shadow:none}
 .gwrt-pon-section{font-size:11px;font-weight:700;letter-spacing:.5px;color:var(--text-tertiary);margin:12px 0 6px;text-transform:uppercase}
-.gwrt-pon-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
-.gwrt-pon-grid>div{display:flex;align-items:baseline;justify-content:space-between;gap:10px;background:var(--bg-tertiary);border:1px solid var(--border-primary);border-radius:var(--radius-lg);padding:8px 12px;min-width:0}
-.gwrt-pon-grid .k{font-size:12px;color:var(--text-secondary);white-space:nowrap;flex:none}
-.gwrt-pon-grid .v{font-size:13px;font-weight:700;color:var(--text-primary);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gwrt-pon-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(272px,1fr));gap:8px}
+.gwrt-pon-grid>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:10px;background:var(--bg-tertiary);border:1px solid var(--border-primary);border-radius:var(--radius-lg);padding:8px 12px;min-width:0;overflow:visible}
+.gwrt-pon-grid .k{font-size:12px;color:var(--text-secondary);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.gwrt-pon-grid .v{font-size:13px;font-weight:700;color:var(--text-primary);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;justify-self:end}
 .gwrt-pon-grid .v.ok{color:#22c55e}
 .gwrt-pon-grid .v.warn{color:var(--accent-warning)}
 .gwrt-pon-grid .v.muted{color:var(--text-tertiary);font-weight:600}
@@ -960,7 +961,9 @@ body[data-page="admin-system-package-manager"] #packages .cbi-section-actions .b
 
 /* storage chip row (route-tool-storage-info) */
 .stat-row[hidden]{display:none}
-.stat-card[data-gwrt="memstore"] .stat-row.gwrt-chip-row{grid-template-columns:48px minmax(0,auto) minmax(0,1fr);grid-template-rows:auto;column-gap:6px;padding:0 0 4px;border-bottom:1px solid rgba(127,127,127,.18);margin-bottom:2px}
-.stat-card[data-gwrt="memstore"] .stat-row.gwrt-chip-row .stat-row-label{grid-column:1;grid-row:1}
-.gwrt-chip-row .stat-chip-val{grid-column:2;grid-row:1;justify-self:start;text-align:left;font-family:var(--font-mono);font-size:var(--text-xs);color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.gwrt-chip-row .stat-chip-sub{grid-column:3;grid-row:1;justify-self:end;text-align:right;font-size:0.68rem;color:var(--text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.stat-card[data-gwrt="memstore"] .stat-row.gwrt-chip-row{display:flex;flex-wrap:nowrap;align-items:baseline;gap:6px;padding:8px 0 0;margin-top:auto;border-top:1px solid rgba(127,127,127,.18)}
+.stat-card[data-gwrt="memstore"] .stat-row.gwrt-chip-row .stat-row-label{flex:none;font-size:0.66rem;letter-spacing:.4px;color:var(--text-tertiary)}
+.gwrt-chip-row .stat-chip-val{font-family:var(--font-mono);font-size:var(--text-xs);color:var(--text-primary);white-space:nowrap;min-width:0}
+.gwrt-chip-row .stat-chip-sub{flex:1 1 0;min-width:0;font-size:0.68rem;line-height:1.3;color:var(--text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:auto;text-align:right}
+
+@media (max-width:640px){.gwrt-settings-panel.gwrt-pon-panel{width:calc(100vw - 20px);max-width:calc(100vw - 20px);max-height:88vh}.gwrt-pon-grid{grid-template-columns:minmax(0,1fr)}}
