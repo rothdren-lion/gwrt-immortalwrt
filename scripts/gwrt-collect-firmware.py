@@ -25,11 +25,19 @@ if not profiles:
     raise SystemExit(f'no device profiles in {profiles_file}')
 
 allowed = {'factory', 'sysupgrade'}
+# x86/64 has no factory/sysupgrade pair: it ships combined (BIOS) and
+# combined-efi (UEFI) disk images instead. Collect the squashfs variants only.
+x86_types = {'combined', 'combined-efi'}
 selected = {}
 for device, profile in profiles.items():
     images = [image for image in profile.get('images', []) if image.get('type') in allowed]
     if not any(image.get('type') == 'sysupgrade' for image in images):
-        raise SystemExit(f'no sysupgrade image recorded for {device}')
+        images = [image for image in profile.get('images', [])
+                  if image.get('type') in x86_types
+                  and '-ext4-' not in image.get('name', '')
+                  and '-targz-' not in image.get('name', '')]
+        if not images:
+            raise SystemExit(f'no sysupgrade (or combined) image recorded for {device}')
     for image in images:
         name = image['name']
         relative = Path(name)
@@ -46,4 +54,4 @@ for device, profile in profiles.items():
 args.output.mkdir(parents=True, exist_ok=True)
 for name, source in sorted(selected.items()):
     shutil.copy2(source, args.output / name)
-print(f'Collected {len(selected)} factory/sysupgrade firmware image(s) for {len(profiles)} profile(s)')
+print(f'Collected {len(selected)} flashable firmware image(s) for {len(profiles)} profile(s)')

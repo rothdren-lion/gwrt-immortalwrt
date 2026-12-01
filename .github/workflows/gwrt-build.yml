@@ -26,6 +26,7 @@ on:
           - mt7986
           - an758x
           - an7583
+          - x86
       version:
         description: 'Version (YYMMDD-NN), empty = today-01'
         required: false
@@ -109,7 +110,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update -y -o Acquire::Retries=5
-          sudo apt-get install -y -o Acquire::Retries=5 build-essential busybox clang llvm flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync squashfs-tools unzip util-linux zlib1g-dev file wget swig xz-utils dwarves
+          sudo apt-get install -y -o Acquire::Retries=5 build-essential busybox clang llvm flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync squashfs-tools unzip util-linux zlib1g-dev file wget swig xz-utils dwarves libclang-dev
           # bpf.mk (daed) needs unversioned llvm tools in PATH
           LLVM_BIN="$(dirname "$(readlink -f "$(command -v clang)")")"
           for t in llvm-strip llc opt llvm-dis; do
@@ -137,6 +138,7 @@ jobs:
         run: |
           case "${{ inputs.device }}" in
             ss01|cs02|cs02-gwrt2|cs07) cp configs/ipq60xx-feeds.conf feeds.conf ;;
+            x86) cp configs/x86-feeds.conf feeds.conf ;;
           esac
           ./scripts/feeds update -a
           for feed in feeds/*; do
@@ -149,6 +151,16 @@ jobs:
           # python3-base 要先编 libffi 才有 ffi.h
           sed -i 's|^  DEPENDS:=+libpython3$|  DEPENDS:=+libpython3 +libffi|' \
               feeds/packages/lang/python/python3/Makefile
+
+      - name: Prepare honk Rust targets
+        if: contains(fromJSON('["cs02","cs02-gwrt2","x86"]'), inputs.device)
+        run: |
+          command -v rustup >/dev/null || exit 0
+          rustup toolchain install 1.99.1 --profile minimal --component rust-src || true
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl --toolchain 1.99.1 || true
+          rustup toolchain install nightly-2026-10-20 --profile minimal --component rust-src || true
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl --toolchain nightly-2026-10-20 || true
+          command -v bpf-linker || cargo +nightly-2026-10-20 install bpf-linker --locked || true
 
       - name: Generate config
         env:
@@ -165,6 +177,7 @@ jobs:
             cs08) MN="太乙2pluscs-08" ;;
             be6500) MN="小米BE6500" ;;
             cs07) MN="太乙er1-cs-07" ;;
+            x86) MN="x86-64" ;;
             *) MN="" ;;
           esac
           echo "MODEL_NAME=$MN" >> "$GITHUB_ENV"
@@ -183,6 +196,7 @@ jobs:
             mt7986) OUT=.config GWRT_NO_SELF_DEFCONFIG=1 VER="$VER" sh gwrt-mk-mt7986-config.sh ;;
             an758x) OUT=.config VER="$VER" DEVICE=all WITH_OPENCLASH=1 WITH_SMB=1 sh gwrt-mk-an7581-config.sh ;;
             an7583) OUT=.config VER="$VER" DEVICE=all SUB=an7583 WITH_OPENCLASH=1 WITH_SMB=1 sh gwrt-mk-an7581-config.sh ;;
+            x86) OUT=.config VER="$VER" sh gwrt-mk-x86-config.sh ;;
             *) echo "unknown device preset: ${{ inputs.device }}"; exit 1 ;;
           esac
           if [ -n "$GWRT_MODELS" ]; then

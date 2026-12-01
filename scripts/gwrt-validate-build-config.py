@@ -155,7 +155,7 @@ if args.preset in jdc_presets:
             fail('Device/' + device + ' must retain its recorded 12288k JDC layout')
 if 'daed' in packages:
     check_packages(packages, {'kmod-sched-bpf', 'kmod-xdp-sockets-diag'}, (), 'daed')
-    if values.get('aarch64') != 'y':
+    if args.preset != 'x86' and values.get('aarch64') != 'y':
         fail('the selected daed runtime build requires aarch64')
     if values.get('KERNEL_DEBUG_INFO_BTF') != 'y' and 'vmlinux-btf' not in packages:
         fail('daed needs kernel BTF or vmlinux-btf')
