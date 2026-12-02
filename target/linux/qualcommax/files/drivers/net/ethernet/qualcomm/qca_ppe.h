@@ -15,13 +15,53 @@
 #include <linux/types.h>
 #include <linux/wait.h>
 #include <linux/io.h>
-#include <linux/qca_edma.h>
 #include <net/dsa.h>
 
 #define QCA_PPE_MAX_PORTS		8
 #define QCA_PPE_CPU_PORT		0
-/* One VSI per bridge; VSI 0 carries the standalone ports. */
 #define QCA_PPE_MAX_BRIDGES		(PPE_VSI_MAX - 1)
+#define QCA_PPE_DSA_SERVICE_MAX	8
+#define QCA_PPE_DSA_RX_VID_BASE	0xe00
+#define QCA_PPE_DSA_TX_VID_BASE	0xf00
+
+/* Flow table op engine */
+#define PPE_TBL_OP_ADD		0
+#define PPE_TBL_OP_DEL		1
+#define PPE_TBL_OP_GET		2
+#define PPE_TBL_OP_FLUSH	3
+#define PPE_FLOW_HASH_BLOCKS	3
+
+#define PPE_FLOW_ENTRY_WORDS_V4	5
+#define PPE_FLOW_ENTRY_WORDS_V6	9
+#define PPE_HOST_ENTRY_WORDS_V4	3
+#define PPE_HOST_ENTRY_WORDS_V6	5
+
+/* The two-bit age field is loaded at its maximum and counts down. */
+#define PPE_FLOW_AGE_MAX	3
+
+/* Flow control is configured per packet type and per direction. */
+#define PPE_FLOW_PKT_TYPES	3
+#define PPE_FLOW_MISS_FORWARD	0
+
+/* Age unit 0 counts seconds, which the hardware derives from the clock rate
+ * programmed into PPE_FLOW_CLK_FREQ_MHZ.
+ */
+#define PPE_FLOW_AGE_UNIT_SEC	0
+#define PPE_FLOW_AGE_SECS	60
+
+/* Forward types of a flow entry, as the hardware numbers them. */
+#define PPE_FLOW_FWD_FORWARD	0
+#define PPE_FLOW_FWD_SNAT	1
+#define PPE_FLOW_FWD_DNAT	2
+#define PPE_FLOW_FWD_ROUTE	3
+#define PPE_FLOW_FWD_BRIDGE	4
+#define PPE_FLOW_FWD_DROP	5
+#define PPE_FLOW_FWD_TO_CPU	6
+
+/* Protocol encoding of a flow entry's two-bit protocol field. */
+#define PPE_FLOW_PROTO_OTHER	0
+#define PPE_FLOW_PROTO_TCP	1
+#define PPE_FLOW_PROTO_UDP	2
 
 /* Flow table op engine */
 #define PPE_TBL_OP_ADD		0
@@ -207,6 +247,7 @@
 #define   PPE_XGMAC_CRC_STRIP_TYPE	BIT(2) /* Called CST */
 #define   PPE_XGMAC_GMII_MPLS_LAYER_CK	BIT(6) /* Called GMPSLCE */
 #define   PPE_XGMAC_WATCHDOG_DISABLE	BIT(7) /* Called WD */
+#define   PPE_XGMAC_GIANT_PACKET_SIZE	GENMASK(29, 16) /* Called GPSL */
 #define   PPE_XGMAC_LOOPBACK		BIT(10) /* Called LM */
 
 #define PPE_XGMAC_PACKET_FILTER(xgmac)	(PPE_MAC_XGMAC_CSR_BASE + (xgmac) * 0x4000 + 0x8)
@@ -241,6 +282,18 @@
 
 /* --- IPR: the ingress parser (base 0x002000; 0x1e0000 only on APPE) --- */
 #define PPE_IPR_BASE			0x002000
+#define PPE_BRIDGE_CONFIG		PPE_IPR_BASE
+#define   PPE_BRIDGE_TYPE_STAG		BIT(0)
+#define PPE_PORT_PARSING(port)		(PPE_IPR_BASE + (port) * 0x4)
+#define   PPE_PORT_PARSING_CORE		BIT(0)
+
+/* Eight TCP flag patterns, two to a register; a packet whose flags match a
+ * pattern under its mask raises exception PPE_EXCEP_TCP_FLAGS(n).
+ */
+#define PPE_L4_EXCEP_TCP_FLAGS(n)	(PPE_IPR_BASE + 0x28 + (n) / 2 * 0x4)
+#define   PPE_L4_EXCEP_FLAGS		GENMASK(5, 0)
+#define   PPE_L4_EXCEP_MASK		GENMASK(13, 8)
+#define   PPE_L4_EXCEP_SLOT_SHIFT	16
 
 /* Eight TCP flag patterns, two to a register; a packet whose flags match a
  * pattern under its mask raises exception PPE_EXCEP_TCP_FLAGS(n).
@@ -290,6 +343,13 @@
 #define   PPE_XLT_PORT_BMP		GENMASK(8, 1)
 #define   PPE_XLT_SKEY_FMT		GENMASK(11, 9)
 #define   PPE_XLT_SKEY_UNTAGGED		1
+#define   PPE_XLT_SKEY_PRIO_TAGGED	2
+#define   PPE_XLT_SKEY_TAGGED		4
+#define   PPE_XLT_FMT_ANY		(PPE_XLT_SKEY_UNTAGGED | \
+					 PPE_XLT_SKEY_PRIO_TAGGED | \
+					 PPE_XLT_SKEY_TAGGED)
+#define   PPE_XLT_SKEY_VID_INCL		BIT(12)
+#define   PPE_XLT_SKEY_VID		GENMASK(24, 13)
 #define   PPE_XLT_CKEY_FMT_0		BIT(31)
 
 #define PPE_XLT_RULE_W1(idx)		(PPE_IVLAN_BASE + 0x2000 + (idx) * 0x10 + 0x4)
@@ -298,12 +358,36 @@
 #define   PPE_XLT_CKEY_VID		GENMASK(14, 3)
 
 #define PPE_XLT_ACTION_TBL(idx)		(PPE_IVLAN_BASE + 0x4000 + (idx) * 0x10)
+#define   PPE_XLT_SVID_CMD		GENMASK(2, 1)
 #define   PPE_XLT_CVID_CMD		GENMASK(16, 15)
+#define   PPE_XLT_VID_DELETE		2
 #define   PPE_XLT_CVID			GENMASK(28, 17)
 
 #define PPE_XLT_ACTION_W1(idx)		(PPE_IVLAN_BASE + 0x4000 + (idx) * 0x10 + 0x4)
 #define   PPE_XLT_VSI_CMD		BIT(11)
-#define   PPE_XLT_VSI			GENMASK(16, 12)
+#define   PPE_XLT_VSI			GENMASK(17, 12)
+/* QSDK source-info action: select the routed L3 interface explicitly after
+ * an ingress translation assigns a private service-tag VSI. */
+#define   PPE_XLT_SRC_INFO_VALID	BIT(18)
+#define   PPE_XLT_SRC_INFO_L3		BIT(19)
+#define   PPE_XLT_SRC_INFO		GENMASK(27, 20)
+#define   PPE_XLT_ACTION_W1_CNT_EN	BIT(28)
+#define   PPE_XLT_ACTION_W1_CNT_ID_LO	GENMASK(31, 29)
+
+#define PPE_XLT_ACTION_W2(idx)		(PPE_IVLAN_BASE + 0x4000 + (idx) * 0x10 + 0x8)
+#define   PPE_XLT_ACTION_W2_CNT_ID_HI	GENMASK(3, 0)
+
+#define PPE_XLT_CNT_TBL(idx)		(0x17f000 + (idx) * 0x10)
+#define   PPE_XLT_CNT_W2_BYTES_HI	GENMASK(7, 0)
+
+/* Service-code tables.  These offsets are the HPPE SSDK layout: the
+ * egress table is eight bytes per entry, unlike the ingress tables. */
+#define PPE_SERVICE_TBL(idx)		(PPE_IVLAN_BASE + 0x6000 + (idx) * 0x10)
+
+#define PPE_IN_L2_SERVICE_TBL(idx)	(PPE_L2_BASE + 0x4000 + (idx) * 0x10)
+#define PPE_IN_L2_SERVICE_DST_VALID	BIT(0)
+#define PPE_IN_L2_SERVICE_BYPASS	GENMASK(29, 6)
+#define PPE_IN_L2_SERVICE_FAKE_MAC_DROP_BYP	BIT(21)
 
 /* --- PTX (base 0x020000) --- */
 #define PPE_PTX_BASE			0x020000
@@ -323,11 +407,17 @@
 #define   PPE_EG_XLT_CKEY_FMT		GENMASK(8, 6)
 
 #define PPE_EG_XLT_ACTION(idx)		(PPE_PTX_BASE + 0xd000 + (idx) * 0x8)
+#define   PPE_EG_XLT_SVID_CMD		GENMASK(2, 1)
+#define   PPE_EG_XLT_SVID		GENMASK(14, 3)
 #define   PPE_EG_XLT_CVID_CMD		GENMASK(16, 15)
 #define   PPE_EG_XLT_CVID		GENMASK(28, 17)
+#define   PPE_EG_XLT_SVID_ADD		1
+#define   PPE_EG_XLT_SVID_DELETE	2
 #define   PPE_EG_XLT_CVID_ADD		1
 
 #define PPE_EG_XLT_ACTION_W1(idx)	(PPE_PTX_BASE + 0xd000 + (idx) * 0x8 + 0x4)
+
+#define PPE_EG_SERVICE_TBL(idx)		(PPE_PTX_BASE + 0xc000 + (idx) * 0x8)
 
 /* What left the egress editor, per VSI, per physical port and per virtual
  * port, and what the whole stage took in and put out.
@@ -341,10 +431,12 @@
 #define PPE_QUEUE_TX_CNT_TBL(q)		(PPE_PTX_BASE + 0x4000 + (q) * 0x10)
 
 #define PPE_EG_BRIDGE_CONFIG		(PPE_PTX_BASE + 0x6000)
+#define   PPE_EG_BRIDGE_TYPE_STAG	BIT(0)
 #define   PPE_EG_L2_EDIT_EN		BIT(1)
 #define   PPE_EG_QUEUE_CNT_EN		BIT(2)
 
 #define PPE_PORT_EG_VLAN(port)		(PPE_PTX_BASE + 0x420 + (port) * 0x4)
+#define   PPE_PORT_EG_VLAN_CORE		BIT(0)
 #define   PPE_PORT_EG_VLAN_CTAG_MODE	GENMASK(2, 1)
 #define   PPE_PORT_EG_VLAN_STAG_MODE	GENMASK(4, 3)
 #define   PPE_PORT_EG_VSI_TAG_EN	BIT(5)
@@ -475,6 +567,7 @@
 #define   PPE_ACL_MIRROR_EN		BIT(17)		/* word 0 */
 #define   PPE_ACL_DSCP_TC_CHANGE_EN	BIT(14)		/* word 2 */
 #define   PPE_ACL_DSCP_TC		GENMASK(22, 15)	/* word 2 */
+#define   PPE_ACL_DSCP_TC_MASK		GENMASK(25, 18)	/* word 4: CPPE */
 #define   PPE_ACL_PRI_CHANGE_EN		BIT(3)		/* word 3 */
 #define   PPE_ACL_PRI			GENMASK(7, 4)	/* word 3 */
 #define   PPE_ACL_INT_DP_CHANGE_EN	BIT(8)		/* word 3 */
@@ -543,14 +636,6 @@
 #define PPE_FDB_RD_OP_DATA0		(PPE_L2_BASE + 0x260)
 #define PPE_FDB_RD_OP_DATA1		(PPE_L2_BASE + 0x264)
 #define PPE_FDB_RD_OP_DATA2		(PPE_L2_BASE + 0x268)
-
-/* Per service code: a valid port names the frame's destination, or with
- * DIR_SRC its source.
- */
-#define PPE_IN_L2_SERVICE_TBL(sc)	(PPE_L2_BASE + 0x4000 + (sc) * 0x10)
-#define   PPE_IN_L2_SC_DST_VALID	BIT(0)
-#define   PPE_IN_L2_SC_DST_PORT		GENMASK(4, 1)
-#define   PPE_IN_L2_SC_DIR_SRC		BIT(5)
 
 #define PPE_MIRROR_ANALYZER		(PPE_L2_BASE + 0x40)
 #define   PPE_MIRROR_IN_ANALYZER	GENMASK(5, 0)
@@ -666,6 +751,8 @@
 #define PPE_L3_BASE			0x200000
 
 #define PPE_L3_VP_PORT_TBL(port)	(PPE_L3_BASE + 0x1000 + (port) * 0x10)
+#define   PPE_L3_VP_L3_IF_VALID		BIT(0)
+#define   PPE_L3_VP_L3_IF_INDEX		GENMASK(8, 1)
 #define   PPE_L3_VP_VSI_VALID		BIT(9)
 #define   PPE_L3_VP_VSI			GENMASK(14, 10)
 
@@ -698,6 +785,11 @@
  */
 #define PPE_L3_EXCEPTIONS		72
 #define PPE_EXCEP_TCP_FLAGS(n)		(46 + (n))
+#define PPE_EXCEP_IPV4_OPTION		6
+#define PPE_EXCEP_IPV6_EXT_HDR		25
+#define PPE_EXCEP_IPV6_MORE_EXT_HDR	32
+#define PPE_EXCEP_TCP_HDR_SHORT		42
+#define PPE_EXCEP_UDP_HDR_SHORT		55
 /* The TCP flags trapped from offloaded flows, one pattern each. */
 #define PPE_FLOW_TCP_TRAP		(TCPHDR_FIN | TCPHDR_SYN | TCPHDR_RST)
 #define PPE_L3_EXCEP_CMD(e)		(PPE_L3_BASE + 0x544 + (e) * 0x4)
@@ -822,8 +914,13 @@
 #define   PPE_FLOW_E_FWD_TYPE_LEN	3
 #define   PPE_FLOW_E_NEXTHOP_OFF	32
 #define   PPE_FLOW_E_NEXTHOP_LEN	12
-#define   PPE_FLOW_E_PORT_OFF	32
-#define   PPE_FLOW_E_PORT_LEN	8
+/* Native bridge forwarding overlays the next-hop with an 8-bit port. */
+#define   PPE_FLOW_E_BRIDGE_PORT_OFF	32
+#define   PPE_FLOW_E_BRIDGE_PORT_LEN	8
+#define   PPE_FLOW_E_PORT_VALID_OFF	44
+#define   PPE_FLOW_E_PORT_VALID_LEN	1
+#define   PPE_FLOW_E_PORT_OFF		45
+#define   PPE_FLOW_E_PORT_LEN		8
 #define   PPE_FLOW_E_NEW_PORT_OFF	44
 #define   PPE_FLOW_E_NEW_PORT_LEN	16
 #define   PPE_FLOW_E_IPV4_OFF		76
@@ -853,6 +950,10 @@
 #define   PPE_NEXTHOP_PORT_LEN		8
 #define   PPE_NEXTHOP_POST_L3_IF_OFF	9
 #define   PPE_NEXTHOP_POST_L3_IF_LEN	8
+#define   PPE_NEXTHOP_STAG_FMT_OFF	18
+#define   PPE_NEXTHOP_STAG_FMT_LEN	1
+#define   PPE_NEXTHOP_SVID_OFF		19
+#define   PPE_NEXTHOP_SVID_LEN		12
 #define   PPE_NEXTHOP_CTAG_FMT_OFF	31
 #define   PPE_NEXTHOP_CTAG_FMT_LEN	1
 #define   PPE_NEXTHOP_CVID_OFF		32
@@ -1200,6 +1301,7 @@
 #define PPE_FDB_OP_ENTRY_IDX		GENMASK(21, 11)
 
 #define PPE_FDB_RSLT_CMD_ID		GENMASK(3, 0)
+#define PPE_FDB_RSLT_FAILED		BIT(4)
 
 #define PPE_FDB_DATA1_VALID		BIT(16)
 #define PPE_FDB_DATA1_LKP_VALID		BIT(17)
@@ -1247,6 +1349,8 @@
 #define PPE_TRUNK_GROUPS		2
 
 #define PPE_XLT_TBL_NUM			64
+#define QCA_PPE_ROUTED_XLT_SLOTS	8
+#define PPE_XLT_MISS_RDT_TO_CPU		3
 #define PPE_XLT_MISS_DROP		1
 #define PPE_XLT_CVID_ADDORREPLACE	1
 #define PPE_XLT_CVID_DEL		2
@@ -1258,14 +1362,6 @@
 #define PPE_EG_UNMODIFIED		2
 
 #define PPE_MAX_SERVICE_CODES		256
-/* The service code of the frames a flow entry routes to the CPU port for
- * ppe_flow_xmit(). Its L2 entry names the CPU port as the destination, and the
- * queue map puts the frames on the CPU port's flow queues, QCA_EDMA_FLOW_QUEUE
- * on, apart from the rest of the CPU port's traffic. QCA's nss-ppe gives code
- * 17 the same use, a flow redirected to a host core with the CPU port as its
- * destination; nothing else in this driver sets it.
- */
-#define PPE_SC_HOST_FLOW		17
 #define PPE_MAX_CPU_CODES		256
 #define PPE_MAX_VPORT			256
 
@@ -1290,6 +1386,7 @@ enum ppe_type {
 
 struct ppe_data {
 	enum ppe_type type;
+	bool bridge_flow;
 	u8 num_ports;
 	u8 num_gmacs;
 	u8 mru_mtu_ctrl_stride;
@@ -1319,11 +1416,67 @@ enum ppe_flow_reject {
 	PPE_REJECT_ACTION,
 	PPE_REJECT_L2,
 	PPE_REJECT_EGRESS_PORT,
+	PPE_REJECT_CPU_PATH,
+	PPE_REJECT_HAIRPIN,
 	PPE_REJECT_NAT_BOTH,
 	PPE_REJECT_NAT_IPV6,
 	PPE_REJECT_RESOURCE,
 	PPE_REJECT_HW_OP,
 	PPE_REJECT_MAX,
+};
+
+/* Last rejected rule for each reason, copied under flow_lock. No packet
+ * addresses or live netdevice pointers are retained.
+ */
+struct ppe_flow_reject_info {
+	unsigned long cookie;
+	u64 generation;
+	int ingress_ifindex;
+	int egress_ifindex;
+	u16 n_proto;
+	u8 ip_proto;
+	u16 vlan_tpid;
+	u16 vlan_id;
+	u16 cvlan_tpid;
+	u16 cvlan_id;
+	u16 push_tpid;
+	u16 push_vid;
+	u64 actions;
+};
+
+#define PPE_FLOW_FAILURE_HISTORY	32
+
+/* Bounded control-plane failures. Never retain rule or netdevice pointers. */
+struct ppe_flow_failure {
+	struct ppe_flow_reject_info rule;
+	u64 sequence;
+	u64 boottime_ns;
+	int error;
+	u32 command_id;
+	u32 result_reg;
+	u32 result;
+	bool result_valid;
+	bool pending;
+	u32 expected_index;
+	bool index_mode;
+	bool result_rejected;
+	u8 op_type;
+	u8 entry_words;
+	u8 host_words;
+	bool request_issued;
+	u32 entry[PPE_FLOW_ENTRY_WORDS_V6];
+	u32 host[PPE_HOST_ENTRY_WORDS_V6];
+};
+
+/* A consumed completion for a different slot cannot retire our leases. */
+struct ppe_flow_completion_mismatch {
+	u64 sequence;
+	u64 boottime_ns;
+	u32 command_id;
+	u32 result_reg;
+	u32 result;
+	u32 expected_index;
+	u32 returned_index;
 };
 
 /* One slot of a reference-counted hardware side table. */
@@ -1495,7 +1648,17 @@ struct ppe_sb_occ {
 	u32 max;
 };
 
-struct ppe_flow_entry;
+/* RTL9303 transports an external DSA user port over the PPE conduit as a
+ * private outer 802.1ad VLAN. Keep one routed VSI/XLT pair per service VID so
+ * the ingress tag can be removed for L3 parsing and restored for CPU misses.
+ */
+struct ppe_dsa_service {
+	u16 vid;
+	u32 refs;
+	s8 port;
+	s8 vsi;
+	s16 xlt;
+};
 
 struct qca_ppe_priv {
 	struct dsa_switch ds;
@@ -1507,23 +1670,34 @@ struct qca_ppe_priv {
 	/* Guards the flow tables and the operation engine that reaches them. */
 	struct mutex flow_lock;
 	u32 flow_cmd_id;
+	/* An unacknowledged mutation cannot be overwritten or have its leases
+	 * reused. The result queue is consumed once, even if host readback fails. */
+	bool flow_op_busy, flow_op_result_valid;
+	u32 flow_op_cmd_id, flow_op_result, flow_op_rslt_reg;
+	bool flow_op_index_mode, flow_op_result_rejected;
+	u32 flow_op_expected_index;
+	u8 flow_op_type, flow_op_nentry, flow_op_nhost;
+	bool flow_op_request_issued;
+	u32 flow_op_entry[PPE_FLOW_ENTRY_WORDS_V6];
+	u32 flow_op_host[PPE_HOST_ENTRY_WORDS_V6];
+	u64 flow_completion_sequence;
+	struct ppe_flow_completion_mismatch
+		flow_completion_mismatches[PPE_FLOW_FAILURE_HISTORY];
+	unsigned long *host_retired;
+	u32 host_retire_pending, host_retire_index;
+	bool flow_stopping;
 	struct rhashtable flow_table;
 	struct list_head flow_list;
+	struct list_head flow_retire_list;
 	struct ppe_res *eg_l3_if;
 	struct ppe_res *pub_ip;
 	struct ppe_res *nexthop;
 	struct ppe_res *my_mac;
 	u16 *host_ref;
-	/* Per flow index: the flow whose frames the PPE routes to the CPU
-	 * port for ppe_flow_xmit() to send on, NULL for none. An entry is
-	 * freed, and its conntrack put, only a grace period after it left
-	 * its slot.
-	 */
-	struct ppe_flow_entry __rcu **flow_slot;
+	/* One immutable RCU snapshot for each CPU-egress hardware index. */
+	struct ppe_flow_binding __rcu **flow_slot;
 	atomic_t flow_xmit_drop;
-	/* frames whose index names a flow they are not of */
 	atomic_t flow_xmit_stale;
-	/* frames meant for the download shaper that found no device to pass */
 	atomic_t flow_shaper_miss;
 	/* The shaper devices this driver created for a direction, download
 	 * first, NULL for none, and how often one found the conduit's queue
@@ -1566,15 +1740,33 @@ struct qca_ppe_priv {
 	u16 l3_if_ref[PPE_VSI_MAX];
 	struct ppe_uplink uplink[PPE_PPPOE_SESSIONS];
 	struct ppe_pppoe_session pppoe[PPE_PPPOE_SESSIONS];
+	struct ppe_dsa_service dsa_service[QCA_PPE_DSA_SERVICE_MAX];
+	u16 dsa_core_ingress_refs[QCA_PPE_MAX_PORTS];
+	u16 dsa_core_egress_refs[QCA_PPE_MAX_PORTS];
+	/* A nested S-tag DSA conduit also needs its tag on CPU slow-path TX. */
+	u32 dsa_core_egress_base;
 	u32 flow_reject[PPE_REJECT_MAX];
+	struct ppe_flow_reject_info flow_reject_info[PPE_REJECT_MAX];
+	u64 flow_failure_sequence;
+	struct ppe_flow_failure flow_failures[PPE_FLOW_FAILURE_HISTORY];
+	u32 flow_hw_errors[6];
 	/* Which devices the NSS firmware forwards to, while it runs. */
 	bool (__rcu *fw_carries)(int ifindex);
 	u32 flow_offloaded;
 	u32 flow_reinstalled;
 	u32 flow_destroy_miss;
+	unsigned long flow_destroy_miss_cookie, flow_request_cookie;
+	u64 flow_request_generation;
 	u32 flow_stale;
+	u32 flow_retire_pending, flow_retire_failed;
+	u32 flow_counter_read_failed, flow_counter_clear_failed;
+	unsigned long flow_retire_cookie;
+	int flow_retire_result;
 	u32 flow_sparse_promoted;
 	u32 flow_sparse_demoted;
+	u32 flow_profile_inplace;
+	u32 flow_profile_failed;
+	u32 flow_profile_rollback_failed;
 	/* Guards the VSI, translation-index and bridge-VLAN state, and the
 	 * read-modify-write an MDB update makes of an FDB entry. The switchdev
 	 * ops reach it under rtnl, the FDB and MDB work from a workqueue that
@@ -1599,7 +1791,7 @@ struct qca_ppe_priv {
 	u16 mirror_ref[2];
 	u8 mirror_dir_ref[QCA_PPE_MAX_PORTS][2];
 	struct ppe_port_shaper shaper[QCA_PPE_MAX_PORTS];
-	/* the pause each port's link resolved, which shaping overrides */
+	/* Negotiated link pause, suppressed while a shaper is active. */
 	bool port_tx_pause[PPE_NUM_PORTS];
 	/* Each egress admission group's kind, depth in buffers and ports; a
 	 * group with no port is free.
@@ -1627,6 +1819,8 @@ struct qca_ppe_priv {
 	struct dentry *debugfs;
 	struct devlink_region *regions[3];
 	DECLARE_BITMAP(vsi_bitmap, PPE_VSI_MAX);
+	DECLARE_BITMAP(vsi_retired, PPE_VSI_MAX);
+	u16 vsi_flow_refs[PPE_VSI_MAX];
 	DECLARE_BITMAP(xlt_bitmap, PPE_XLT_TBL_NUM);
 	/* The VSI each port is bound to, 0 outside a bridge. */
 	u32 port_vsi[QCA_PPE_MAX_PORTS];
@@ -1650,6 +1844,7 @@ struct qca_ppe_priv {
 	struct net_device *port_br_dev[QCA_PPE_MAX_PORTS];
 	u32 vlan_filtering;
 	struct notifier_block netdev_nb;
+	struct notifier_block flow_switchdev_nb;
 	u16 port_pvid[QCA_PPE_MAX_PORTS];
 	struct clk *ppe_clk;
 	struct clk *port_rx_clk[QCA_PPE_MAX_PORTS];
@@ -1734,6 +1929,7 @@ void ppe_scheduler_unready(struct qca_ppe_priv *priv);
 void ppe_scheduler_exit(struct qca_ppe_priv *priv);
 void ppe_port_queues_enable(struct qca_ppe_priv *priv, int port, bool en);
 bool ppe_port_shaped(struct qca_ppe_priv *priv, int port);
+void ppe_port_queue_mtu_changed(struct qca_ppe_priv *priv, int port);
 void ppe_pause_update(struct qca_ppe_priv *priv);
 u32 ppe_port_queue_drops(struct qca_ppe_priv *priv, int port);
 struct seq_file;
@@ -1814,11 +2010,15 @@ void ppe_vsi_free(struct qca_ppe_priv *priv, u32 vsi);
 void ppe_vsi_member_set(struct qca_ppe_priv *priv, u32 vsi, u32 portmask);
 
 int ppe_xlt_idx_alloc(struct qca_ppe_priv *priv);
+int ppe_routed_xlt_idx_alloc(struct qca_ppe_priv *priv);
 void ppe_xlt_idx_free(struct qca_ppe_priv *priv, int *idx);
 struct qca_ppe_vlan_entry *ppe_vlan_find(struct qca_ppe_priv *priv,
 					 struct net_device *br_dev, u16 vid);
+int ppe_fdb_replay_vlan(struct qca_ppe_priv *priv, struct dsa_port *cpu_dp,
+			const struct qca_ppe_vlan_entry *vlan);
 
 int qca_ppe_vlan_setup(struct dsa_switch *ds);
+int ppe_dsa_core_port_set_base(struct qca_ppe_priv *priv, int port, bool core);
 int qca_ppe_port_vlan_filtering(struct dsa_switch *ds, int port,
 				bool vlan_filtering,
 				struct netlink_ext_ack *extack);
@@ -1838,11 +2038,13 @@ int ppe_flow_op(struct qca_ppe_priv *priv, u32 op_type,
 int ppe_host_del(struct qca_ppe_priv *priv, u32 index);
 int ppe_flow_entry_read(struct qca_ppe_priv *priv, u32 index, u32 *words,
 			int nwords);
-void ppe_flow_counter_read(struct qca_ppe_priv *priv, u32 index, u64 *packets,
-			   u64 *bytes);
-void ppe_flow_counter_clear(struct qca_ppe_priv *priv, u32 index);
+int ppe_flow_op_finish(struct qca_ppe_priv *priv, u32 *index, u32 *host_index);
+int ppe_flow_counter_read(struct qca_ppe_priv *priv, u32 index, u64 *packets,
+			  u64 *bytes);
+int ppe_flow_counter_clear(struct qca_ppe_priv *priv, u32 index);
 int ppe_flow_entry_delete(struct qca_ppe_priv *priv, u32 index);
 void ppe_flow_debugfs_init(struct qca_ppe_priv *priv);
+void ppe_flow_offload_debugfs_init(struct qca_ppe_priv *priv);
 
 unsigned long ppe_clk_rate(struct qca_ppe_priv *priv);
 void ppe_debugfs_init(struct qca_ppe_priv *priv);
@@ -1875,13 +2077,14 @@ int ppe_flow_uplink_set(struct qca_ppe_priv *priv, const char *name);
 int ppe_flow_shaper_set(struct qca_ppe_priv *priv, bool upload,
 			const char *name);
 
-/* An ifindex takes all of an int, so the flags go above it. */
 #define PPE_XDEV_IFINDEX	GENMASK_ULL(31, 0)
 /* The PPE built the frame's link headers, PPPoE and VLAN included. */
 #define PPE_XDEV_PUSH		BIT_ULL(32)
 #define PPE_XDEV_DL		BIT_ULL(33)
 #define PPE_XDEV_UL		BIT_ULL(34)
 void ppe_flow_purge_vsi(struct qca_ppe_priv *priv, u32 vsi);
+void ppe_flow_fw_purge(struct qca_ppe_priv *priv);
+void ppe_flow_purge_bridge_port(struct qca_ppe_priv *priv, int port);
 void ppe_flow_offload_exit(struct qca_ppe_priv *priv);
 
 #endif

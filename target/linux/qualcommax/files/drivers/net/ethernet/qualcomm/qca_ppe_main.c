@@ -5,6 +5,7 @@
 #include <linux/clk.h>
 #include <linux/module.h>
 #include <linux/of_device.h>
+#include <linux/of_clk.h>
 #include <linux/of_net.h>
 #include <linux/pcs/pcs.h>
 #include <linux/pcs/pcs-qca-uniphy.h>
@@ -15,6 +16,7 @@
 #include <linux/if_bridge.h>
 #include <linux/if_vlan.h>
 #include <linux/soc/qcom/qca_ppe.h>
+#include <dt-bindings/net/qca-uniphy.h>
 
 #include "qca_ppe.h"
 
@@ -223,33 +225,70 @@ static void ppe_port_mtu_set(struct qca_ppe_priv *priv, int port,
 	ppe_port_mtu_write(priv, port);
 }
 
+static int ppe_fdb_flush_vsi(struct qca_ppe_priv *priv, u32 vsi);
+
 int ppe_vsi_alloc(struct qca_ppe_priv *priv)
 {
-	int vsi;
+	int vsi, retired, ret;
 
 	lockdep_assert_held(&priv->vlan_lock);
 
 	vsi = find_first_zero_bit(priv->vsi_bitmap, PPE_VSI_MAX);
-	if (vsi >= PPE_VSI_MAX)
-		return -ENOSPC;
+	if (vsi >= PPE_VSI_MAX) {
+		/* Retry an earlier failed reclaim only when space is needed. */
+		for_each_set_bit(retired, priv->vsi_retired, PPE_VSI_MAX) {
+			if (priv->vsi_flow_refs[retired])
+				continue;
+
+			ppe_vsi_free(priv, retired);
+			if (!test_bit(retired, priv->vsi_bitmap)) {
+				vsi = retired;
+				break;
+			}
+		}
+		if (vsi >= PPE_VSI_MAX)
+			return -ENOSPC;
+	}
+
+	ret = regmap_write(priv->regmap, PPE_VSI_TBL(vsi), 0);
+	if (ret)
+		return ret;
+	ret = regmap_write(priv->regmap, PPE_VSI_TBL(vsi) + 4,
+			   PPE_VSI_TBL_NEW_ADDR_LRN_EN | PPE_VSI_TBL_STA_MOVE_LRN_EN);
+	if (ret)
+		return ret;
 
 	set_bit(vsi, priv->vsi_bitmap);
 	priv->vsi_member[vsi] = 0;
-
-	regmap_write(priv->regmap, PPE_VSI_TBL(vsi), 0);
-	regmap_write(priv->regmap, PPE_VSI_TBL(vsi) + 4,
-		     PPE_VSI_TBL_NEW_ADDR_LRN_EN | PPE_VSI_TBL_STA_MOVE_LRN_EN);
-
 	return vsi;
 }
 
 void ppe_vsi_free(struct qca_ppe_priv *priv, u32 vsi)
 {
+	int ret;
+
 	lockdep_assert_held(&priv->vlan_lock);
 
-	regmap_write(priv->regmap, PPE_VSI_TBL(vsi), 0);
-	regmap_write(priv->regmap, PPE_VSI_TBL(vsi) + 4, 0);
+	set_bit(vsi, priv->vsi_retired);
 	priv->vsi_member[vsi] = 0;
+
+	/* Callers detach the ingress classification first. Disable learning
+	 * before walking the shared address table.
+	 */
+	ret = regmap_write(priv->regmap, PPE_VSI_TBL(vsi), 0);
+	if (!ret)
+		ret = regmap_write(priv->regmap, PPE_VSI_TBL(vsi) + 4, 0);
+	if (!ret && priv->vsi_flow_refs[vsi])
+		return;
+	if (!ret)
+		ret = ppe_fdb_flush_vsi(priv, vsi);
+	if (ret) {
+		dev_warn_ratelimited(priv->ds.dev, "VSI %u reclaim failed: %pe\n",
+				     vsi, ERR_PTR(ret));
+		return;
+	}
+
+	clear_bit(vsi, priv->vsi_retired);
 	clear_bit(vsi, priv->vsi_bitmap);
 }
 
@@ -325,7 +364,7 @@ static void ppe_vsi_flood_refresh(struct qca_ppe_priv *priv)
 	int vsi;
 
 	for_each_set_bit(vsi, priv->vsi_bitmap, PPE_VSI_MAX)
-		if (vsi)
+		if (vsi && !test_bit(vsi, priv->vsi_retired))
 			ppe_vsi_member_set(priv, vsi, priv->vsi_member[vsi]);
 }
 
@@ -391,6 +430,7 @@ static void ppe_port_vsi_set(struct qca_ppe_priv *priv, int port, u32 vsi)
 }
 
 #define PPE_FDB_OP_RETRIES	100
+#define PPE_FDB_WORDS		3
 
 /* The result register holds the id of the command it last finished, so an
  * operation waits for its own id and only then takes the entry the engine
@@ -400,7 +440,7 @@ static int ppe_fdb_op_wait(struct qca_ppe_priv *priv, u32 rslt_reg,
 			   u32 cmd_id, u32 *data)
 {
 	u32 val;
-	int i;
+	int i, ret;
 
 	/* The results queue up, the data registers show the oldest, and reading
 	 * the result register retires it, so the data is read first: once the
@@ -408,13 +448,20 @@ static int ppe_fdb_op_wait(struct qca_ppe_priv *priv, u32 rslt_reg,
 	 */
 	for (i = 0; i < PPE_FDB_OP_RETRIES; i++) {
 		if (data) {
-			regmap_read(priv->regmap, PPE_FDB_RD_RSLT_DATA0, &data[0]);
-			regmap_read(priv->regmap, PPE_FDB_RD_RSLT_DATA1, &data[1]);
-			regmap_read(priv->regmap, PPE_FDB_RD_RSLT_DATA2, &data[2]);
+			ret = regmap_bulk_read(priv->regmap, PPE_FDB_RD_RSLT_DATA0,
+					       data, PPE_FDB_WORDS);
+			if (ret)
+				return ret;
 		}
-		regmap_read(priv->regmap, rslt_reg, &val);
-		if (FIELD_GET(PPE_FDB_RSLT_CMD_ID, val) == cmd_id)
+		ret = regmap_read(priv->regmap, rslt_reg, &val);
+		if (ret)
+			return ret;
+		if (FIELD_GET(PPE_FDB_RSLT_CMD_ID, val) == cmd_id) {
+			/* A lookup miss may leave the previous data visible. */
+			if (data && (val & PPE_FDB_RSLT_FAILED))
+				memset(data, 0, PPE_FDB_WORDS * sizeof(*data));
 			return 0;
+		}
 		udelay(1);
 	}
 
@@ -446,23 +493,21 @@ static int ppe_fdb_write(struct qca_ppe_priv *priv, const u32 *data,
 	u32 cmd_id;
 	int ret;
 
-	spin_lock_bh(&priv->fdb_lock);
+	guard(spinlock_bh)(&priv->fdb_lock);
 
-	regmap_write(priv->regmap, PPE_FDB_OP_DATA0, data[0]);
-	regmap_write(priv->regmap, PPE_FDB_OP_DATA1, data[1]);
-	regmap_write(priv->regmap, PPE_FDB_OP_DATA2, data[2]);
+	ret = regmap_bulk_write(priv->regmap, PPE_FDB_OP_DATA0, data, PPE_FDB_WORDS);
+	if (ret)
+		return ret;
 
 	cmd_id = ppe_fdb_next_cmd_id(&priv->fdb_cmd_id);
-	regmap_write(priv->regmap, PPE_FDB_OP,
-		     FIELD_PREP(PPE_FDB_OP_CMD_ID, cmd_id) |
-		     FIELD_PREP(PPE_FDB_OP_TYPE, op_type) |
-		     FIELD_PREP(PPE_FDB_OP_HASH_BLOCK, 3));
+	ret = regmap_write(priv->regmap, PPE_FDB_OP,
+			   FIELD_PREP(PPE_FDB_OP_CMD_ID, cmd_id) |
+			   FIELD_PREP(PPE_FDB_OP_TYPE, op_type) |
+			   FIELD_PREP(PPE_FDB_OP_HASH_BLOCK, 3));
+	if (ret)
+		return ret;
 
-	ret = ppe_fdb_op_wait(priv, PPE_FDB_OP_RSLT, cmd_id, NULL);
-
-	spin_unlock_bh(&priv->fdb_lock);
-
-	return ret;
+	return ppe_fdb_op_wait(priv, PPE_FDB_OP_RSLT, cmd_id, NULL);
 }
 
 static void ppe_fdb_encode(const unsigned char *addr, int port, u32 vsi,
@@ -491,29 +536,60 @@ static int ppe_fdb_op(struct qca_ppe_priv *priv, const unsigned char *addr,
 
 static int ppe_fdb_read_raw(struct qca_ppe_priv *priv, u32 index, u32 *data)
 {
+	const u32 key[PPE_FDB_WORDS] = { 0 };
 	u32 cmd_id, val;
 	int ret;
 
-	spin_lock_bh(&priv->fdb_lock);
+	guard(spinlock_bh)(&priv->fdb_lock);
+
+	ret = regmap_bulk_write(priv->regmap, PPE_FDB_RD_OP_DATA0, key, ARRAY_SIZE(key));
+	if (ret)
+		return ret;
 
 	cmd_id = ppe_fdb_next_cmd_id(&priv->fdb_rd_cmd_id);
-
-	regmap_write(priv->regmap, PPE_FDB_RD_OP_DATA0, 0);
-	regmap_write(priv->regmap, PPE_FDB_RD_OP_DATA1, 0);
-	regmap_write(priv->regmap, PPE_FDB_RD_OP_DATA2, 0);
-
 	val = FIELD_PREP(PPE_FDB_OP_CMD_ID, cmd_id) |
 	      FIELD_PREP(PPE_FDB_OP_TYPE, PPE_FDB_OP_GET) |
 	      FIELD_PREP(PPE_FDB_OP_HASH_BLOCK, 3) |
 	      PPE_FDB_OP_MODE |
 	      FIELD_PREP(PPE_FDB_OP_ENTRY_IDX, index);
-	regmap_write(priv->regmap, PPE_FDB_RD_OP, val);
+	ret = regmap_write(priv->regmap, PPE_FDB_RD_OP, val);
+	if (ret)
+		return ret;
 
-	ret = ppe_fdb_op_wait(priv, PPE_FDB_RD_OP_RSLT, cmd_id, data);
+	return ppe_fdb_op_wait(priv, PPE_FDB_RD_OP_RSLT, cmd_id, data);
+}
 
-	spin_unlock_bh(&priv->fdb_lock);
+static int ppe_fdb_flush_vsi(struct qca_ppe_priv *priv, u32 vsi)
+{
+	u32 data[PPE_FDB_WORDS];
+	int i, ret;
 
-	return ret;
+	lockdep_assert_held(&priv->vlan_lock);
+
+	for (i = 0; i < PPE_FDB_TBL_NUM; i++) {
+		ret = ppe_fdb_read_raw(priv, i, data);
+		if (ret)
+			return ret;
+		if (!(data[1] & PPE_FDB_DATA1_VALID) ||
+		    FIELD_GET(PPE_FDB_DATA1_VSI, data[1]) != vsi)
+			continue;
+
+		/* Delete by key: an aged entry may already have surrendered
+		 * its slot to another VSI. Read back to confirm the deletion.
+		 */
+		data[1] |= PPE_FDB_DATA1_LKP_VALID;
+		ret = ppe_fdb_write(priv, data, PPE_FDB_OP_DEL);
+		if (ret)
+			return ret;
+		ret = ppe_fdb_read_raw(priv, i, data);
+		if (ret)
+			return ret;
+		if ((data[1] & PPE_FDB_DATA1_VALID) &&
+		    FIELD_GET(PPE_FDB_DATA1_VSI, data[1]) == vsi)
+			return -EIO;
+	}
+
+	return 0;
 }
 
 static int ppe_fdb_read_entry(struct qca_ppe_priv *priv, u32 index,
@@ -583,43 +659,42 @@ static void ppe_fdb_encode_mcast(const unsigned char *addr, u32 portmap,
 static int ppe_fdb_lookup(struct qca_ppe_priv *priv,
 			  const unsigned char *addr, u32 vsi, u32 *portmap)
 {
-	u32 data[3], cmd_id;
+	u32 data[PPE_FDB_WORDS] = { 0 }, cmd_id;
 	int ret;
 
-	spin_lock_bh(&priv->fdb_lock);
+	guard(spinlock_bh)(&priv->fdb_lock);
 
 	ppe_fdb_mac_words(addr, &data[0], &data[1]);
-	regmap_write(priv->regmap, PPE_FDB_RD_OP_DATA0, data[0]);
-	regmap_write(priv->regmap, PPE_FDB_RD_OP_DATA1,
-		     data[1] | FIELD_PREP(PPE_FDB_DATA1_VSI, vsi));
-	regmap_write(priv->regmap, PPE_FDB_RD_OP_DATA2, 0);
+	data[1] |= FIELD_PREP(PPE_FDB_DATA1_VSI, vsi);
+	ret = regmap_bulk_write(priv->regmap, PPE_FDB_RD_OP_DATA0, data,
+				ARRAY_SIZE(data));
+	if (ret)
+		return ret;
 
 	cmd_id = ppe_fdb_next_cmd_id(&priv->fdb_rd_cmd_id);
-	regmap_write(priv->regmap, PPE_FDB_RD_OP,
-		     FIELD_PREP(PPE_FDB_OP_CMD_ID, cmd_id) |
-		     FIELD_PREP(PPE_FDB_OP_TYPE, PPE_FDB_OP_GET) |
-		     FIELD_PREP(PPE_FDB_OP_HASH_BLOCK, 3));
+	ret = regmap_write(priv->regmap, PPE_FDB_RD_OP,
+			   FIELD_PREP(PPE_FDB_OP_CMD_ID, cmd_id) |
+			   FIELD_PREP(PPE_FDB_OP_TYPE, PPE_FDB_OP_GET) |
+			   FIELD_PREP(PPE_FDB_OP_HASH_BLOCK, 3));
+	if (ret)
+		return ret;
 
 	ret = ppe_fdb_op_wait(priv, PPE_FDB_RD_OP_RSLT, cmd_id, data);
 	if (ret)
-		goto out;
+		return ret;
 
 	/* The destination field of a unicast entry is a port number rather than
 	 * a member map, so an entry of the wrong type read back as one would
 	 * name a set of ports the group was never given.
 	 */
 	if (!(data[1] & PPE_FDB_DATA1_VALID) ||
-	    FIELD_GET(PPE_FDB_DATA2_DST_TYPE, data[2]) != PPE_FDB_DST_PORTMAP) {
-		ret = -ENOENT;
-		goto out;
-	}
+	    FIELD_GET(PPE_FDB_DATA2_DST_TYPE, data[2]) != PPE_FDB_DST_PORTMAP)
+		return -ENOENT;
 
 	*portmap = FIELD_GET(PPE_FDB_DATA1_DST_LO, data[1]) |
 		   (FIELD_GET(PPE_FDB_DATA2_DST_HI, data[2]) << 9);
 
-out:
-	spin_unlock_bh(&priv->fdb_lock);
-	return ret;
+	return 0;
 }
 
 static int ppe_fdb_mcast_op(struct qca_ppe_priv *priv,
@@ -753,7 +828,6 @@ static int ppe_devlink_resource(struct dsa_switch *ds, const char *name,
 	return 0;
 }
 
-#define PPE_FDB_WORDS		3
 #define PPE_VSI_WORDS		2
 /* Three rule words, then two action words. */
 #define PPE_XLT_WORDS		5
@@ -965,7 +1039,7 @@ static int qca_ppe_setup(struct dsa_switch *ds)
 	frame_size = PPE_DEFAULT_MTU + 2 * VLAN_HLEN;
 
 	for (i = 0; i < num_ports; i++)
-		priv->port_vsi[i] = 0;
+		priv->port_vsi[i] = PPE_VSI_INVALID;
 
 	regmap_write(priv->regmap, PPE_FDB_OP, 0);
 
@@ -1064,6 +1138,19 @@ static int qca_ppe_port_enable(struct dsa_switch *ds, int port,
 			       struct phy_device *phy)
 {
 	struct qca_ppe_priv *priv = ds_to_priv(ds);
+	struct dsa_port *dp = dsa_to_port(ds, port);
+	struct net_device *user = dp->user;
+	bool core = user && netdev_uses_dsa(user) &&
+		    user->dsa_ptr->tag_ops &&
+		    user->dsa_ptr->tag_ops->proto == DSA_TAG_PROTO_RTL9303_8021AD;
+	int ret;
+
+	/* DSA installs dsa_ptr before opening a nested switch's conduit.
+	 * Re-evaluate on open, but keep the role across stop and flow expiry.
+	 */
+	ret = ppe_dsa_core_port_set_base(priv, port, core);
+	if (ret)
+		return ret;
 
 	ppe_port_queues_enable(priv, port, true);
 
@@ -1103,13 +1190,13 @@ bridge_vsi_alloc(struct qca_ppe_priv *priv, struct net_device *br_dev)
 {
 	int vsi, i;
 
-	vsi = ppe_vsi_alloc(priv);
-	if (vsi < 0)
-		return NULL;
-
 	for (i = 0; i < QCA_PPE_MAX_BRIDGES; i++) {
 		if (priv->bridges[i].br_dev)
 			continue;
+
+		vsi = ppe_vsi_alloc(priv);
+		if (vsi < 0)
+			return ERR_PTR(vsi);
 
 		priv->bridges[i].br_dev = br_dev;
 		priv->bridges[i].vsi = vsi;
@@ -1117,8 +1204,7 @@ bridge_vsi_alloc(struct qca_ppe_priv *priv, struct net_device *br_dev)
 		return &priv->bridges[i];
 	}
 
-	ppe_vsi_free(priv, vsi);
-	return NULL;
+	return ERR_PTR(-ENOSPC);
 }
 
 static void bridge_vsi_put(struct qca_ppe_priv *priv,
@@ -1162,8 +1248,13 @@ static int qca_ppe_port_bridge_join(struct dsa_switch *ds, int port,
 	bvsi = bridge_vsi_find(priv, bridge.dev);
 	if (!bvsi) {
 		bvsi = bridge_vsi_alloc(priv, bridge.dev);
-		if (!bvsi)
-			return -ENOSPC;
+		if (IS_ERR(bvsi)) {
+			if (PTR_ERR(bvsi) != -ENOSPC)
+				return PTR_ERR(bvsi);
+
+			NL_SET_ERR_MSG_MOD(extack, "No free PPE bridge VSI");
+			return -EOPNOTSUPP;
+		}
 	}
 
 	bvsi->refcount++;
@@ -1189,7 +1280,8 @@ static void qca_ppe_port_bridge_leave(struct dsa_switch *ds, int port,
 	if (!bvsi)
 		return;
 
-	priv->port_vsi[port] = 0;
+	ppe_flow_purge_bridge_port(priv, port);
+	priv->port_vsi[port] = PPE_VSI_INVALID;
 	priv->port_br_dev[port] = NULL;
 	ppe_port_vsi_set(priv, port, 0);
 	bridge_vsi_members_update(priv, bvsi);
@@ -1213,8 +1305,7 @@ static u32 ppe_fdb_vsi(struct qca_ppe_priv *priv, u16 vid, struct dsa_db db)
 
 	if (vid) {
 		vlan = ppe_vlan_find(priv, db.bridge.dev, vid);
-		if (vlan)
-			return vlan->vsi;
+		return vlan ? vlan->vsi : PPE_VSI_INVALID;
 	}
 
 	bvsi = bridge_vsi_find(priv, db.bridge.dev);
@@ -1236,6 +1327,29 @@ static u16 ppe_fdb_vid(struct qca_ppe_priv *priv, u32 vsi)
 	return 0;
 }
 
+int ppe_fdb_replay_vlan(struct qca_ppe_priv *priv, struct dsa_port *cpu_dp,
+			const struct qca_ppe_vlan_entry *vlan)
+{
+	struct dsa_mac_addr *entry;
+	int ret;
+
+	lockdep_assert_held(&cpu_dp->addr_lists_lock);
+	lockdep_assert_held(&priv->vlan_lock);
+
+	list_for_each_entry(entry, &cpu_dp->fdbs, list) {
+		if (entry->vid != vlan->vid || entry->db.type != DSA_DB_BRIDGE ||
+		    entry->db.bridge.dev != vlan->br_dev)
+			continue;
+
+		ret = ppe_fdb_op(priv, entry->addr, cpu_dp->index, vlan->vsi,
+				 PPE_FDB_OP_ADD);
+		if (ret)
+			return ret;
+	}
+
+	return 0;
+}
+
 /* A trunk is named in the destination field of an ordinary entry, so a LAG's
  * addresses differ from a port's only in the value written there.
  */
@@ -1249,10 +1363,19 @@ static int ppe_fdb_set(struct dsa_switch *ds, int dst,
 	guard(mutex)(&priv->vlan_lock);
 
 	vsi = ppe_fdb_vsi(priv, vid, db);
-	if (vsi == PPE_VSI_INVALID)
-		return -EOPNOTSUPP;
+	if (vsi != PPE_VSI_INVALID)
+		return ppe_fdb_op(priv, addr, dst, vsi, op_type);
+	if (op_type == PPE_FDB_OP_DEL)
+		return 0;
 
-	return ppe_fdb_op(priv, addr, dst, vsi, op_type);
+	/* Bridge replay can deliver a host FDB before the first port acquires
+	 * this VLAN. Let DSA retain its reference so VLAN setup can replay it.
+	 */
+	if (dst == QCA_PPE_CPU_PORT && vid && db.type == DSA_DB_BRIDGE &&
+	    bridge_vsi_find(priv, db.bridge.dev))
+		return 0;
+
+	return -EOPNOTSUPP;
 }
 
 static int qca_ppe_port_fdb_add(struct dsa_switch *ds, int port,
@@ -1286,7 +1409,7 @@ static int qca_ppe_port_fdb_dump(struct dsa_switch *ds, int port,
 				       &is_static))
 			continue;
 
-		if (fdb_port != port)
+		if (fdb_port != port || test_bit(vsi, priv->vsi_retired))
 			continue;
 
 		ret = cb(addr, ppe_fdb_vid(priv, vsi), is_static, data);
@@ -1335,7 +1458,7 @@ static int qca_ppe_port_mdb_del(struct dsa_switch *ds, int port,
 
 	vsi = ppe_fdb_vsi(priv, mdb->vid, db);
 	if (vsi == PPE_VSI_INVALID)
-		return -EOPNOTSUPP;
+		return 0;
 
 	ret = ppe_fdb_lookup(priv, mdb->addr, vsi, &portmap);
 
@@ -1601,10 +1724,17 @@ static void qca_ppe_xgmac_config(struct qca_ppe_priv *priv, int port)
 	regmap_set_bits(priv->regmap, PPE_XGMAC_TX_CONF(xgmac),
 			PPE_XGMAC_JABBER_DISABLE);
 
+	/* GMPSLCE needs an explicit size limit. Leaving GPSL at its reset
+	 * value rejects frames above 1518 bytes, including a full-size IP
+	 * packet carrying an external switch's VLAN tag.
+	 */
 	regmap_update_bits(priv->regmap, PPE_XGMAC_RX_CONF(xgmac),
 			   PPE_XGMAC_GMII_MPLS_LAYER_CK |
+			   PPE_XGMAC_GIANT_PACKET_SIZE |
 			   PPE_XGMAC_WATCHDOG_DISABLE,
-			   PPE_XGMAC_GMII_MPLS_LAYER_CK);
+			   PPE_XGMAC_GMII_MPLS_LAYER_CK |
+			   FIELD_PREP(PPE_XGMAC_GIANT_PACKET_SIZE,
+				      PPE_MAX_FRAME_SIZE));
 
 	regmap_update_bits(priv->regmap, PPE_XGMAC_PACKET_FILTER(xgmac),
 			   PPE_XGMAC_PROMISCUOUS |
@@ -1865,7 +1995,7 @@ static void qca_ppe_mac_link_up(struct phylink_config *config,
 		break;
 	}
 
-	/* The MAC sends pause only when its buffer-manager port asks for it. */
+	/* Preserve link negotiation; active shapers suppress buffer pause. */
 	priv->port_tx_pause[port] = tx_pause;
 	ppe_pause_update(priv);
 
@@ -2482,6 +2612,11 @@ static void qca_ppe_port_stp_state_set(struct dsa_switch *ds, int port,
 	struct qca_ppe_priv *priv = ds_to_priv(ds);
 	u32 stp_state;
 
+	guard(mutex)(&priv->flow_lock);
+	guard(mutex)(&priv->vlan_lock);
+	if (state != BR_STATE_FORWARDING)
+		ppe_flow_purge_bridge_port(priv, port);
+
 	switch (state) {
 	case BR_STATE_DISABLED:
 		stp_state = PPE_STP_DISABLED;
@@ -2546,7 +2681,11 @@ static int qca_ppe_port_bridge_flags(struct dsa_switch *ds, int port,
 {
 	struct qca_ppe_priv *priv = ds_to_priv(ds);
 
+	guard(mutex)(&priv->flow_lock);
 	guard(mutex)(&priv->vlan_lock);
+
+	if (flags.mask & (BR_ISOLATED | BR_PORT_LOCKED | BR_PORT_MAB))
+		ppe_flow_purge_bridge_port(priv, port);
 
 	priv->port_brflags[port] &= ~flags.mask;
 	priv->port_brflags[port] |= flags.val & flags.mask;
@@ -3067,6 +3206,7 @@ int qca_ppe_fw_carrier_set(struct net_device *conduit,
 	rcu_assign_pointer(priv->fw_carries, carries);
 	if (!carries)
 		synchronize_rcu();
+	ppe_flow_fw_purge(priv);
 
 	return 0;
 }
@@ -3193,6 +3333,70 @@ static void ppe_ipq6018_mux_setup(struct qca_ppe_priv *priv)
 				   CPPE_PCS0_CH4_SEL);
 }
 
+/* Select the PCS source at the RCG behind a port branch and divider. */
+static int ppe_port_clk_parent(struct clk *branch, struct device_node *pcs,
+			       int index)
+{
+	struct of_phandle_args spec = {
+		.np = pcs,
+		.args_count = 1,
+		.args = { index },
+	};
+	struct clk *parent, *div, *rcg;
+	int ret;
+
+	if (!branch)
+		return 0;
+
+	parent = of_clk_get_from_provider(&spec);
+	if (IS_ERR(parent))
+		return PTR_ERR(parent);
+
+	div = clk_get_parent(branch);
+	rcg = div ? clk_get_parent(div) : NULL;
+	if (!rcg || clk_has_parent(div, parent) || !clk_has_parent(rcg, parent))
+		ret = -EINVAL;
+	else
+		ret = clk_set_parent(rcg, parent);
+	clk_put(parent);
+
+	return ret;
+}
+
+/* An equal-rate clk_set_rate() can retain a bootloader's wrong source. */
+static int ppe_port_clk_parents(struct qca_ppe_priv *priv)
+{
+	struct device_node *ports_np, *port_np;
+	struct of_phandle_args pcs_args;
+	u32 port;
+	int ret = 0;
+
+	ports_np = ppe_ports_node(priv->ds.dev->of_node);
+	for_each_available_child_of_node(ports_np, port_np) {
+		if (of_property_read_u32(port_np, "reg", &port) ||
+		    port >= priv->data->num_ports)
+			continue;
+
+		if (of_parse_phandle_with_args(port_np, "pcs-handle",
+					       "#pcs-cells", 0, &pcs_args))
+			continue;
+
+		ret = ppe_port_clk_parent(priv->port_rx_clk[port], pcs_args.np,
+					  UNIPHY_CLK_RX);
+		if (!ret)
+			ret = ppe_port_clk_parent(priv->port_tx_clk[port], pcs_args.np,
+						  UNIPHY_CLK_TX);
+		of_node_put(pcs_args.np);
+		if (ret) {
+			of_node_put(port_np);
+			break;
+		}
+	}
+	of_node_put(ports_np);
+
+	return ret;
+}
+
 static const struct regmap_config ppe_regmap_cfg = {
 	.reg_bits = 32,
 	.reg_stride = 4,
@@ -3258,9 +3462,13 @@ static int qca_ppe_probe(struct platform_device *pdev)
 	rst = devm_reset_control_get(&pdev->dev, "ppe_rst");
 	if (IS_ERR(rst))
 		return PTR_ERR(rst);
-	reset_control_assert(rst);
+	ret = reset_control_assert(rst);
+	if (ret)
+		return dev_err_probe(&pdev->dev, ret, "failed to assert PPE reset");
 	msleep(100);
-	reset_control_deassert(rst);
+	ret = reset_control_deassert(rst);
+	if (ret)
+		return dev_err_probe(&pdev->dev, ret, "failed to deassert PPE reset");
 	msleep(100);
 
 	spin_lock_init(&priv->fdb_lock);
@@ -3318,6 +3526,11 @@ static int qca_ppe_probe(struct platform_device *pdev)
 			return PTR_ERR(priv->port_rst[i]);
 	}
 
+	ret = ppe_port_clk_parents(priv);
+	if (ret)
+		return dev_err_probe(&pdev->dev, ret,
+				     "failed to set port clock parents\n");
+
 	ppe_scheduler_init(priv);
 
 	ppe_mac_hw_init(priv);
@@ -3373,6 +3586,7 @@ static void qca_ppe_remove(struct platform_device *pdev)
 
 static const struct ppe_data ipq6018_ppe_data = {
 	.type			= PPE_TYPE_IPQ6018,
+	.bridge_flow		= true,
 	.num_ports		= 7,
 	.num_gmacs		= 5,
 	.mru_mtu_ctrl_stride	= 0x10,
@@ -3393,6 +3607,7 @@ static const struct ppe_data ipq6018_ppe_data = {
 
 static const struct ppe_data ipq8074_ppe_data = {
 	.type			= PPE_TYPE_IPQ8074,
+	.bridge_flow		= true,
 	.num_ports		= 8,
 	.num_gmacs		= 6,
 	.mru_mtu_ctrl_stride	= 0x8,

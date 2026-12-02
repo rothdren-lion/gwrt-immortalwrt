@@ -12,7 +12,7 @@
 };
 
 &soc {
-	nss-common {
+	nss-common@1868010 {
 		compatible = "qcom,nss-common";
 		reg = <0x0 0x01868010 0x0 0x1000>,
 		      <0x0 0x40000000 0x0 0x1000>;
@@ -23,8 +23,7 @@
 		/*
 		 * Clocks the NSS block requires while the firmware runs and
 		 * that no host driver on the qca_edma/qca_ppe stack turns on.
-		 * The
-		 * uniphy domains are listed because firmware PPE init walks
+		 * The UNIPHY domains are listed because firmware PPE init walks
 		 * every port, while the PCS driver only clocks the domains
 		 * with an active port. This SoC has two uniphys, not three.
 		 */
@@ -42,7 +41,7 @@
 			      "gcc_uniphy1_port5_tx_clk";
 	};
 
-	nss0: nss@40000000 {
+	nss0: nss@39000000 {
 		compatible = "qcom,nss";
 		interrupts = <GIC_SPI 402 IRQ_TYPE_EDGE_RISING>,
 			     <GIC_SPI 401 IRQ_TYPE_EDGE_RISING>,
@@ -97,44 +96,8 @@
 			      "nss-utcm-clk",
 			      "nss-snoc-nssnoc-clk";
 		qcom,id = <0>;
-		qcom,num-queue = <4>;
-		qcom,num-irq = <10>;
-		qcom,num-pri = <4>;
 		qcom,load-addr = <0x40000000>;
-		qcom,low-frequency = <187200000>;
-		qcom,mid-frequency = <748800000>;
 		qcom,max-frequency = <1497600000>;
-		qcom,bridge-enabled;
-		qcom,ipv4-enabled;
-		qcom,ipv4-reasm-enabled;
-		qcom,ipv6-enabled;
-		qcom,ipv6-reasm-enabled;
-		qcom,wlanredirect-enabled;
-		qcom,tun6rd-enabled;
-		qcom,l2tpv2-enabled;
-		qcom,gre-enabled;
-		qcom,gre-redir-enabled;
-		qcom,gre-redir-mark-enabled;
-		qcom,map-t-enabled;
-		qcom,portid-enabled;
-		qcom,ppe-enabled;
-		qcom,pppoe-enabled;
-		qcom,pptp-enabled;
-		qcom,tunipip6-enabled;
-		qcom,shaping-enabled;
-		qcom,wlan-dataplane-offload-enabled;
-		qcom,vlan-enabled;
-		qcom,capwap-enabled;
-		qcom,dtls-enabled;
-		qcom,tls-enabled;
-		qcom,crypto-enabled;
-		qcom,ipsec-enabled;
-		qcom,qvpn-enabled;
-		qcom,pvxlan-enabled;
-		qcom,clmap-enabled;
-		qcom,vxlan-enabled;
-		qcom,match-enabled;
-		qcom,mirror-enabled;
 		mx-supply = <&nss_dummy_reg>;
 		npu-supply = <&nss_dummy_reg>;
 	};

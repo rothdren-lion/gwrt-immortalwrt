@@ -6,10 +6,14 @@
 
 #include <linux/bitfield.h>
 #include <linux/clk.h>
+#include <linux/debugfs.h>
+#include <linux/rtnetlink.h>
+#include <linux/seq_file.h>
 #include <linux/ethtool.h>
 #include <linux/hash.h>
 #include <linux/if_vlan.h>
 #include <linux/interrupt.h>
+#include <linux/ktime.h>
 #include <linux/ip.h>
 #include <linux/ipv6.h>
 #include <linux/log2.h>
@@ -20,6 +24,7 @@
 #include <linux/of_platform.h>
 #include <linux/property.h>
 #include <linux/regmap.h>
+#include <linux/tcp.h>
 #include <linux/unaligned.h>
 #include <linux/reset.h>
 #include <linux/soc/qcom/qca_edma.h>
@@ -140,12 +145,55 @@ static irqreturn_t edma_rx_irq_handle(int irq, void *ctx)
 	return IRQ_HANDLED;
 }
 
+/* Preserve the first interrupt before queues can be rebuilt. These index
+ * registers have no read-clear side effects; never reread misc status here.
+ */
+static void edma_misc_snapshot(struct edma_priv *priv, u32 status)
+{
+	const struct edma_soc_data *soc = priv->soc;
+	unsigned int i, count;
+
+	if (atomic_cmpxchg(&priv->misc_snapshot_state, 0, 1))
+		return;
+	priv->misc_first_status = status;
+	priv->misc_first_ns = ktime_get_boottime_ns();
+	count = min_t(unsigned int, READ_ONCE(priv->num_queues), EDMA_MAX_QUEUES);
+	priv->misc_first_queues = count;
+	for (i = 0; i < count; i++) {
+		struct edma_error_ring *snap = &priv->misc_first_ring[i];
+		struct edma_queue *q = &priv->q[i];
+
+		snap->txdesc = READ_ONCE(q->txdesc);
+		snap->txcmpl = READ_ONCE(q->txcmpl);
+		snap->rxfill = READ_ONCE(q->rxfill);
+		snap->rxdesc = READ_ONCE(q->rxdesc);
+		snap->tx_prod = readl(priv->base +
+				     EDMA_REG_TXDESC_PROD_IDX(snap->txdesc));
+		snap->tx_cons = readl(priv->base +
+				     EDMA_REG_TXDESC_CONS_IDX(snap->txdesc));
+		snap->txcmpl_prod = readl(priv->base +
+			 EDMA_REG_TXCMPL_PROD_IDX(soc->txcmpl_base, snap->txcmpl));
+		snap->txcmpl_cons = readl(priv->base +
+			 EDMA_REG_TXCMPL_CONS_IDX(soc->txcmpl_base, snap->txcmpl));
+		snap->rxfill_prod = readl(priv->base +
+					 EDMA_REG_RXFILL_PROD_IDX(snap->rxfill));
+		snap->rxfill_cons = readl(priv->base +
+					 EDMA_REG_RXFILL_CONS_IDX(snap->rxfill));
+		snap->rxdesc_prod = readl(priv->base +
+					 EDMA_REG_RXDESC_PROD_IDX(snap->rxdesc));
+		snap->rxdesc_cons = readl(priv->base +
+					 EDMA_REG_RXDESC_CONS_IDX(snap->rxdesc));
+	}
+	atomic_set_release(&priv->misc_snapshot_state, 2);
+}
+
 static irqreturn_t edma_misc_irq_handle(int irq, void *ctx)
 {
 	struct edma_priv *priv = ctx;
 	u32 val;
 
-	regmap_read(priv->regmap, EDMA_REG_MISC_INT_STAT, &val);
+	if (regmap_read(priv->regmap, EDMA_REG_MISC_INT_STAT, &val))
+		return IRQ_NONE;
 	if (!val)
 		return IRQ_NONE;
 
@@ -153,6 +201,7 @@ static irqreturn_t edma_misc_irq_handle(int irq, void *ctx)
 	 * raise the interrupt again at once. Report it and mask it.
 	 */
 	regmap_write(priv->regmap, EDMA_REG_MISC_INT_MASK, 0);
+	edma_misc_snapshot(priv, val);
 	priv->misc_error++;
 	dev_warn(&priv->pdev->dev, "misc error %#x, masked\n", val);
 
@@ -632,7 +681,7 @@ static bool edma_rx_flow(struct net_device *netdev, struct sk_buff *skb,
 	    FIELD_GET(EDMA_RXPH_CPU_CODE, le32_to_cpu(rxph->rx_pre4)))
 		return false;
 
-	ops = READ_ONCE(priv->sw_ops);
+	ops = smp_load_acquire(&priv->sw_ops);
 	if (!ops || !ops->flow_xmit)
 		return false;
 
@@ -690,6 +739,7 @@ static void edma_rx_peek(struct edma_queue *q, u16 idx, u32 *addr, u32 *status)
 	prefetch(rxph + L1_CACHE_BYTES);
 }
 
+
 static u32 edma_clean_rx(struct edma_queue *q, int budget)
 {
 	struct edma_ring *rxdesc_ring = &q->rxdesc_ring;
@@ -715,6 +765,7 @@ static u32 edma_clean_rx(struct edma_queue *q, int budget)
 		u32 desc_addr, desc_status;
 		u16 next = cons + 1;
 		u32 store_idx;
+		bool split, more;
 
 		if (ahead) {
 			desc_addr = next_addr;
@@ -732,10 +783,16 @@ static u32 edma_clean_rx(struct edma_queue *q, int budget)
 		rxph = phys_to_virt(desc_addr);
 		page = virt_to_head_page(rxph);
 
-		pkt_len = desc_status & EDMA_RXDESC_PACKET_LEN_MASK;
-
-		if (unlikely(desc_status & EDMA_RXDESC_MORE))
-			q->stats.rx_split_frame++;
+		more = desc_status & EDMA_RXDESC_MORE;
+		split = q->rx_more || more;
+		if (unlikely(split)) {
+			if (more)
+				q->stats.rx_split_frame++;
+			if (!q->rx_more)
+				DEV_STATS_INC(netdev, rx_length_errors);
+			/* Track the frame even if taking this page fails. */
+			q->rx_more = more;
+		}
 
 		store_idx = le32_to_cpu(rxph->opaque);
 		if (unlikely(!edma_rx_page_take(q, page, store_idx))) {
@@ -744,6 +801,12 @@ static u32 edma_clean_rx(struct edma_queue *q, int budget)
 			goto next;
 		}
 
+		if (unlikely(split)) {
+			page_pool_put_full_page(q->page_pool, page, true);
+			goto next;
+		}
+
+		pkt_len = desc_status & EDMA_RXDESC_PACKET_LEN_MASK;
 		if (unlikely(EDMA_RX_PREHDR_SIZE + pkt_len > priv->rx_frame_len)) {
 			page_pool_put_full_page(q->page_pool, page, true);
 			DEV_STATS_INC(netdev, rx_length_errors);
@@ -781,6 +844,7 @@ static u32 edma_clean_rx(struct edma_queue *q, int budget)
 		 * the ring, so each ring's CPU feeds a queue of its own.
 		 */
 		skb_record_rx_queue(skb, q->idx);
+
 		if (edma_rx_flow(netdev, skb, rxph)) {
 			dev_sw_netstats_rx_add(netdev, pkt_len);
 			goto next;
@@ -915,7 +979,8 @@ static void edma_tx_vlan(struct sk_buff *skb, struct edma_tx_preheader *txph)
  */
 static u32 edma_tx_tso(struct sk_buff *skb, struct edma_tx_preheader *txph)
 {
-	if (!skb_is_gso(skb))
+	/* A single short GSO segment needs only checksum offload. */
+	if (!skb_is_gso(skb) || skb_shinfo(skb)->gso_size < EDMA_TX_MIN_MSS)
 		return 0;
 
 	txph->tx_pre6 |= skb_shinfo(skb)->gso_size & EDMA_TX_PRE6_MSS_MASK;
@@ -987,7 +1052,7 @@ static netdev_tx_t edma_ring_xmit(struct edma_queue *q, struct net_device *netde
 	bool stop;
 	__be16 proto;
 
-	spin_lock_bh(&q->tx_lock);
+	spin_lock(&q->tx_lock);
 
 	/* The stop below is decided on the cached index too, so it is read
 	 * again before it could stop the queue on room the engine has freed.
@@ -1007,7 +1072,7 @@ static netdev_tx_t edma_ring_xmit(struct edma_queue *q, struct net_device *netde
 	 * cannot change the addresses its completion still has to unmap.
 	 */
 	for (i = 0; i < ndesc; i++)
-		taken |= !!READ_ONCE(txdesc_ring->skb_store[(idx + i) & mask]);
+		taken |= !!smp_load_acquire(&txdesc_ring->skb_store[(idx + i) & mask]);
 
 	/* Both refusals come before the preheader is pushed: the qdisc requeues
 	 * the frame as it was handed over, and a second push would prefix it
@@ -1089,7 +1154,8 @@ static netdev_tx_t edma_ring_xmit(struct edma_queue *q, struct net_device *netde
 	/* A queue about to stop gets its frames now: nothing after the stop
 	 * would hand them over.
 	 */
-	if (__netdev_tx_sent_queue(txq, bytes, netdev_xmit_more() && !stop))
+	if (__netdev_tx_sent_queue(txq, bytes,
+				   netdev_xmit_more() && !stop))
 		edma_tx_kick(q);
 	else
 		q->tx_kick = true;
@@ -1105,7 +1171,7 @@ static netdev_tx_t edma_ring_xmit(struct edma_queue *q, struct net_device *netde
 		netif_txq_try_stop(txq, edma_txdesc_free(q),
 				   EDMA_TX_RING_THRESH);
 
-	spin_unlock_bh(&q->tx_lock);
+	spin_unlock(&q->tx_lock);
 	return NETDEV_TX_OK;
 
 unmap:
@@ -1125,7 +1191,7 @@ drop:
 	dev_kfree_skb_any(skb);
 	if (q->tx_kick)
 		edma_tx_kick(q);
-	spin_unlock_bh(&q->tx_lock);
+	spin_unlock(&q->tx_lock);
 	return NETDEV_TX_OK;
 
 busy:
@@ -1144,7 +1210,7 @@ busy:
 	netif_txq_try_stop(txq, taken ? 0 : edma_txdesc_free(q),
 			   EDMA_TX_RING_THRESH);
 
-	spin_unlock_bh(&q->tx_lock);
+	spin_unlock(&q->tx_lock);
 	return NETDEV_TX_BUSY;
 }
 
@@ -1219,9 +1285,7 @@ static void edma_queue_rings_drain(struct edma_queue *q)
 }
 
 /* Completions are only walked on rings the engine ran: a set that fails to
- * come up behind a reset has indices from the configuration before it, and
- * its memory was freed with the drain before that. The frames still on a ring
- * are freed with it, so its byte queue limit starts again from nothing.
+ * come up behind a reset has indices from the configuration before it.
  */
 static void edma_rings_drain(struct edma_priv *priv)
 {
@@ -1355,6 +1419,7 @@ static void edma_configure_rxdesc_ring(struct edma_queue *q)
 
 	q->rxdesc_cons = edma_idx_read(priv, EDMA_REG_RXDESC_CONS_IDX(q->rxdesc)) &
 			 EDMA_RXDESC_CONS_IDX_MASK;
+	q->rx_more = false;
 }
 
 static void edma_configure_rxfill_ring(struct edma_queue *q)
@@ -1439,81 +1504,33 @@ static void edma_hw_reset(struct edma_priv *priv)
 	udelay(100);
 }
 
-static bool edma_qid_hashed(u32 qid)
-{
-	return qid < EDMA_RSS_HASHED_QUEUES ||
-	       (qid >= QCA_EDMA_FLOW_QUEUE &&
-		qid < QCA_EDMA_FLOW_QUEUE + QCA_EDMA_FLOW_QUEUES);
-}
-
 /* Every switch queue names a receive ring this driver enables: a hashed
  * queue the ring its indirection entry names, any other queue the ring of its
  * number modulo the queue count. Ring 0 is never given a base address here, so
  * a queue left pointing at it would deliver nowhere.
- *
- * While the NSS firmware shares the block, queues 0-15 name its ring instead
- * and only the queues up to the last flow queue are written: the flow queues
- * stay the host's, and every queue above them keeps what the firmware wrote,
- * the ones sharing a word with flow queues included.
  */
-static void __edma_qid2rid_set(struct edma_priv *priv)
-{
-	unsigned int i, j, words = EDMA_QID2RID_DEPTH;
-	u32 val, mask;
-
-	lockdep_assert_held(&priv->qid2rid_lock);
-
-	if (priv->fw_ring >= 0)
-		words = DIV_ROUND_UP(QCA_EDMA_FLOW_QUEUE + QCA_EDMA_FLOW_QUEUES,
-				     EDMA_QID2RID_QUEUES_PER_ENTRY);
-
-	for (i = 0; i < words; i++) {
-		val = 0;
-		mask = 0;
-		for (j = 0; j < EDMA_QID2RID_QUEUES_PER_ENTRY; j++) {
-			u32 qid = i * EDMA_QID2RID_QUEUES_PER_ENTRY + j;
-			u32 ring;
-
-			if (priv->fw_ring >= 0 &&
-			    qid >= QCA_EDMA_FLOW_QUEUE + QCA_EDMA_FLOW_QUEUES)
-				continue;
-
-			if (qid < EDMA_CPU_QUEUES && priv->fw_ring >= 0)
-				ring = priv->fw_ring;
-			else
-				ring = priv->q[edma_qid_hashed(qid) ?
-					       priv->rss_indir[qid % EDMA_RSS_QUEUES] :
-					       qid % priv->num_queues].rxdesc;
-
-			val |= (ring & EDMA_QID2RID_RING_MASK) << (4 * j);
-			mask |= EDMA_QID2RID_RING_MASK << (4 * j);
-		}
-		if (mask == U32_MAX)
-			regmap_write(priv->regmap, EDMA_QID2RID_TABLE_MEM(i), val);
-		else
-			regmap_update_bits(priv->regmap,
-					   EDMA_QID2RID_TABLE_MEM(i), mask, val);
-	}
-}
-
-/* @fw_ring is the ring of the NSS firmware, or -1 once the host has them all. */
-static void edma_qid2rid_fw_set(struct edma_priv *priv, int fw_ring)
-{
-	unsigned long flags;
-
-	spin_lock_irqsave(&priv->qid2rid_lock, flags);
-	priv->fw_ring = fw_ring;
-	__edma_qid2rid_set(priv);
-	spin_unlock_irqrestore(&priv->qid2rid_lock, flags);
-}
-
 static void edma_qid2rid_set(struct edma_priv *priv)
 {
-	unsigned long flags;
+	unsigned int i, j;
+	u32 val;
 
-	spin_lock_irqsave(&priv->qid2rid_lock, flags);
-	__edma_qid2rid_set(priv);
-	spin_unlock_irqrestore(&priv->qid2rid_lock, flags);
+	lockdep_assert_held(&priv->qid2rid_lock);
+	if (priv->fw_owns_queues)
+		return;
+
+	for (i = 0; i < EDMA_QID2RID_DEPTH; i++) {
+		val = 0;
+		for (j = 0; j < EDMA_QID2RID_QUEUES_PER_ENTRY; j++) {
+			u32 qid = i * EDMA_QID2RID_QUEUES_PER_ENTRY + j;
+			u32 q = qid < EDMA_RSS_HASHED_QUEUES ?
+				priv->rss_indir[qid % EDMA_RSS_QUEUES] :
+				qid % priv->num_queues;
+
+			val |= (priv->q[q].rxdesc & EDMA_QID2RID_RING_MASK) <<
+			       (4 * j);
+		}
+		regmap_write(priv->regmap, EDMA_QID2RID_TABLE_MEM(i), val);
+	}
 }
 
 static int edma_hw_init(struct edma_priv *priv)
@@ -1526,14 +1543,15 @@ static int edma_hw_init(struct edma_priv *priv)
 	edma_hw_reset(priv);
 	edma_hw_stop(priv);
 
-	if (!netif_is_rxfh_configured(priv->netdev))
-		for (i = 0; i < EDMA_RSS_QUEUES; i++)
-			priv->rss_indir[i] =
-				ethtool_rxfh_indir_default(i, priv->num_queues);
-	/* The reset took down any ring the NSS firmware had enabled, so every
-	 * queue is the host's again, however the firmware was stopped.
-	 */
-	edma_qid2rid_fw_set(priv, -1);
+	scoped_guard(spinlock_irqsave, &priv->qid2rid_lock) {
+		if (!netif_is_rxfh_configured(priv->netdev))
+			for (i = 0; i < EDMA_RSS_QUEUES; i++)
+				priv->rss_indir[i] =
+					ethtool_rxfh_indir_default(i, priv->num_queues);
+		/* Reset stops the firmware's rings as well as the host's. */
+		priv->fw_owns_queues = false;
+		edma_qid2rid_set(priv);
+	}
 
 	ret = edma_rings_alloc(priv);
 	if (ret)
@@ -1852,6 +1870,8 @@ static const char edma_stat_names[][ETH_GSTRING_LEN] = {
 	"rx_fill_starved",
 	"tx_desc_error",
 	"tx_unnamed_frame",
+	"tx_pending_reopen",
+	"rx_pending_reopen",
 	"misc_error",
 };
 
@@ -1956,8 +1976,10 @@ static int edma_set_rxfh(struct net_device *netdev,
 	if (!rxfh->indir)
 		return 0;
 
+	guard(spinlock_irqsave)(&priv->qid2rid_lock);
 	for (i = 0; i < EDMA_RSS_QUEUES; i++)
 		priv->rss_indir[i] = rxfh->indir[i];
+	/* Keep RSS settings for when EDMA returns to the host. */
 	edma_qid2rid_set(priv);
 
 	return 0;
@@ -2012,13 +2034,23 @@ static int edma_ndo_open(struct net_device *netdev)
 
 	edma_rx_vlan_strip(priv, netdev->features);
 
-	for (i = 0; i < priv->num_queues; i++)
-		napi_enable(&priv->q[i].napi);
+	for (i = 0; i < priv->num_queues; i++) {
+		struct edma_queue *q = &priv->q[i];
+
+		unsigned int n;
+		u32 prod;
+
+		for (n = 0; n < q->txdesc_ring.count; n++)
+			q->stats.tx_pending_reopen += !!q->txdesc_ring.skb_store[n];
+		prod = edma_idx_read(priv, EDMA_REG_RXDESC_PROD_IDX(q->rxdesc));
+		q->stats.rx_pending_reopen += (prod - q->rxdesc_cons) &
+					    (q->rxdesc_ring.count - 1);
+		napi_enable(&q->napi);
+	}
 
 	netif_tx_start_all_queues(netdev);
 	for (i = 0; i < priv->num_queues; i++) {
-		edma_tx_irq_unmask(&priv->q[i]);
-		edma_rx_irq_unmask(&priv->q[i]);
+		napi_schedule(&priv->q[i].napi);
 	}
 
 	return 0;
@@ -2037,6 +2069,18 @@ static int edma_ndo_stop(struct net_device *netdev)
 	for (i = 0; i < priv->num_queues; i++)
 		napi_disable(&priv->q[i].napi);
 
+	/* Wait for the poll's final IRQ unmask and wake after ownership drops. */
+	synchronize_net();
+	for (i = 0; i < priv->num_queues; i++) {
+		struct edma_queue *q = &priv->q[i];
+
+		edma_tx_irq_mask(q);
+		edma_rx_irq_mask(q);
+		synchronize_irq(q->txcmpl_irq);
+		synchronize_irq(q->rxfill_irq);
+		synchronize_irq(q->rxdesc_irq);
+	}
+	netif_tx_disable(netdev);
 	return 0;
 }
 
@@ -2076,29 +2120,25 @@ static bool edma_tx_needs_linearize(const struct sk_buff *skb)
 	return false;
 }
 
-/* Whether TCP GSO frame @skb holds a single segment. tcp_gso_segment()
- * refuses to cut such a frame, and validate_xmit_skb() drops it on that
- * error, so it is never left to the stack to segment.
- */
+/* tcp_gso_segment() rejects a frame that holds only one segment. */
 static bool edma_tx_gso_one_seg(const struct sk_buff *skb)
 {
-	return (skb_shinfo(skb)->gso_type & (SKB_GSO_TCPV4 | SKB_GSO_TCPV6)) &&
+	return skb_is_gso_tcp(skb) && !skb->encapsulation &&
 	       skb_transport_header_was_set(skb) &&
 	       skb->len - skb_tcp_all_headers(skb) <= skb_shinfo(skb)->gso_size;
 }
 
-/* A GRO aggregate on its frag_list can need more descriptors than a frame
- * may take; it is segmented in software rather than made linear. So is a
- * GSO frame of segments shorter than the engine cuts, which GRO builds of
- * the size of the first segment it took.
+/* Segment in software if the engine cannot handle the MSS or describe
+ * the aggregate. A single TCP segment can go straight to the ring.
  */
 static netdev_features_t edma_ndo_features_check(struct sk_buff *skb,
 						 struct net_device *netdev,
 						 netdev_features_t features)
 {
-	if (skb_is_gso(skb) && !edma_tx_gso_one_seg(skb) &&
+	if (skb_is_gso(skb) &&
 	    (skb_shinfo(skb)->gso_size < EDMA_TX_MIN_MSS ||
-	     edma_tx_needs_linearize(skb)))
+	     edma_tx_needs_linearize(skb)) &&
+	    !edma_tx_gso_one_seg(skb))
 		features &= ~NETIF_F_GSO_MASK;
 
 	/* The switch inserts a C-tag behind an S-tag already in the frame and
@@ -2119,10 +2159,10 @@ static netdev_features_t edma_ndo_features_check(struct sk_buff *skb,
  */
 static void edma_tx_flush(struct edma_queue *q)
 {
-	spin_lock_bh(&q->tx_lock);
+	spin_lock(&q->tx_lock);
 	if (q->tx_kick)
 		edma_tx_kick(q);
-	spin_unlock_bh(&q->tx_lock);
+	spin_unlock(&q->tx_lock);
 }
 
 /* The switch port a frame from DSA leaves by, out of the QCA tag the tagger
@@ -2159,16 +2199,10 @@ static netdev_tx_t edma_xmit(struct sk_buff *skb, struct net_device *netdev,
 	if (skb->len < ETH_HLEN + (tagged ? QCA_HDR_LEN : 0))
 		goto drop;
 
-	/* The features check leaves a GSO frame of one segment to the ring,
-	 * as the stack would drop it. When its segment is shorter than the
-	 * engine cuts, it is sent as the plain frame it is, its checksum still
-	 * asked for.
-	 */
-	if (skb_is_gso(skb) && skb_shinfo(skb)->gso_size < EDMA_TX_MIN_MSS) {
-		if (skb_unclone(skb, GFP_ATOMIC))
-			goto drop;
-		skb_gso_reset(skb);
-	}
+	if (unlikely(skb_is_gso(skb) &&
+		     skb_shinfo(skb)->gso_size < EDMA_TX_MIN_MSS &&
+		     !edma_tx_gso_one_seg(skb)))
+		goto drop;
 
 	if (edma_tx_needs_linearize(skb) && skb_linearize(skb))
 		goto drop;
@@ -2246,8 +2280,14 @@ int qca_edma_switch_register(struct net_device *conduit, struct dsa_switch *ds,
 	if (conduit->netdev_ops != &edma_netdev_ops)
 		return -ENODEV;
 	priv = netdev_priv(conduit);
+	mutex_lock(&priv->sw_lock);
+	if (priv->sw_ops) {
+		mutex_unlock(&priv->sw_lock);
+		return -EBUSY;
+	}
 	WRITE_ONCE(priv->sw_ds, ds);
-	WRITE_ONCE(priv->sw_ops, ops);
+	smp_store_release(&priv->sw_ops, ops);
+	mutex_unlock(&priv->sw_lock);
 
 	return 0;
 }
@@ -2266,9 +2306,11 @@ void qca_edma_switch_unregister(struct net_device *conduit)
 	if (conduit->netdev_ops != &edma_netdev_ops)
 		return;
 	priv = netdev_priv(conduit);
-	WRITE_ONCE(priv->sw_ops, NULL);
+	mutex_lock(&priv->sw_lock);
+	smp_store_release(&priv->sw_ops, NULL);
 	synchronize_net();
 	WRITE_ONCE(priv->sw_ds, NULL);
+	mutex_unlock(&priv->sw_lock);
 }
 EXPORT_SYMBOL_GPL(qca_edma_switch_unregister);
 
@@ -2316,24 +2358,28 @@ static int edma_irq_index(unsigned int queue, unsigned int which)
  */
 int qca_edma_cpu_queues_to_host(struct net_device *conduit)
 {
+	struct edma_priv *priv;
+
 	if (!conduit || conduit->netdev_ops != &edma_netdev_ops)
 		return -EINVAL;
 
-	edma_qid2rid_fw_set(netdev_priv(conduit), -1);
+	priv = netdev_priv(conduit);
+	guard(spinlock_irqsave)(&priv->qid2rid_lock);
+	priv->fw_owns_queues = false;
+	edma_qid2rid_set(priv);
 
 	return 0;
 }
 EXPORT_SYMBOL_GPL(qca_edma_cpu_queues_to_host);
 
-/* Point CPU-port queues 0-15 at receive ring @ring, one the NSS firmware
+/* Point every CPU-port queue at receive ring @ring, one the NSS firmware
  * drains. The firmware writes its own table and then enables its rings, so
- * this waits for @ring to be enabled first. The queues the switch puts its
- * flows' frames on for flow_xmit stay on the host rings: the firmware has
- * nothing to do with those frames.
+ * this waits for @ring to be enabled first.
  */
 int qca_edma_cpu_queues_to_ring(struct net_device *conduit, unsigned int ring)
 {
 	struct edma_priv *priv;
+	unsigned int i;
 	u32 val;
 	int ret;
 
@@ -2348,11 +2394,24 @@ int qca_edma_cpu_queues_to_ring(struct net_device *conduit, unsigned int ring)
 	if (ret)
 		return ret;
 
-	edma_qid2rid_fw_set(priv, ring);
+	guard(spinlock_irqsave)(&priv->qid2rid_lock);
+	priv->fw_owns_queues = true;
+	for (i = 0; i < EDMA_CPU_QUEUES / EDMA_QID2RID_QUEUES_PER_ENTRY; i++)
+		regmap_write(priv->regmap, EDMA_QID2RID_TABLE_MEM(i),
+			     ring * 0x11111111);
 
 	return 0;
 }
 EXPORT_SYMBOL_GPL(qca_edma_cpu_queues_to_ring);
+
+static void edma_irq_clear_hints(void *data)
+{
+	struct edma_queue *q = data;
+
+	irq_update_affinity_hint(q->txcmpl_irq, NULL);
+	irq_update_affinity_hint(q->rxfill_irq, NULL);
+	irq_update_affinity_hint(q->rxdesc_irq, NULL);
+}
 
 static int edma_irq_init(struct edma_priv *priv)
 {
@@ -2372,7 +2431,7 @@ static int edma_irq_init(struct edma_priv *priv)
 
 	for (i = 0; i < priv->num_queues; i++) {
 		struct edma_queue *q = &priv->q[i];
-		const struct cpumask *cpu = cpumask_of(i % num_possible_cpus());
+		unsigned int cpu = i % num_possible_cpus();
 
 		q->txcmpl_irq = platform_get_irq(pdev, edma_irq_index(i, 0));
 		if (q->txcmpl_irq < 0)
@@ -2407,9 +2466,16 @@ static int edma_irq_init(struct edma_priv *priv)
 		if (ret)
 			return ret;
 
-		irq_set_affinity_and_hint(q->txcmpl_irq, cpu);
-		irq_set_affinity_and_hint(q->rxfill_irq, cpu);
-		irq_set_affinity_and_hint(q->rxdesc_irq, cpu);
+		/* Devres runs in reverse order, before the queue IRQs are freed. */
+		ret = devm_add_action_or_reset(dev, edma_irq_clear_hints, q);
+		if (ret)
+			return ret;
+
+		if (cpu >= nr_cpu_ids || !cpu_online(cpu))
+			cpu = cpumask_first(cpu_online_mask);
+		irq_set_affinity_and_hint(q->txcmpl_irq, cpumask_of(cpu));
+		irq_set_affinity_and_hint(q->rxfill_irq, cpumask_of(cpu));
+		irq_set_affinity_and_hint(q->rxdesc_irq, cpumask_of(cpu));
 	}
 
 	return 0;
@@ -2534,7 +2600,6 @@ static int edma_reconfigure(struct edma_priv *priv, int mtu, unsigned int nq,
 		 * the transmit path running into the rings freed below.
 		 */
 		edma_ndo_stop(netdev);
-		netif_tx_disable(netdev);
 	}
 
 	edma_hw_stop(priv);
@@ -2683,6 +2748,88 @@ static int edma_port_md_alloc(struct edma_priv *priv)
 	return 0;
 }
 
+
+/* The ring sets and counters belong to the current channel configuration.
+ * RTNL keeps an ethtool channel/MTU rebuild from changing it during a read.
+ */
+static int edma_matrix_snapshot_show(struct seq_file *s, void *data)
+{
+	struct edma_priv *priv = s->private;
+	const struct edma_soc_data *soc = priv->soc;
+	unsigned int i;
+
+	rtnl_lock();
+	seq_printf(s, "revision:r3 running:%u carrier:%u mtu:%u queues:%u misc_error:%llu\n",
+		   netif_running(priv->netdev), netif_carrier_ok(priv->netdev),
+		   priv->netdev->mtu, priv->num_queues, priv->misc_error);
+	if (atomic_read_acquire(&priv->misc_snapshot_state) == 2) {
+		seq_printf(s, "misc_first status:%#x boottime_ns:%llu queues:%u\n",
+			   priv->misc_first_status, priv->misc_first_ns,
+			   priv->misc_first_queues);
+		for (i = 0; i < priv->misc_first_queues; i++) {
+			const struct edma_error_ring *snap = &priv->misc_first_ring[i];
+
+			seq_printf(s, "misc_first_queue:%u rings:%u/%u/%u/%u tx_prod:%u tx_cons:%u txcmpl_prod:%u txcmpl_cons:%u rxfill_prod:%u rxfill_cons:%u rxdesc_prod:%u rxdesc_cons:%u\n",
+				   i, snap->txdesc, snap->txcmpl, snap->rxfill, snap->rxdesc,
+				   snap->tx_prod, snap->tx_cons,
+				   snap->txcmpl_prod, snap->txcmpl_cons,
+				   snap->rxfill_prod, snap->rxfill_cons,
+				   snap->rxdesc_prod, snap->rxdesc_cons);
+		}
+	}
+	for (i = 0; i < priv->num_queues; i++) {
+		struct edma_queue *q = &priv->q[i];
+		u32 txp, txc, txcp, txcc, rxfp, rxfc, rxdp, rxdc;
+		int ret = 0;
+
+		ret |= regmap_read(priv->regmap, EDMA_REG_TXDESC_PROD_IDX(q->txdesc), &txp);
+		ret |= regmap_read(priv->regmap, EDMA_REG_TXDESC_CONS_IDX(q->txdesc), &txc);
+		ret |= regmap_read(priv->regmap,
+				   EDMA_REG_TXCMPL_PROD_IDX(soc->txcmpl_base, q->txcmpl), &txcp);
+		ret |= regmap_read(priv->regmap,
+				   EDMA_REG_TXCMPL_CONS_IDX(soc->txcmpl_base, q->txcmpl), &txcc);
+		ret |= regmap_read(priv->regmap, EDMA_REG_RXFILL_PROD_IDX(q->rxfill), &rxfp);
+		ret |= regmap_read(priv->regmap, EDMA_REG_RXFILL_CONS_IDX(q->rxfill), &rxfc);
+		ret |= regmap_read(priv->regmap, EDMA_REG_RXDESC_PROD_IDX(q->rxdesc), &rxdp);
+		ret |= regmap_read(priv->regmap, EDMA_REG_RXDESC_CONS_IDX(q->rxdesc), &rxdc);
+		if (ret) {
+			rtnl_unlock();
+			return -EIO;
+		}
+
+		seq_printf(s, "queue:%u tx_prod:%u tx_cons:%u txcmpl_prod:%u txcmpl_cons:%u "
+			   "rxfill_prod:%u rxfill_cons:%u rxdesc_prod:%u rxdesc_cons:%u "
+			   "tx_pending_reopen:%llu rx_pending_reopen:%llu "
+			   "rx_untracked_page:%llu rx_bad_src_info:%llu rx_no_skb:%llu "
+			   "rx_no_tag:%llu rx_split_frame:%llu rx_fill_starved:%llu "
+			   "tx_desc_error:%llu tx_unnamed_frame:%llu\n",
+			   i, txp, txc, txcp, txcc, rxfp, rxfc, rxdp, rxdc,
+			   q->stats.tx_pending_reopen, q->stats.rx_pending_reopen,
+			   q->stats.rx_untracked_page, q->stats.rx_bad_src_info,
+			   q->stats.rx_no_skb, q->stats.rx_no_tag, q->stats.rx_split_frame,
+			   q->stats.rx_fill_starved, q->stats.tx_desc_error,
+			   q->stats.tx_unnamed_frame);
+	}
+	rtnl_unlock();
+	return 0;
+}
+DEFINE_SHOW_ATTRIBUTE(edma_matrix_snapshot);
+
+static void edma_matrix_debugfs_init(struct edma_priv *priv)
+{
+	priv->matrix_debugfs = debugfs_create_dir(dev_name(&priv->pdev->dev), NULL);
+	if (IS_ERR_OR_NULL(priv->matrix_debugfs))
+		return;
+	debugfs_create_file("matrix_snapshot", 0400, priv->matrix_debugfs, priv,
+			    &edma_matrix_snapshot_fops);
+}
+
+static void edma_matrix_debugfs_exit(struct edma_priv *priv)
+{
+	debugfs_remove_recursive(priv->matrix_debugfs);
+	priv->matrix_debugfs = NULL;
+}
+
 static int edma_probe(struct platform_device *pdev)
 {
 	struct page_pool *pools[EDMA_MAX_QUEUES];
@@ -2732,6 +2879,9 @@ static int edma_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	priv = netdev_priv(netdev);
+	atomic_set(&priv->misc_snapshot_state, 0);
+	mutex_init(&priv->sw_lock);
+	spin_lock_init(&priv->qid2rid_lock);
 	priv->regmap = regmap;
 	priv->base = base;
 	priv->rst = rst;
@@ -2739,8 +2889,6 @@ static int edma_probe(struct platform_device *pdev)
 	priv->soc = device_get_match_data(dev);
 	priv->num_queues = nq;
 	priv->max_queues = nq;
-	priv->fw_ring = -1;
-	spin_lock_init(&priv->qid2rid_lock);
 
 	for (i = 0; i < nq; i++) {
 		struct edma_queue *q = &priv->q[i];
@@ -2796,7 +2944,9 @@ static int edma_probe(struct platform_device *pdev)
 			      NETIF_F_TSO6 | NETIF_F_RXHASH | NETIF_F_FRAGLIST |
 			      NETIF_F_HW_VLAN_CTAG_RX | NETIF_F_HW_VLAN_CTAG_TX |
 			      NETIF_F_HW_VLAN_STAG_TX;
-	netdev->features = netdev->hw_features;
+	if (device_property_read_bool(dev, "qcom,disable-tso"))
+		netdev->hw_features &= ~(NETIF_F_TSO | NETIF_F_TSO6);
+	netdev->features = NETIF_F_GRO | netdev->hw_features;
 	/* A DSA user port takes its features from the conduit's vlan_features. */
 	netdev->vlan_features = netdev->hw_features & ~NETIF_F_HW_VLAN_CTAG_RX;
 	netdev->pcpu_stat_type = NETDEV_PCPU_STAT_TSTATS;
@@ -2825,6 +2975,7 @@ static int edma_probe(struct platform_device *pdev)
 	edma_set_xps(priv);
 
 	platform_set_drvdata(pdev, priv);
+	edma_matrix_debugfs_init(priv);
 
 	return 0;
 
@@ -2848,6 +2999,7 @@ static void edma_remove(struct platform_device *pdev)
 	struct page_pool *pools[EDMA_MAX_QUEUES];
 	unsigned int i;
 
+	edma_matrix_debugfs_exit(priv);
 	unregister_netdev(priv->netdev);
 	for (i = 0; i < priv->max_queues; i++) {
 		netif_napi_del(&priv->q[i].napi);

@@ -6,11 +6,13 @@
 #ifndef __QCA_EDMA_H__
 #define __QCA_EDMA_H__
 
+#include <linux/atomic.h>
 #include <linux/dsa/tag_qca.h>
 #include <linux/qca_edma.h>
 #include <linux/etherdevice.h>
 #include <linux/if_vlan.h>
 #include <linux/netdevice.h>
+#include <linux/mutex.h>
 #include <linux/platform_device.h>
 #include <net/dsa.h>
 #include <net/page_pool/helpers.h>
@@ -217,10 +219,7 @@
 #define EDMA_TX_MAX_SEGS	32
 #define EDMA_TX_MIN_SEG		16
 #define EDMA_TX_RING_THRESH	(EDMA_TX_MAX_SEGS + 1)
-/* The shortest segment the engine cuts a TSO frame into. Below it the
- * engine flags the frame's completion with an error, and for a segment size
- * of 108 its segments carried 256 bytes each.
- */
+/* Smallest TCP payload the engine can produce with TSO. */
 #define EDMA_TX_MIN_MSS		256
 
 /* A ring index wraps by masking, so a ring is a power of two. The size
@@ -320,6 +319,8 @@ struct edma_stats {
 	u64 rx_fill_starved;
 	u64 tx_desc_error;
 	u64 tx_unnamed_frame;
+	u64 tx_pending_reopen;
+	u64 rx_pending_reopen;
 };
 
 struct edma_soc_data {
@@ -374,8 +375,10 @@ struct edma_queue {
 	u16 txcmpl_cons;
 	u16 rxfill_prod;
 	u16 rxdesc_cons;
+	bool rx_more;	/* Discard the remaining descriptors of this frame. */
 	bool tx_kick;
 
+	/* Held below the netdev TX queue lock with BHs or IRQs off. */
 	spinlock_t tx_lock;
 
 	/* Counted here rather than in netdev->stats, which cannot say which of
@@ -397,7 +400,16 @@ struct edma_queue {
 #define EDMA_MAX_QUEUES 4
 #define EDMA_IRQS_PER_QUEUE 3
 
+struct edma_error_ring {
+	u8 txdesc, txcmpl, rxfill, rxdesc;
+	u32 tx_prod, tx_cons, txcmpl_prod, txcmpl_cons;
+	u32 rxfill_prod, rxfill_cons, rxdesc_prod, rxdesc_cons;
+};
+
+struct dentry;
+
 struct edma_priv {
+	struct dentry *matrix_debugfs;
 	const struct edma_soc_data *soc;
 	struct net_device *netdev;
 	struct platform_device *pdev;
@@ -416,6 +428,11 @@ struct edma_priv {
 	u16 rx_ugt_thre;
 
 	u64 misc_error;
+	atomic_t misc_snapshot_state;
+	u32 misc_first_status;
+	u64 misc_first_ns;
+	u8 misc_first_queues;
+	struct edma_error_ring misc_first_ring[EDMA_MAX_QUEUES];
 
 	struct edma_queue q[EDMA_MAX_QUEUES];
 	unsigned int num_queues;
@@ -424,12 +441,9 @@ struct edma_priv {
 	 * from each of the bases 0, 4 and 8.
 	 */
 	u8 rss_indir[EDMA_RSS_QUEUES];
-	/* The receive ring of the NSS firmware queues 0-15 point at while it
-	 * shares the block, or -1.
-	 */
-	int fw_ring;
-	/* Serialises fw_ring and every write of the queue-to-ring table. */
+	/* Serializes RSS updates and queue-to-ring ownership transitions. */
 	spinlock_t qid2rid_lock;
+	bool fw_owns_queues;
 
 	int misc_irq;
 
@@ -442,6 +456,8 @@ struct edma_priv {
 	 */
 	struct dsa_switch *sw_ds;
 	const struct qca_edma_switch_ops *sw_ops;
+	/* Serializes switch callback registration and removal. */
+	struct mutex sw_lock;
 };
 
 #endif /* __QCA_EDMA_H__ */

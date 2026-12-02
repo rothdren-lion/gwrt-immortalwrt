@@ -11,7 +11,28 @@ int ppe_xlt_idx_alloc(struct qca_ppe_priv *priv)
 
 	lockdep_assert_held(&priv->vlan_lock);
 
-	idx = find_first_zero_bit(priv->xlt_bitmap, PPE_XLT_TBL_NUM);
+	/* Entries 0..7 are the fixed DSA/CPU VLAN translation slots. They are
+	 * programmed outside this allocator and must never be reused by a flow. */
+	/* The upper rows carry routed VLAN selectors. Bridge/DSA rules must
+	 * never consume them: their source-info action is a separate resource
+	 * class and is selected by the routed allocator below. */
+	idx = find_next_zero_bit(priv->xlt_bitmap,
+				 PPE_XLT_TBL_NUM - QCA_PPE_ROUTED_XLT_SLOTS,
+				 QCA_PPE_DSA_SERVICE_MAX);
+	if (idx >= PPE_XLT_TBL_NUM - QCA_PPE_ROUTED_XLT_SLOTS)
+		return -ENOSPC;
+
+	set_bit(idx, priv->xlt_bitmap);
+	return idx;
+}
+
+int ppe_routed_xlt_idx_alloc(struct qca_ppe_priv *priv)
+{
+	int idx;
+
+	lockdep_assert_held(&priv->vlan_lock);
+	idx = find_next_zero_bit(priv->xlt_bitmap, PPE_XLT_TBL_NUM,
+				 PPE_XLT_TBL_NUM - QCA_PPE_ROUTED_XLT_SLOTS);
 	if (idx >= PPE_XLT_TBL_NUM)
 		return -ENOSPC;
 
@@ -121,13 +142,13 @@ ppe_vlan_alloc(struct qca_ppe_priv *priv, struct net_device *br_dev,
 	struct qca_ppe_vlan_entry *entry;
 	int vsi, i;
 
-	vsi = ppe_vsi_alloc(priv);
-	if (vsi < 0)
-		return NULL;
-
 	for (i = 0; i < PPE_VSI_MAX; i++) {
 		if (priv->vlans[i].br_dev)
 			continue;
+
+		vsi = ppe_vsi_alloc(priv);
+		if (vsi < 0)
+			return ERR_PTR(vsi);
 
 		entry = &priv->vlans[i];
 		entry->br_dev = br_dev;
@@ -139,8 +160,7 @@ ppe_vlan_alloc(struct qca_ppe_priv *priv, struct net_device *br_dev,
 		return entry;
 	}
 
-	ppe_vsi_free(priv, vsi);
-	return NULL;
+	return ERR_PTR(-ENOSPC);
 }
 
 static void ppe_vlan_free(struct qca_ppe_priv *priv,
@@ -155,12 +175,10 @@ static void ppe_vlan_free(struct qca_ppe_priv *priv,
 	entry->br_dev = NULL;
 }
 
-/* The ports a VLAN's rules name. A bridge that does not filter classifies by
- * its own VSI, so a VLAN it does not enforce names none of its ports; the entry
- * stays, because the bridge VLANs are not offered again when filtering comes
- * back on. The CPU port is never a key: the host sends each frame formatted
- * for the port it names, and a frame for a port outside the bridge that
- * carried the VLAN's VID would be classified into a VSI that cannot reach it.
+/* The ports a VLAN's rules name. Keep the CPU out of the ingress match:
+ * host frames already name their destination port and may carry the same
+ * VID as a different bridge. Retain inactive VLAN entries across filtering
+ * toggles because the bridge does not replay them when filtering resumes.
  */
 static u32 ppe_vlan_ports(struct qca_ppe_priv *priv,
 			  struct qca_ppe_vlan_entry *entry)
@@ -229,6 +247,8 @@ int qca_ppe_port_vlan_filtering(struct dsa_switch *ds, int port,
 	guard(mutex)(&priv->flow_lock);
 	guard(mutex)(&priv->vlan_lock);
 
+	ppe_flow_purge_bridge_port(priv, port);
+
 	regmap_update_bits(priv->regmap, PPE_PORT_EG_VLAN(port),
 			   PPE_PORT_EG_VSI_TAG_EN,
 			   vlan_filtering ? PPE_PORT_EG_VSI_TAG_EN : 0);
@@ -294,39 +314,52 @@ int qca_ppe_port_vlan_add(struct dsa_switch *ds, int port,
 {
 	struct qca_ppe_priv *priv = ds_to_priv(ds);
 	struct net_device *br_dev = priv->port_br_dev[port];
+	struct dsa_port *cpu_dp = dsa_to_port(ds, QCA_PPE_CPU_PORT);
 	bool untagged = vlan->flags & BRIDGE_VLAN_INFO_UNTAGGED;
 	bool pvid = vlan->flags & BRIDGE_VLAN_INFO_PVID;
 	struct qca_ppe_vlan_entry *entry;
 	u16 vid = vlan->vid;
-	int idx;
+	int idx, ret;
 
 	if (!br_dev)
 		return 0;
 
+	/* DSA's CPU FDB callbacks also take the address list lock before
+	 * vlan_lock. Keep replay and VSI publication in the same critical section.
+	 */
+	guard(mutex)(&cpu_dp->addr_lists_lock);
 	guard(mutex)(&priv->flow_lock);
 	guard(mutex)(&priv->vlan_lock);
 
 	entry = ppe_vlan_find(priv, br_dev, vid);
 	if (!entry) {
 		entry = ppe_vlan_alloc(priv, br_dev, vid);
-		if (!entry)
-			return -ENOSPC;
+		if (IS_ERR(entry)) {
+			if (PTR_ERR(entry) == -ENOSPC)
+				NL_SET_ERR_MSG_MOD(extack, "No free PPE VLAN VSI");
+			return PTR_ERR(entry);
+		}
 	}
 
 	if (entry->xlt_idx < 0) {
 		idx = ppe_xlt_idx_alloc(priv);
 		if (idx < 0)
-			goto err_free_entry;
+			goto err_xlt;
 		entry->xlt_idx = idx;
 	}
 
 	if (pvid && entry->xlt_pvid_idx < 0) {
 		idx = ppe_xlt_idx_alloc(priv);
 		if (idx < 0)
-			goto err_free_entry;
+			goto err_xlt;
 		entry->xlt_pvid_idx = idx;
 	}
 
+	if (!entry->ports) {
+		ret = ppe_fdb_replay_vlan(priv, cpu_dp, entry);
+		if (ret)
+			goto err_free_entry;
+	}
 	entry->ports |= BIT(port);
 
 	/* The action names the VSI the rule classifies into, so it is programmed
@@ -377,10 +410,13 @@ int qca_ppe_port_vlan_add(struct dsa_switch *ds, int port,
 
 	return 0;
 
+err_xlt:
+	NL_SET_ERR_MSG_MOD(extack, "No free PPE bridge VLAN translation entry");
+	ret = -ENOSPC;
 err_free_entry:
 	if (!entry->ports)
 		ppe_vlan_free(priv, entry);
-	return -ENOSPC;
+	return ret;
 }
 
 int qca_ppe_port_vlan_del(struct dsa_switch *ds, int port,

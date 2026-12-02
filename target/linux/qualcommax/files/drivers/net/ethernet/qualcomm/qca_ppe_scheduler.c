@@ -464,7 +464,53 @@ static const u8 port_queue_base[PPE_NUM_PORTS] = {
 /* A unicast queue's admission control is four words that take effect on the
  * last one, so the whole entry goes back every time.
  */
-static void ppe_ac_uni_write(struct qca_ppe_priv *priv, u32 queue, u32 w0)
+/* A root TBF change commits the shaper, queue groups and queue entries
+ * together. Each register is saved before its first write; callers
+ * outside this transaction retain their existing access pattern.
+ */
+struct ppe_qos_transaction {
+	struct { u32 reg, value; } saved[4 + PPE_PORT_UCAST_BASE * 4 +
+				       PPE_AC_GROUPS * PPE_AC_GRP_WORDS + PPE_NUM_PORTS];
+	u32 ac_w0[PPE_L0_UCAST_QUEUES];
+	struct ppe_ac_grp groups[PPE_AC_GROUPS];
+	u64 old_rate;
+	u32 old_limit;
+	unsigned int count;
+	int error;
+};
+
+static void ppe_qos_write(struct qca_ppe_priv *priv,
+			  struct ppe_qos_transaction *tx, u32 reg, u32 value)
+{
+	unsigned int i;
+	int ret;
+
+	if (!tx) {
+		regmap_write(priv->regmap, reg, value);
+		return;
+	}
+	if (tx->error)
+		return;
+	for (i = 0; i < tx->count; i++)
+		if (tx->saved[i].reg == reg)
+			goto write;
+	if (tx->count == ARRAY_SIZE(tx->saved)) {
+		tx->error = -EOVERFLOW;
+		return;
+	}
+	ret = regmap_read(priv->regmap, reg, &tx->saved[i].value);
+	if (ret) {
+		tx->error = ret;
+		return;
+	}
+	tx->saved[i].reg = reg;
+	tx->count++;
+write:
+	tx->error = regmap_write(priv->regmap, reg, value);
+}
+
+static void ppe_ac_uni_write_txn(struct qca_ppe_priv *priv, u32 queue, u32 w0,
+				 struct ppe_qos_transaction *tx)
 {
 	const u16 *g = priv->gred_gap[queue];
 	u32 w1 = 0, w2 = 0;
@@ -490,18 +536,29 @@ static void ppe_ac_uni_write(struct qca_ppe_priv *priv, u32 queue, u32 w0)
 		     FIELD_PREP(PPE_AC_GAP_RED_MIN, g[3]);
 	}
 
-	regmap_write(priv->regmap, PPE_QM_AC_UNI_W0(queue), w0);
-	regmap_write(priv->regmap, PPE_QM_AC_UNI_W1(queue), w1);
-	regmap_write(priv->regmap, PPE_QM_AC_UNI_W2(queue), w2);
-	regmap_write(priv->regmap, PPE_QM_AC_UNI_W3(queue),
+	ppe_qos_write(priv, tx, PPE_QM_AC_UNI_W0(queue), w0);
+	ppe_qos_write(priv, tx, PPE_QM_AC_UNI_W1(queue), w1);
+	ppe_qos_write(priv, tx, PPE_QM_AC_UNI_W2(queue), w2);
+	ppe_qos_write(priv, tx, PPE_QM_AC_UNI_W3(queue),
 		     FIELD_PREP(PPE_AC_GRN_RESUME_OFF, 36));
 }
 
+static void ppe_ac_uni_write(struct qca_ppe_priv *priv, u32 queue, u32 w0)
+{
+	ppe_ac_uni_write_txn(priv, queue, w0, NULL);
+}
+
 /* The configuration a queue keeps, as opposed to the AQM's squeeze of it. */
-static void ppe_ac_uni_set(struct qca_ppe_priv *priv, u32 queue, u32 w0)
+static void ppe_ac_uni_set_txn(struct qca_ppe_priv *priv, u32 queue, u32 w0,
+			       struct ppe_qos_transaction *tx)
 {
 	priv->ac_w0[queue] = w0;
-	ppe_ac_uni_write(priv, queue, w0);
+	ppe_ac_uni_write_txn(priv, queue, w0, tx);
+}
+
+static void ppe_ac_uni_set(struct qca_ppe_priv *priv, u32 queue, u32 w0)
+{
+	ppe_ac_uni_set_txn(priv, queue, w0, NULL);
 }
 
 static u32 ppe_ac_uni_default(struct qca_ppe_priv *priv)
@@ -581,18 +638,6 @@ static void ppe_qm_init(struct qca_ppe_priv *priv)
 	ppe_qm_map_set(priv, QM_SERVICE_CODE_OFFSET + 5, 0, 0);
 	ppe_qm_map_set(priv, QM_SERVICE_CODE_OFFSET + 6, 0, 0);
 	ppe_qm_map_set(priv, QM_SERVICE_CODE_OFFSET + 7, 240, 0);
-	/* Profile 0, the CPU port's: the flow queues take the same priority
-	 * bands and hash spread as queues 0-11. With the map entry alone the
-	 * frames stay on the destination port's queues, 0-11 (IPQ8074); the
-	 * code's L2 entry has to name the destination as well, the CPU port,
-	 * as QCA's nss-ppe does for its redirect codes. The flow entry already
-	 * routes these frames there, so that changes only their queue.
-	 */
-	regmap_write(priv->regmap, PPE_IN_L2_SERVICE_TBL(PPE_SC_HOST_FLOW),
-		     PPE_IN_L2_SC_DST_VALID |
-		     FIELD_PREP(PPE_IN_L2_SC_DST_PORT, QCA_PPE_CPU_PORT));
-	ppe_qm_map_set(priv, QM_SERVICE_CODE_OFFSET + PPE_SC_HOST_FLOW,
-		       QCA_EDMA_FLOW_QUEUE, 0);
 
 	for (i = 0; i < PPE_NUM_PORTS; i++)
 		ppe_qm_map_set(priv, QM_VP_PORT_OFFSET + i,
@@ -627,8 +672,6 @@ static void ppe_qm_init(struct qca_ppe_priv *priv)
 
 		if (i == 3 || i == 4)
 			ppe_qm_map_set(priv, idx, 128, 8);
-		else if (i == PPE_SC_HOST_FLOW)
-			ppe_qm_map_set(priv, idx, QCA_EDMA_FLOW_QUEUE, 0);
 		else
 			ppe_qm_map_set(priv, idx, 0, 0);
 	}
@@ -1091,8 +1134,7 @@ struct l0_cfg {
 
 /* The CPU port's bands are four queues each, one DRR node per band: queues 0
  * to 3 at the bottom, queues 4 to 7 a strict priority above, and queues 8 to
- * 11 on the port's second L1 node, which sits above the first. The flow
- * queues, QCA_EDMA_FLOW_QUEUE on, repeat queues 0-11 and share their nodes.
+ * 11 on the port's second L1 node, which sits above the first.
  */
 static const struct l0_cfg l0_port0[] = {
 	{   0, 0, 0, 0, 0, 0, 0 }, {   1, 0, 0, 0, 0, 0, 0 },
@@ -1165,15 +1207,8 @@ static void ppe_l0_scheduler_init(struct qca_ppe_priv *priv)
 {
 	int i, j;
 
-	for (i = 0; i < ARRAY_SIZE(l0_port0); i++) {
-		struct l0_cfg c = l0_port0[i];
-
-		ppe_l0_entry_write(priv, &c);
-		if (c.queue >= QCA_EDMA_FLOW_QUEUES)
-			continue;
-		c.queue += QCA_EDMA_FLOW_QUEUE;
-		ppe_l0_entry_write(priv, &c);
-	}
+	for (i = 0; i < ARRAY_SIZE(l0_port0); i++)
+		ppe_l0_entry_write(priv, &l0_port0[i]);
 
 	for (i = 0; i < ARRAY_SIZE(port_l0); i++) {
 		const struct port_l0_params *p = &port_l0[i];
@@ -1846,18 +1881,6 @@ static u32 ppe_port_frame_len(struct qca_ppe_priv *priv, int port)
  */
 #define PPE_CPU_PORT_DL_QUEUE	(2 * PPE_FLOW_SPREAD_QUEUES)
 #define PPE_CPU_PORT_DL_NODE	1
-/* Its own four and the flow queues' four (ppe_cpu_port_dl_queue()). */
-#define PPE_CPU_PORT_DL_QUEUES	(2 * PPE_FLOW_SPREAD_QUEUES)
-
-/* Whether @queue is in the CPU port's third band, its own or the flow queues'. */
-static bool ppe_cpu_port_dl_queue(u32 queue)
-{
-	if (queue >= QCA_EDMA_FLOW_QUEUE)
-		queue -= QCA_EDMA_FLOW_QUEUE;
-
-	return queue >= PPE_CPU_PORT_DL_QUEUE &&
-	       queue < PPE_CPU_PORT_DL_QUEUE + PPE_FLOW_SPREAD_QUEUES;
-}
 
 static u32 ppe_ac_bufs(struct qca_ppe_priv *priv, int port, u64 rate_bps,
 		       u32 limit, u32 ceiling)
@@ -1866,6 +1889,7 @@ static u32 ppe_ac_bufs(struct qca_ppe_priv *priv, int port, u64 rate_bps,
 
 	min_bufs = DIV_ROUND_UP(ppe_port_frame_len(priv, port) *
 				PPE_AC_MIN_FRAMES, PPE_BM_BUF_SIZE);
+	min_bufs = min(min_bufs, ceiling);
 
 	if (limit)
 		bufs = limit / PPE_BM_BUF_SIZE;
@@ -1905,7 +1929,7 @@ static u32 ppe_ac_uni_static(struct qca_ppe_priv *priv, int port, u64 rate_bps,
 #define PPE_AC_GRP_RATE		1
 
 static u8 ppe_ac_grp_get(struct qca_ppe_priv *priv, int port, int kind,
-			 u32 bufs)
+			 u32 bufs, struct ppe_qos_transaction *tx)
 {
 	struct ppe_ac_grp *g = priv->ac_grp;
 	u8 grp, cur = 0, free = 0;
@@ -1944,10 +1968,10 @@ static u8 ppe_ac_grp_get(struct qca_ppe_priv *priv, int port, int kind,
 write:
 	g[cur].bufs = bufs;
 	grp = cur;
-	regmap_write(priv->regmap, PPE_QM_AC_GRP_W0(grp), 0);
-	regmap_write(priv->regmap, PPE_QM_AC_GRP_W1(grp),
+	ppe_qos_write(priv, tx, PPE_QM_AC_GRP_W0(grp), 0);
+	ppe_qos_write(priv, tx, PPE_QM_AC_GRP_W1(grp),
 		     FIELD_PREP(PPE_AC_GRP_LIMIT, bufs));
-	regmap_write(priv->regmap, PPE_QM_AC_GRP_W2(grp), 0);
+	ppe_qos_write(priv, tx, PPE_QM_AC_GRP_W2(grp), 0);
 
 	return grp;
 }
@@ -1976,7 +2000,11 @@ static u32 ppe_ac_uni_shared(struct qca_ppe_priv *priv, u8 grp, u32 bufs)
  * bind, and the depth to bind at is the one tbf carries in its limit, falling
  * back to one millisecond of the rate.
  */
-static void __ppe_port_queue_limit_set(struct qca_ppe_priv *priv, int port)
+static void ppe_pause_update_txn(struct qca_ppe_priv *priv,
+				 struct ppe_qos_transaction *tx);
+
+static void __ppe_port_queue_limit_set_txn(struct qca_ppe_priv *priv, int port,
+					   struct ppe_qos_transaction *tx)
 {
 	struct ppe_port_shaper *sh = &priv->shaper[port];
 	u32 qbufs[PPE_QOS_MAX_PRI + 1] = {}, rate_bufs = 0, port_bufs = 0;
@@ -1999,29 +2027,21 @@ static void __ppe_port_queue_limit_set(struct qca_ppe_priv *priv, int port)
 	if (port == QCA_PPE_CPU_PORT) {
 		u32 def = ppe_ac_uni_default(priv);
 
-		/* The band's queues and the flow queues' third band drain
-		 * through the one node cpu_port_rate shapes: one bottleneck of
-		 * eight queues, which share one group sized to the depth as a
-		 * shaped port's do, or split the depth when no group is free.
-		 * The group is one of the three a shaped user port can take.
+		/* Each band queue takes a quarter of the depth, as on a user
+		 * port.
 		 */
 		if (sh->rate_bps)
-			port_bufs = ppe_ac_bufs(priv, port, sh->rate_bps,
-						sh->limit,
-						PPE_FLOW_SPREAD_QUEUES *
-						priv->data->qm_ceiling);
-		port_grp = ppe_ac_grp_get(priv, port, PPE_AC_GRP_PORT,
-					  port_bufs);
-		if (port_bufs)
-			w0 = port_grp ?
-			     ppe_ac_uni_shared(priv, port_grp, port_bufs) :
-			     ppe_ac_uni_bufs(DIV_ROUND_UP(port_bufs,
-							  PPE_CPU_PORT_DL_QUEUES));
+			w0 = ppe_ac_uni_static(priv, port, sh->rate_bps,
+					       sh->limit /
+					       PPE_FLOW_SPREAD_QUEUES,
+					       priv->data->qm_ceiling);
 
 		for (i = 0; i < port_l0[0].ucast_base; i++)
-			ppe_ac_uni_set(priv, i,
-				       ppe_cpu_port_dl_queue(i) ? w0 : def);
-		ppe_pause_update(priv);
+			ppe_ac_uni_set_txn(priv, i,
+				       i >= PPE_CPU_PORT_DL_QUEUE &&
+				       i < PPE_CPU_PORT_DL_QUEUE +
+				       PPE_FLOW_SPREAD_QUEUES ? w0 : def, tx);
+		ppe_pause_update_txn(priv, tx);
 		return;
 	}
 
@@ -2059,8 +2079,8 @@ static void __ppe_port_queue_limit_set(struct qca_ppe_priv *priv, int port)
 					PPE_FLOW_SPREAD_QUEUES *
 					priv->data->qm_ceiling);
 
-	rate_grp = ppe_ac_grp_get(priv, port, PPE_AC_GRP_RATE, rate_bufs);
-	port_grp = ppe_ac_grp_get(priv, port, PPE_AC_GRP_PORT, port_bufs);
+	rate_grp = ppe_ac_grp_get(priv, port, PPE_AC_GRP_RATE, rate_bufs, tx);
+	port_grp = ppe_ac_grp_get(priv, port, PPE_AC_GRP_PORT, port_bufs, tx);
 
 	for (i = 0; i < p->ucast_count; i++) {
 		u64 rate = i < ARRAY_SIZE(sh->queue_rate) ? sh->queue_rate[i] : 0;
@@ -2076,10 +2096,15 @@ static void __ppe_port_queue_limit_set(struct qca_ppe_priv *priv, int port)
 				       ppe_ac_uni_bufs(DIV_ROUND_UP(port_bufs,
 								    nport));
 
-		ppe_ac_uni_set(priv, p->ucast_base + i, w);
+		ppe_ac_uni_set_txn(priv, p->ucast_base + i, w, tx);
 	}
 
-	ppe_pause_update(priv);
+	ppe_pause_update_txn(priv, tx);
+}
+
+static void __ppe_port_queue_limit_set(struct qca_ppe_priv *priv, int port)
+{
+	__ppe_port_queue_limit_set_txn(priv, port, NULL);
 }
 
 /* Whether the switch shapes a port's egress: a rate on the port or on any of
@@ -2104,7 +2129,8 @@ bool ppe_port_shaped(struct qca_ppe_priv *priv, int port)
  * instead: the client on an upload, the modem on a download. While anything on
  * the switch is shaped, no port asks its link to pause.
  */
-void ppe_pause_update(struct qca_ppe_priv *priv)
+static void ppe_pause_update_txn(struct qca_ppe_priv *priv,
+				 struct ppe_qos_transaction *tx)
 {
 	static DEFINE_MUTEX(lock);
 	bool shaped = false;
@@ -2118,10 +2144,15 @@ void ppe_pause_update(struct qca_ppe_priv *priv)
 	for (port = 1; port < PPE_NUM_PORTS; port++) {
 		bm = PPE_BM_PHY_START + port - 1;
 		if (bm <= priv->data->bm_phy_end)
-			regmap_write(priv->regmap, PPE_BM_FC_MODE(bm),
+			ppe_qos_write(priv, tx, PPE_BM_FC_MODE(bm),
 				     priv->port_tx_pause[port] && !shaped ?
 				     PPE_BM_FC_EN : 0);
 	}
+}
+
+void ppe_pause_update(struct qca_ppe_priv *priv)
+{
+	ppe_pause_update_txn(priv, NULL);
 }
 
 /* The queue manager drops a frame only on arrival, against a limit in
@@ -2224,16 +2255,12 @@ static void ppe_aqm_rebuild(struct qca_ppe_priv *priv)
 	a->nqueues = 0;
 	a->ngroups = 0;
 
-	/* The CPU port's own third band and the flow queues' share the node
-	 * cpu_port_rate shapes.
-	 */
 	if (priv->shaper[QCA_PPE_CPU_PORT].rate_bps)
-		for (j = 0; j <= QCA_EDMA_FLOW_QUEUE; j += QCA_EDMA_FLOW_QUEUE)
-			for (i = 0; i < PPE_FLOW_SPREAD_QUEUES; i++)
-				g = ppe_aqm_add(a, j + PPE_CPU_PORT_DL_QUEUE + i, g,
-						priv->shaper[QCA_PPE_CPU_PORT].rate_bps,
-						ppe_port_frame_len(priv,
-								   QCA_PPE_CPU_PORT));
+		for (i = 0; i < PPE_FLOW_SPREAD_QUEUES; i++)
+			g = ppe_aqm_add(a, PPE_CPU_PORT_DL_QUEUE + i, g,
+					priv->shaper[QCA_PPE_CPU_PORT].rate_bps,
+					ppe_port_frame_len(priv,
+							   QCA_PPE_CPU_PORT));
 
 	/* Before the switch registers and after it goes, there is no tree. */
 	if (!priv->ds.dst)
@@ -2284,6 +2311,11 @@ static void ppe_port_queue_limit_set(struct qca_ppe_priv *priv, int port)
 
 	__ppe_port_queue_limit_set(priv, port);
 	ppe_aqm_rebuild(priv);
+}
+
+void ppe_port_queue_mtu_changed(struct qca_ppe_priv *priv, int port)
+{
+	ppe_port_queue_limit_set(priv, port);
 }
 
 static u64 ppe_aqm_control_law(u64 t, u32 count)
@@ -2466,9 +2498,11 @@ int ppe_aqm_show(struct seq_file *s, void *unused)
  * the new one to refill it.
  */
 static int ppe_port_shaper_set(struct qca_ppe_priv *priv, int port,
-			       u64 rate_bps, u32 burst)
+			       u64 rate_bps, u32 burst, u32 limit)
 {
+	struct ppe_qos_transaction *tx;
 	u32 cir = 0, cbs = 0;
+	int ret, i;
 	unsigned long clk;
 	int sel = 0;
 
@@ -2489,24 +2523,48 @@ static int ppe_port_shaper_set(struct qca_ppe_priv *priv, int port,
 		}
 	}
 
-	regmap_write(priv->regmap, PPE_TM_PSCH_SHP_CFG_W0(port),
-		     FIELD_PREP(PPE_PSCH_SHP_CIR, cir) |
-		     FIELD_PREP(PPE_PSCH_SHP_CBS, cbs));
-	regmap_write(priv->regmap, PPE_TM_PSCH_SHP_CFG_W1(port),
-		     FIELD_PREP(PPE_PSCH_SHP_TOKEN_UNIT, sel) |
-		     (rate_bps ? PPE_PSCH_SHP_EN : 0));
+	tx = kzalloc(sizeof(*tx), GFP_KERNEL);
+	if (!tx)
+		return -ENOMEM;
+	mutex_lock(&priv->aqm.lock);
+	ppe_aqm_release(priv);
+	tx->old_rate = priv->shaper[port].rate_bps;
+	tx->old_limit = priv->shaper[port].limit;
+	memcpy(tx->ac_w0, priv->ac_w0, sizeof(tx->ac_w0));
+	memcpy(tx->groups, priv->ac_grp, sizeof(tx->groups));
 
+	ppe_qos_write(priv, tx, PPE_TM_PSCH_SHP_CFG_W0(port),
+		      FIELD_PREP(PPE_PSCH_SHP_CIR, cir) |
+		      FIELD_PREP(PPE_PSCH_SHP_CBS, cbs));
+	ppe_qos_write(priv, tx, PPE_TM_PSCH_SHP_CFG_W1(port),
+		      FIELD_PREP(PPE_PSCH_SHP_TOKEN_UNIT, sel) |
+		      (rate_bps ? PPE_PSCH_SHP_EN : 0));
 	if (!rate_bps) {
-		regmap_write(priv->regmap, PPE_TM_PSCH_SHP_CREDIT(port), 0);
-		regmap_write(priv->regmap, PPE_TM_PSCH_SHP_SIGN(port), 0);
+		ppe_qos_write(priv, tx, PPE_TM_PSCH_SHP_CREDIT(port), 0);
+		ppe_qos_write(priv, tx, PPE_TM_PSCH_SHP_SIGN(port), 0);
 	}
 
 	priv->shaper[port].rate_bps = rate_bps;
-	if (!rate_bps)
-		priv->shaper[port].limit = 0;
-	ppe_port_queue_limit_set(priv, port);
-
-	return 0;
+	priv->shaper[port].limit = rate_bps ? limit : 0;
+	__ppe_port_queue_limit_set_txn(priv, port, tx);
+	ret = tx->error;
+	if (ret) {
+		/* Preserve entry word order: the final word commits a queue/group. */
+		for (i = 0; i < tx->count; i++)
+			if (regmap_write(priv->regmap, tx->saved[i].reg,
+					 tx->saved[i].value))
+				dev_err(priv->ds.dev, "failed to restore QoS register %#x\n",
+					tx->saved[i].reg);
+		priv->shaper[port].rate_bps = tx->old_rate;
+		priv->shaper[port].limit = tx->old_limit;
+		memcpy(priv->ac_w0, tx->ac_w0, sizeof(tx->ac_w0));
+		memcpy(priv->ac_grp, tx->groups, sizeof(tx->groups));
+		ppe_pause_update(priv);
+	}
+	ppe_aqm_rebuild(priv);
+	mutex_unlock(&priv->aqm.lock);
+	kfree(tx);
+	return ret;
 }
 
 /* Metering mode 1 is RFC 2697: one rate, one bucket, and everything the
@@ -3734,22 +3792,13 @@ int qca_ppe_setup_tc_tbf(struct qca_ppe_priv *priv, int port,
 
 	switch (qopt->command) {
 	case TC_TBF_REPLACE: {
-		/* The qdisc's own limit is the depth it wants behind the
-		 * shaper, and the queue limit is taken from it, so it is in
-		 * place before the rate is programmed and put back if the
-		 * rate is refused.
-		 */
-		u32 limit = priv->shaper[port].limit;
-
-		priv->shaper[port].limit = ppe_tbf_limit(priv, port, qopt);
 		ret = ppe_port_shaper_set(priv, port,
 					  qopt->replace_params.rate.rate_bytes_ps *
 					  BITS_PER_BYTE,
-					  qopt->replace_params.max_size);
-		if (ret) {
-			priv->shaper[port].limit = limit;
+					  qopt->replace_params.max_size,
+					  ppe_tbf_limit(priv, port, qopt));
+		if (ret)
 			return ret;
-		}
 
 		priv->shaper[port].tbf_handle = qopt->handle;
 		ppe_port_shaper_base(priv, port);
@@ -3763,8 +3812,10 @@ int qca_ppe_setup_tc_tbf(struct qca_ppe_priv *priv, int port,
 		if (qopt->handle != priv->shaper[port].tbf_handle)
 			return 0;
 
-		priv->shaper[port].tbf_handle = 0;
-		return ppe_port_shaper_set(priv, port, 0, 0);
+		ret = ppe_port_shaper_set(priv, port, 0, 0, 0);
+		if (!ret)
+			priv->shaper[port].tbf_handle = 0;
+		return ret;
 	case TC_TBF_STATS:
 		if (!priv->shaper[port].tbf_handle ||
 		    qopt->handle != priv->shaper[port].tbf_handle)
