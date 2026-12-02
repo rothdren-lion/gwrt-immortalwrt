@@ -88,6 +88,9 @@ def main():
             # 参考机型选中），有线仍走 DTS 里的 DSA/PPE（ipq6018-ess.dtsi）。
             set_value('PACKAGE_kmod-nss-wifi-drv', 'y')
             set_value('ATH11K_NSS_WIFI', 'y')
+            # nss-wifi-drv 默认启动 12.5 线固件；11.4 保留给 802.11s mesh 选项
+            set_value('NSS_FIRMWARE_VERSION_12_5', 'y')
+            set_value('NSS_FIRMWARE_VERSION_11_4', 'y')
             set_value('PACKAGE_nss-eip-firmware', 'y')
         else:
             # CS-07: DSA PPE/EDMA path conflicts with NSS/SSDK
