@@ -241,6 +241,9 @@ define KernelPackage/mt7915e
 ifneq ($(CONFIG_TARGET_mediatek_filogic)$(CONFIG_TARGET_mediatek_mt7622),)
   MODPARAMS.mt7915e:=wed_enable=Y
 endif
+ifneq ($(CONFIG_TARGET_airoha_an7581)$(CONFIG_TARGET_airoha_an7583),)
+  MODPARAMS.mt7915e:=wed_enable=Y npu_enable=1
+endif
 endef
 
 define KernelPackage/mt7916-firmware

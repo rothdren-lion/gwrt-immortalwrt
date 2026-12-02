@@ -7,3 +7,23 @@
 [submodule "package/luci-app-rtl9617c-qos"]
 	path = package/luci-app-rtl9617c-qos
 	url = https://github.com/crysister/luci-app-rtl9617c-qos.git
+[submodule "package/rtl9617c-pe-offload"]
+	path = package/rtl9617c-pe-offload
+	url = https://github.com/crysister/rtl9617c-pe-offload.git
+	branch = main
+[submodule "package/rtl9617c-wfo"]
+	path = package/rtl9617c-wfo
+	url = https://github.com/crysister/rtl9617c-wfo.git
+	branch = main
+[submodule "package/luci-app-rtl9617c-pe"]
+	path = package/luci-app-rtl9617c-pe
+	url = https://github.com/crysister/luci-app-rtl9617c-pe.git
+	branch = main
+[submodule "package/luci-app-rtl9617c-qos-v2"]
+	path = package/luci-app-rtl9617c-qos-v2
+	url = https://github.com/crysister/luci-app-rtl9617c-qos-v2.git
+	branch = main
+[submodule "package/luci-app-rtl9617c-fttr"]
+	path = package/luci-app-rtl9617c-fttr
+	url = https://github.com/crysister/luci-app-rtl9617c-fttr.git
+	branch = main

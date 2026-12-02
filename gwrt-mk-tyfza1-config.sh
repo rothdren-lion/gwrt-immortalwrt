@@ -110,6 +110,30 @@ for p in \
 	add_pkg "$p"
 done
 
+# PE 硬件卸载（2026-12-02 自 crysister feeds 按 SHA 接入）：
+# kmod-rtl9617c-pe 为双 Taroko PE 基础驱动，rtl9617c-pe-offload 带预编
+# 固件 + ucode 编排/遥测；WFO 走 rtw89 注册 ABI（rtw89 在无线栈段已编
+# 入内核树，wfo-firmware 由包内 clang 源码编译）；qos-v2 与 qos v1 冲突，
+# 默认保留 v1，v2 只登记不选。
+echo "[tyfza1] PE / WFO 硬件卸载:"
+for p in \
+	kmod-rtl9617c-pe \
+	rtl9617c-pe-offload \
+	kmod-rtl9617c-wfo \
+	rtl9617c-wfo-firmware \
+	luci-app-rtl9617c-pe ; do
+	add_pkg "$p"
+done
+
+# TYFZA1 Cane 2.5G FTTR FPGA 驱动 + FTTR 控制器（Rust，platform-tianyi-tyfza1）。
+echo "[tyfza1] FTTR (Cane FPGA + fttrd):"
+for p in \
+	kmod-tyfza1-cane-fpga \
+	openwrt-fttr \
+	luci-app-rtl9617c-fttr ; do
+	add_pkg "$p"
+done
+
 echo "[tyfza1] NAND / UBI 工具链:"
 for p in \
 	ubi-utils \
