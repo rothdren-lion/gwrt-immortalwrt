@@ -16,6 +16,20 @@
 
 ## 1. 构建与刷机
 
+2026-12-02 RTL9617C 上游驱动批量接入：用户「一起撸它」，把 lyq1996/rtl9617c-openwrt 与
+crysister/rtl9617c-immortalwrt 的上游更新一次接入分支 rtl9617c-driver-update-261202。
+补丁 31→43（新增 401/402/651/743-751 等 12 个；撤回 656 与 lyq 新 654/655：
+依赖其迭代后的 flowtable 基线，在当前已验证序列上 hunk 大面积失败，待上行对齐后再合），
+config-6.18 与上游 7 行一致。新增 PE 卸载（kmod-rtl9617c-pe/pe-offload/pe-LuCI）、
+WFO 射频（kmod-rtl9617c-wfo/wfo-firmware）、Cane FPGA 与 FTTR 控制器
+（kmod-tyfza1-cane-fpga/openwrt-fttr/luci-app-fttr），qos-v2 只登记不选
+（与 v1 冲突）。五个 crysister 单包仓 Makefile 在仓根，作 feed 会让 make 报
+「目标模式不含有%」全树失败，改 in-tree submodule；openwrt-fttr 作 feed 按
+SHA 固定。本地验证：make defconfig 无告警、target/linux/compile 出 vmlinux、
+pe/pe-offload/pe-LuCI/cane-fpga 四包编过；Rust fttrd 与 wfo clang 固件本机
+无工具链/网络，留 CI 验证。CI 46844177413。详见
+`docs/WORKLOG-20261202-rtl9617c-driver-update.md`。
+
 2026-12-02 TYFZA1/RTL9617C CI 三连修：固件其实已编出（64g/64h 的 Build firmware
 成功，日志到 `make[2] package/index json_overview_image_info checksum`），红在编译后
 回归步。根因一：qemu-user-static 只装 `qemu-aarch64-static`，回归脚本找
