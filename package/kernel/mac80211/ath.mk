@@ -343,7 +343,8 @@ define KernelPackage/ath11k
   URL:=https://wireless.wiki.kernel.org/en/users/drivers/ath11k
   DEPENDS+= +kmod-ath +@DRIVER_11AC_SUPPORT +@DRIVER_11AX_SUPPORT \
   +kmod-crypto-michael-mic +ATH11K_THERMAL:kmod-hwmon-core \
-  +ATH11K_THERMAL:kmod-thermal +kmod-qcom-qmi-helpers
+  +ATH11K_THERMAL:kmod-thermal +kmod-qcom-qmi-helpers \
+  $(if $(DUMP),,$(if $(CONFIG_ATH11K_NSS_WIFI),+kmod-nss-wifi-drv))
   FILES:=$(PKG_BUILD_DIR)/drivers/net/wireless/ath/ath11k/ath11k.ko
 endef
 
@@ -355,6 +356,14 @@ endef
 define KernelPackage/ath11k/config
 
        config ATH11K_THERMAL
+       config ATH11K_NSS_WIFI
+               bool "Describe the data-path rings to the NSS firmware (wired stays DSA PPE)"
+               depends on TARGET_qualcommax_ipq807x || TARGET_qualcommax_ipq60xx
+               default n
+               help
+                 The NSS cores can reap the WLAN hardware's rings. The nss-wifi
+                 service selects NSS or the host path before the radios load.
+                 Wired ports are unaffected: they belong to qca_edma and qca_ppe.
                bool "Enable thermal sensors and throttling support"
                depends on PACKAGE_kmod-ath11k
                default y if TARGET_qualcommax || TARGET_qualcommbe_ipq95xx
@@ -367,7 +376,7 @@ define KernelPackage/ath11k-ahb
   URL:=https://wireless.wiki.kernel.org/en/users/drivers/ath11k
   DEPENDS+= @(TARGET_qualcommax||TARGET_qualcommbe_ipq95xx) +kmod-ath11k +kmod-qrtr-smd
   FILES:=$(PKG_BUILD_DIR)/drivers/net/wireless/ath/ath11k/ath11k_ahb.ko
-  AUTOLOAD:=$(call AutoProbe,ath11k_ahb)
+  AUTOLOAD:=$(if $(CONFIG_ATH11K_NSS_WIFI),,$(call AutoProbe,ath11k_ahb))
 endef
 
 define KernelPackage/ath11k-ahb/description
@@ -381,7 +390,7 @@ define KernelPackage/ath11k-pci
   URL:=https://wireless.wiki.kernel.org/en/users/drivers/ath11k
   DEPENDS+= @PCI_SUPPORT +kmod-qrtr-mhi +kmod-ath11k
   FILES:=$(PKG_BUILD_DIR)/drivers/net/wireless/ath/ath11k/ath11k_pci.ko
-  AUTOLOAD:=$(call AutoProbe,ath11k_pci)
+  AUTOLOAD:=$(if $(CONFIG_ATH11K_NSS_WIFI),,$(call AutoProbe,ath11k_pci))
 endef
 
 define KernelPackage/ath11k-pci/description

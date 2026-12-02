@@ -87,6 +87,7 @@ def main():
             # 与 SS-01 一致：NSS 固件/驱动负责无线卸载（kmod-nss-wifi-drv 随
             # 参考机型选中），有线仍走 DTS 里的 DSA/PPE（ipq6018-ess.dtsi）。
             set_value('PACKAGE_kmod-nss-wifi-drv', 'y')
+            set_value('ATH11K_NSS_WIFI', 'y')
             set_value('PACKAGE_nss-eip-firmware', 'y')
         else:
             # CS-07: DSA PPE/EDMA path conflicts with NSS/SSDK
