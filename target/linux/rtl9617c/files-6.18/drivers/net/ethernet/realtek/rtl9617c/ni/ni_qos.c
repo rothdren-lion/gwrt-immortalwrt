@@ -100,8 +100,10 @@ void rtl_ni_fc_ext_init(struct rtl9617c_ni *ni)
 
 	/* Note: L2TE_CB_GLB_THRSH (0x2dcc) & L2TE_FC_GLB_TIMER (0x2914) stay
 	 * at ni_main.c DEEPQ / GLB_TIMER settings.
+	 * Program all 5 GE/SerDes ports (0..4, covering TYFZA1 2.5G on port 4)
+	 * as well as XGE6 (PT1500-H10 2.5G on port 6).
 	 */
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < RTL_NI_GE_PORTS; i++)
 		rtl_ni_write(ni, RTL_NI_RXMUX_FC_THRSH(i),
 			     RXMUX_FC_THRSH_SDK_DFT);
 
@@ -142,23 +144,14 @@ void rtl_ni_port_fc_ext_set(struct rtl9617c_ni_port *port, bool tx_pause,
 			    bool rx_pause)
 {
 	struct rtl9617c_ni *ni = port->ni;
-	struct net_device *dev;
+	struct net_device *dev = port->dev;
 	bool half_duplex = false;
 
 	rtl_ni_fc_ext_init(ni);
 
-	rcu_read_lock();
-	for_each_netdev_rcu(&init_net, dev) {
-		if (dev->netdev_ops &&
-		    dev->netdev_ops->ndo_open &&
-		    netdev_priv(dev) == port) {
-			if (dev->phydev && dev->phydev->link &&
-			    dev->phydev->duplex == DUPLEX_HALF)
-				half_duplex = true;
-			break;
-		}
-	}
-	rcu_read_unlock();
+	if (dev && dev->phydev && dev->phydev->link &&
+	    dev->phydev->duplex == DUPLEX_HALF)
+		half_duplex = true;
 
 	if (rtl_ni_is_ge(port->id)) {
 		rtl_ni_rmw(ni, RTL_NI_PORT_RX(port->id),
@@ -201,22 +194,16 @@ void rtl_ni_port_fc_ext_set(struct rtl9617c_ni_port *port, bool tx_pause,
 
 void rtl_ni_eee_sync_link(struct rtl9617c_ni_port *port)
 {
-	struct net_device *ndev = NULL, *d;
+	struct net_device *ndev;
 	struct rtl_ni_eee_state *es;
 	bool active;
 
 	if (!port || !rtl_ni_is_ge(port->id) || port->id >= NI_MAX_PORT_SLOTS)
 		return;
 
-	rcu_read_lock();
-	for_each_netdev_rcu(&init_net, d) {
-		if (netdev_priv(d) == port) {
-			ndev = d;
-			break;
-		}
-	}
-	rcu_read_unlock();
+	ndev = port->dev;
 
+	mutex_lock(&qos_lock);
 	es = &qos_st.eee[port->id];
 	active = es->mac_lpi_active;
 	if (ndev && ndev->phydev)
@@ -224,6 +211,7 @@ void rtl_ni_eee_sync_link(struct rtl9617c_ni_port *port)
 			 es->eee_enabled && es->tx_lpi_enabled;
 
 	rtl_ni_ge_apply_eee_hw(port->ni, port->id, active, es->tx_lpi_timer);
+	mutex_unlock(&qos_lock);
 }
 
 int rtl_ni_eee_get(struct net_device *dev, struct ethtool_keee *eee)
@@ -238,12 +226,14 @@ int rtl_ni_eee_get(struct net_device *dev, struct ethtool_keee *eee)
 	if (!ret && port->id < NI_MAX_PORT_SLOTS) {
 		u32 cfg0;
 
+		mutex_lock(&qos_lock);
 		eee->tx_lpi_timer = qos_st.eee[port->id].tx_lpi_timer;
 		if (rtl_ni_is_ge(port->id)) {
 			cfg0 = rtl_ni_read(port->ni,
 					   RTL_NI_PORT_EEE_LPI_CFG0(port->id));
 			eee->tx_lpi_enabled = !!(cfg0 & EEE_LPI_TX_EN);
 		}
+		mutex_unlock(&qos_lock);
 	}
 
 	return ret;
@@ -263,6 +253,7 @@ int rtl_ni_eee_set(struct net_device *dev, struct ethtool_keee *eee)
 		return ret;
 
 	if (port->id < NI_MAX_PORT_SLOTS) {
+		mutex_lock(&qos_lock);
 		es = &qos_st.eee[port->id];
 		es->eee_enabled = eee->eee_enabled;
 		es->tx_lpi_enabled = eee->tx_lpi_enabled;
@@ -272,6 +263,7 @@ int rtl_ni_eee_set(struct net_device *dev, struct ethtool_keee *eee)
 		es->mac_lpi_active = active;
 		rtl_ni_ge_apply_eee_hw(port->ni, port->id, active,
 				       eee->tx_lpi_timer);
+		mutex_unlock(&qos_lock);
 	}
 
 	return 0;
@@ -286,11 +278,13 @@ int rtl_ni_mac_enable_tx_lpi(struct phylink_config *config, u32 timer,
 		return 0;
 
 	port = netdev_priv(to_net_dev(config->dev));
+	mutex_lock(&qos_lock);
 	if (port->id < NI_MAX_PORT_SLOTS) {
 		qos_st.eee[port->id].mac_lpi_active = true;
 		qos_st.eee[port->id].tx_lpi_timer = timer;
 	}
 	rtl_ni_ge_apply_eee_hw(port->ni, port->id, true, timer);
+	mutex_unlock(&qos_lock);
 
 	return 0;
 }
@@ -303,9 +297,11 @@ void rtl_ni_mac_disable_tx_lpi(struct phylink_config *config)
 		return;
 
 	port = netdev_priv(to_net_dev(config->dev));
+	mutex_lock(&qos_lock);
 	if (port->id < NI_MAX_PORT_SLOTS)
 		qos_st.eee[port->id].mac_lpi_active = false;
 	rtl_ni_ge_apply_eee_hw(port->ni, port->id, false, 0);
+	mutex_unlock(&qos_lock);
 }
 
 static int l2te_port_shaper_set(struct rtl9617c_ni *ni, unsigned int port_id,
@@ -318,8 +314,8 @@ static int l2te_port_shaper_set(struct rtl9617c_ni *ni, unsigned int port_id,
 	if (port_id > 15)
 		return -EINVAL;
 
-	rate_m = min_t(u64, div_u64(rate_kbps, 500ULL), 0xffffU);
-	rate_k = min_t(u64, rate_kbps - (u64)rate_m * 500ULL, 0x3ffU);
+	rate_m = min_t(u64, div_u64(rate_kbps, 1000ULL), 0xffffU);
+	rate_k = min_t(u64, rate_kbps - (u64)rate_m * 1000ULL, 0x3ffU);
 	min_bs = max_t(u32, 1U, (rate_m + 511U) >> 9);
 	bs = clamp_t(u32, DIV_ROUND_UP(burst_bytes ?: 4096U, 256U),
 		     min_bs, 0xfffU);
@@ -354,10 +350,10 @@ static int l2te_port_policer_set(struct rtl9617c_ni *ni, unsigned int port_id,
 	if (port_id > 15)
 		return -EINVAL;
 
-	cir_m = min_t(u64, div_u64(cir_kbps, 500ULL), 0xffffU);
-	cir_k = min_t(u64, cir_kbps - (u64)cir_m * 500ULL, 0x3ffU);
-	pir_m = min_t(u64, div_u64(pir_kbps, 500ULL), 0xffffU);
-	pir_k = min_t(u64, pir_kbps - (u64)pir_m * 500ULL, 0x3ffU);
+	cir_m = min_t(u64, div_u64(cir_kbps, 1000ULL), 0xffffU);
+	cir_k = min_t(u64, cir_kbps - (u64)cir_m * 1000ULL, 0x3ffU);
+	pir_m = min_t(u64, div_u64(pir_kbps, 1000ULL), 0xffffU);
+	pir_k = min_t(u64, pir_kbps - (u64)pir_m * 1000ULL, 0x3ffU);
 	min_bs = max_t(u32, 1U, (max(cir_m, pir_m) + 511U) >> 9);
 	cbs = clamp_t(u32, DIV_ROUND_UP(burst_bytes ?: 4096U, 256U),
 		      min_bs, 0xfffU);
@@ -385,7 +381,8 @@ static int l2te_port_policer_set(struct rtl9617c_ni *ni, unsigned int port_id,
 			goto out;
 	}
 
-	type = !enable ? 0U : ((pir_kbps > cir_kbps) ? 2U : 1U);
+	/* 1 = RFC2698 (trTCM dual-rate CIR+PIR), 2 = RFC2697 (srTCM single-rate) */
+	type = !enable ? 0U : ((pir_kbps > cir_kbps) ? 1U : 2U);
 	rtl_ni_rmw(ni, RTL_L2TE_POL_PORT_CTRL0(port_id),
 		   POL_CTRL0_TYPE_MASK | POL_CTRL0_IPG_MASK |
 		   POL_CTRL0_UPDATE_MODE,
@@ -418,7 +415,7 @@ static void l2tm_es_set_weights(struct rtl9617c_ni *ni, unsigned int port_id,
 	rtl_ni_write(ni, RTL_L2TM_ES_VOQ7_4_W(idx), w74);
 
 	/*
-	 * Downstream pon0 -> LAN offloaded flows traverse L3QM DeepQ port
+	 * Offloaded PON -> LAN and LAN -> LAN flows traverse L3QM DeepQ port
 	 * (8 + port_id); sync its L3TM ES weights so strict/WRR applies across
 	 * DeepQ as well as L2TM ES.
 	 */

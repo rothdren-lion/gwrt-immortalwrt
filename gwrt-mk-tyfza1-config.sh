@@ -14,9 +14,11 @@
 #   luci-app-rtl9617c-pon / luci-app-rtl9617c-qos）+ 通用 luci-app-pon-wan。
 #
 # 【无线栈】
-#   rtl9617c 目标把 cfg80211/mac80211 与 rtw89 编译进内核树，
-#   因此必须关闭 backports 版 kmod-mac80211 / kmod-cfg80211，否则同名
-#   模块冲突。
+#   无线走 backports：kmod-mac80211/kmod-cfg80211 + rtw89。TYFZA1 2p5g 的
+#   DTS 配两颗 PCIe Realtek 芯片（5G: pci10ec,c852 = RTL8852CE；
+#   2.4G: pci10ec,0192 = RTL8192xBE），必须选中对应 kmod-rtw89-<chip>
+#   才会有驱动源码参与编译（kmod-rtw89 基类只打 rtw89_core.ko，缺芯片
+#   子包时 RTW89_CORE 不启用，直接打包失败）；wfo 依赖 rtw89 基类。
 #
 # 【不影响其它 SoC】
 #   脚本只写自己的 .config（先备份现有），不改 feeds/、不改其它 target。
@@ -87,16 +89,21 @@ unset_pkg() {
 	echo "  - $sym"
 }
 
-echo "[tyfza1] 无线栈（内核内 mac80211 + rtw89，关闭 backports 版）:"
+echo "[tyfza1] 无线栈（backports mac80211 + rtw89 芯片驱动）:"
 for p in \
 	wpad-mbedtls \
 	wifi-scripts \
 	iw \
-	wireless-regdb ; do
+	wireless-regdb \
+	kmod-mac80211 \
+	kmod-cfg80211 \
+	kmod-rtw89 \
+	kmod-rtw89-pci \
+	kmod-rtw89-8852ce \
+	rtl8852ce-ap-firmware \
+	kmod-rtw89-8192xbe \
+	rtl8192xbe-ap-firmware ; do
 	add_pkg "$p"
-done
-for p in kmod-mac80211 kmod-cfg80211 ; do
-	unset_pkg "$p"
 done
 
 echo "[tyfza1] PON 用户态:"
