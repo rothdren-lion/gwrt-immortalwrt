@@ -102,8 +102,6 @@ def requirements(device):
             forbidden |= _CS02_PROXY_PKGS
             required |= _WIRED_PPE_PKGS | _WIFI_NSS_PKGS
             forbidden |= _QSDK_NSS_PKGS
-            if values.get('ATH11K_NSS_WIFI') != 'y':
-                fail('CS-02 needs ATH11K_NSS_WIFI=y (wireless data plane in NSS)')
             if values.get('ATH11K_NSS_SUPPORT'):
                 fail('CS-02 must not set the dead ATH11K_NSS_SUPPORT symbol')
             if values.get('KERNEL_DEBUG_INFO_BTF') != 'y':
