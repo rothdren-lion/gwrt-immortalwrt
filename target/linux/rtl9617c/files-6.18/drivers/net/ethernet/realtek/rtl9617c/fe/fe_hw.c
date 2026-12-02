@@ -155,15 +155,7 @@ static void rtl_fe_action_pack(u32 *words, unsigned int word_count,
 	rtl_fe_action_set_mode(words, RTL_FE_DPID_PRI, 1, napt6);
 	rtl_fe_action_set_mode(words, RTL_FE_PERMIT, 1, napt6);
 	rtl_fe_action_set_mode(words, RTL_FE_DEEPQ, action->deep_queue, napt6);
-	rtl_fe_action_set_mode(words, RTL_FE_MCGID,
-			       action->mcgid ? action->mcgid : action->destination,
-			       napt6);
-	if (!action->vxlan_sport_en) {
-		rtl_fe_action_set_mode(words, RTL_FE_MDATA_BYTE_VLD,
-				       action->mdata_byte_vld, napt6);
-		rtl_fe_action_set_mode(words, RTL_FE_MDATA_BYTE,
-				       action->mdata_byte, napt6);
-	}
+	rtl_fe_action_set_mode(words, RTL_FE_MCGID, action->destination, napt6);
 	rtl_fe_action_set_mode(words, RTL_FE_L3_IF_VLD, l3, napt6);
 	rtl_fe_action_set_mode(words, RTL_FE_SMAC_TRANS, action->bridge, napt6);
 	rtl_fe_action_set_mode(words, RTL_FE_IGR_L3_IF_IDX,
@@ -207,25 +199,7 @@ static void rtl_fe_action_pack(u32 *words, unsigned int word_count,
 			       napt6);
 	rtl_fe_action_set_mode(words, RTL_FE_IP_MTU_ENC, action->mtu_index,
 			       napt6);
-	if (action->vxlan_sport_en) {
-		/*
-		 * OEM 3-field split for 16-bit outer VXLAN UDP sport:
-		 *   sport[15:10] -> VXLAN_SPORT_MSB
-		 *   sport[9:8]   -> DIP_REMAP[1:0] with DIP_REMAP_VLD = 0
-		 *   sport[7:0]   -> MDATA_BYTE[7:0] with MDATA_BYTE_VLD = 1
-		 */
-		rtl_fe_action_set_mode(words, RTL_FE_VXLAN_SPORT_UPDATE_EN, 1,
-				       napt6);
-		rtl_fe_action_set_mode(words, RTL_FE_VXLAN_SPORT_MSB,
-				       (action->vxlan_sport >> 10) & 0x3f,
-				       napt6);
-		rtl_fe_action_set_mode(words, RTL_FE_DIP_REMAP_VLD, 0, napt6);
-		rtl_fe_action_set_mode(words, RTL_FE_DIP_REMAP,
-				       (action->vxlan_sport >> 8) & 0x3, napt6);
-		rtl_fe_action_set_mode(words, RTL_FE_MDATA_BYTE_VLD, 1, napt6);
-		rtl_fe_action_set_mode(words, RTL_FE_MDATA_BYTE,
-				       action->vxlan_sport & 0xff, napt6);
-	} else if (action->dip_remap_vld) {
+	if (action->dip_remap_vld) {
 		rtl_fe_action_set_mode(words, RTL_FE_DIP_REMAP_VLD, 1, napt6);
 		rtl_fe_action_set_mode(words, RTL_FE_DIP_REMAP,
 				       action->dip_remap, napt6);
@@ -244,11 +218,6 @@ static void rtl_fe_action_pack(u32 *words, unsigned int word_count,
 				       action->destination & 15, napt6);
 		rtl_fe_action_set_mode(words, RTL_FE_LDPID_OFFSET_MSB,
 				       (action->destination >> 4) & 1, napt6);
-	} else if (action->pop_l3_en) {
-		rtl_fe_action_set_mode(words, RTL_FE_POP_L3_VLD, 1, napt6);
-		rtl_fe_action_set_mode(words, RTL_FE_POP_L3_EN, 1, napt6);
-		rtl_fe_action_set_mode(words, RTL_FE_POP_L3_CHK_ECN_EN,
-				       action->pop_l3_chk_ecn ? 1 : 0, napt6);
 	}
 
 	if (action->dscp_set) {
@@ -469,11 +438,6 @@ void rtl_fe_mask_bridge(u32 words[RTL_FE_MASK_WORDS])
 unsigned int rtl_fe_hash_bucket(u16 crc16)
 {
 	return crc16 & 0xffe0;
-}
-
-void rtl_fe_wifi_mask(u32 words[RTL_FE_MASK_WORDS])
-{
-	rtl_fe_bits_set(words, 135, 8, 0);
 }
 
 void rtl_fe_cpu_miss(u32 words[4])
@@ -1100,32 +1064,6 @@ int rtl_fe_cls_write_pptp(struct rtl_fe *fe, unsigned int key_index,
 					    RTL_FE_CLS_MDATA_PPTP_MASK,
 					    call_id, 0,
 					    RTL_FE_CLS_MDATA_PKT_TYPE_PPTP,
-					    igr_l3_if_idx);
-}
-
-int rtl_fe_cls_write_vxlan(struct rtl_fe *fe, unsigned int key_index,
-			   bool is_ipv6, const u8 outer_da[16],
-			   u32 vni, unsigned int igr_l3_if_idx)
-{
-	u8 pkt_type = is_ipv6 ? RTL_FE_CLS_MDATA_PKT_TYPE_VXLAN_V6 :
-				RTL_FE_CLS_MDATA_PKT_TYPE_VXLAN_V4;
-
-	return rtl_fe_cls_write_key7_tunnel(fe, key_index, true, is_ipv6,
-					    outer_da,
-					    RTL_FE_CLS_MDATA_VXLAN_MASK,
-					    vni & 0xffffU,
-					    (vni >> 16) & 0xffU,
-					    pkt_type, igr_l3_if_idx);
-}
-
-int rtl_fe_cls_write_mapt(struct rtl_fe *fe, unsigned int key_index,
-			  const u8 outer_da[16], unsigned int igr_l3_if_idx)
-{
-	return rtl_fe_cls_write_key7_tunnel(fe, key_index, true, true,
-					    outer_da,
-					    RTL_FE_CLS_MDATA_PKT_TYPE_MASK,
-					    0, 0,
-					    RTL_FE_CLS_MDATA_PKT_TYPE_MAPT,
 					    igr_l3_if_idx);
 }
 

@@ -15,10 +15,6 @@
 #define RTL_FE_CLS_KEY_PROFILE_ENTRIES	128
 #define RTL_FE_CLS_KEY_CMD		0x3380
 #define RTL_FE_CLS_KEY_DATA		0x33ac
-#define RTL_FE_L3PP_VXLAN_DPORT(n)	(0x331c + (n) * 4)
-#define RTL_FE_L3PP_VXLAN_DPORT_REGS	5
-#define RTL_FE_L3PP_VXLAN_DPORT_SLOTS	10
-#define RTL_FE_L3PP_VXLAN_DPORT_DFT	4789U
 #define RTL_FE_L3PP_L2TP_SPORT		0x3330
 #define RTL_FE_PP_DUAL_DOS_EN		0x3348
 
@@ -26,30 +22,20 @@
 #define RTL_FE_L3PP_L2TP_SPORT1_MASK	GENMASK(31, 16)
 #define RTL_FE_L3PP_L2TP_SPORT_DFT	1701
 
-#define RTL_FE_L3PE_VXLAN_SPORT_RANGE	0x35e8
-#define RTL_FE_L3PE_VXLAN_HASH2(n)	(0x35ec + (n) * 4)
 #define RTL_FE_L3PE_GRE_ACK(n)		(0x35fc + (n) * 4)
 #define RTL_FE_L3PE_GRE_SEQ(n)		(0x363c + (n) * 4)
 #define RTL_FE_L3PE_IPV4_ID(n)		(0x367c + (n) * 4)
 
-#define RTL_FE_CLS_MDATA_PKT_TYPE_L2TP		0x6U
-#define RTL_FE_CLS_MDATA_PKT_TYPE_VXLAN_V4	0x7U
-#define RTL_FE_CLS_MDATA_PKT_TYPE_PPTP		0x8U
-#define RTL_FE_CLS_MDATA_PKT_TYPE_MAPT		0xcU
-#define RTL_FE_CLS_MDATA_PKT_TYPE_VXLAN_V6	0xdU
-#define RTL_FE_CLS_MDATA_L2TP_MASK		0xe00fU
-#define RTL_FE_CLS_MDATA_VXLAN_MASK		0xe00fU
-#define RTL_FE_CLS_MDATA_PPTP_MASK		0xef0fU
+#define RTL_FE_CLS_MDATA_PKT_TYPE_L2TP	0x6
+#define RTL_FE_CLS_MDATA_PKT_TYPE_PPTP	0x8
+#define RTL_FE_CLS_MDATA_L2TP_MASK	0xe00f
+#define RTL_FE_CLS_MDATA_PPTP_MASK	0xef0f
 #define RTL_FE_PP_DUAL_DOS_EN_ALL	0xffffU
 #define RTL_FE_LPB_CLS_INDEX		2
 #define RTL_FE_LPB_CLS_PROFILE_BIT	42
 #define RTL_FE_LPB_CLS_PROFILE_WIDTH	4
-#define RTL_FE_CLS_KEY_TYPE_IPV4_SHORT	2
-#define RTL_FE_CLS_KEY_TYPE_IPV6_SHORT	3
-#define RTL_FE_CLS_KEY_TYPE_FULL	6
-#define RTL_FE_CLS_KEY_TYPE_FLOW	7
-#define RTL_FE_CLS_KEY_TYPE_6RD		RTL_FE_CLS_KEY_TYPE_FULL
-#define RTL_FE_CLS_KEY_TYPE_DSLITE	RTL_FE_CLS_KEY_TYPE_FLOW
+#define RTL_FE_CLS_KEY_TYPE_6RD		6
+#define RTL_FE_CLS_KEY_TYPE_DSLITE	7
 #define RTL_FE_CLS_PRI_TUNNEL		14
 #define RTL_FE_CLS_MCGID_L3FE		16
 #define RTL_FE_FDB_WORDS		4
@@ -111,38 +97,10 @@
 #define RTL_FE_MIRROR_ARG2_MAX		0xff
 #define RTL_FE_MIRROR_LEN_MAX		0xfff
 
-/* L2FE MIRE (4-session ingress/egress port & flow mirror engine, NE+0x1f00). */
-#define RTL_L2FE_MIRE_SESSIONS		4U
-#define RTL_L2FE_MIRE_CTRL		0x1f00U
-#define RTL_L2FE_MIRE_CTRL_DROP_SRC	BIT(0)
-#define RTL_L2FE_MIRE_CTRL_KEEP_OLD	BIT(1)
-#define RTL_L2FE_MIRE_CTRL_LSPID_REMAP	BIT(2)
-#define RTL_L2FE_MIRE_RULE(s)		(0x1f04U + (s) * 4U)
-#define RTL_L2FE_MIRE_RULE_FLOWID	GENMASK(8, 0)
-#define RTL_L2FE_MIRE_RULE_LDPID	GENMASK(15, 10)
-#define RTL_L2FE_MIRE_RULE_LSPID	GENMASK(21, 16)
-#define RTL_L2FE_MIRE_RULE_MODE		GENMASK(24, 22)
-#define RTL_L2FE_MIRE_ACT0(s)		(0x1f14U + (s) * 4U)
-#define RTL_L2FE_MIRE_ACT0_LSPID	GENMASK(5, 0)
-#define RTL_L2FE_MIRE_ACT0_PSPID	GENMASK(9, 6)
-#define RTL_L2FE_MIRE_ACT0_LDPID	GENMASK(15, 10)
-#define RTL_L2FE_MIRE_ACT1(s)		(0x1f24U + (s) * 4U)
-#define RTL_L2FE_MIRE_ACT1_DOT1P	GENMASK(2, 0)
-#define RTL_L2FE_MIRE_ACT1_SC_IND	BIT(3)
-#define RTL_L2FE_MIRE_ACT1_VID		GENMASK(15, 4)
-#define RTL_L2FE_MIRE_ACT1_VLAN_CMD	BIT(16)
-#define RTL_L2FE_MIRE_ACT1_COS_VLD	BIT(17)
-#define RTL_L2FE_MIRE_ACT1_COS		GENMASK(20, 18)
-#define RTL_L2FE_MIRE_ACT1_RX_MIRROR	BIT(25)
-
 #define RTL_FE_MASK_L3			63
 #define RTL_FE_MASK_BRIDGE		61
 #define RTL_FE_MASK_LEARN		59
 #define RTL_FE_MASK_LEARN_PPPOE		57
-#define RTL_FE_MASK_WIFI_L3		62
-#define RTL_FE_MASK_WIFI_BRIDGE		60
-#define RTL_FE_MASK_WIFI_LEARN		58
-#define RTL_FE_MASK_WIFI_LEARN_PPPOE	56
 
 /* TYPE0_ACTION (0x3724) and CACHE_CTRL (0x38a0) mode encoding from
  * aal_hash_actionGrpBitmask_get (@0x996e0) and aal_hash_*_size_set:
@@ -314,16 +272,9 @@ struct rtl_fe_action {
 	u8 mtu_index;
 	u8 dip_remap_vld;
 	u8 dip_remap;
-	u16 vxlan_sport;
-	bool vxlan_sport_en;
-	bool pop_l3_en;
-	bool pop_l3_chk_ecn;
 	u8 gem_set;
 	u8 gem_index;
 	u8 bridge;
-	u8 mdata_byte_vld;
-	u8 mdata_byte;
-	u16 mcgid;
 	u8 dscp;
 	bool dscp_set;
 	bool mirror;
@@ -370,7 +321,6 @@ void rtl_fe_key_bridge(u32 words[RTL_FE_KEY_WORDS], const u8 *source,
 void rtl_fe_key_crc(const u32 words[RTL_FE_KEY_WORDS], u32 *crc32, u16 *crc16);
 void rtl_fe_mask_l3(u32 words[RTL_FE_MASK_WORDS]);
 void rtl_fe_mask_bridge(u32 words[RTL_FE_MASK_WORDS]);
-void rtl_fe_wifi_mask(u32 words[RTL_FE_MASK_WORDS]);
 unsigned int rtl_fe_hash_bucket(u16 crc16);
 void rtl_fe_cpu_miss(u32 words[4]);
 void rtl_fe_classify_hash(u32 words[RTL_FE_CLASSIFIER_WORDS],
@@ -422,11 +372,6 @@ int rtl_fe_cls_write_l2tp(struct rtl_fe *fe, unsigned int key_index,
 int rtl_fe_cls_write_pptp(struct rtl_fe *fe, unsigned int key_index,
 			  bool is_ipv6, const u8 outer_da[16],
 			  u16 call_id, unsigned int igr_l3_if_idx);
-int rtl_fe_cls_write_vxlan(struct rtl_fe *fe, unsigned int key_index,
-			   bool is_ipv6, const u8 outer_da[16],
-			   u32 vni, unsigned int igr_l3_if_idx);
-int rtl_fe_cls_write_mapt(struct rtl_fe *fe, unsigned int key_index,
-			  const u8 outer_da[16], unsigned int igr_l3_if_idx);
 int rtl_fe_cls_clear_pair(struct rtl_fe *fe, unsigned int key_index);
 int rtl_fe_smac_read(struct rtl_fe *fe, unsigned int index,
 		     u32 words[RTL_FE_SMAC_WORDS]);

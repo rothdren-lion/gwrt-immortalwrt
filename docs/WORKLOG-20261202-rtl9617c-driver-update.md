@@ -14,7 +14,10 @@ crysister/rtl9617c-immortalwrt（同为 6.18.64 内核，快照更新）；驱�
 ## 2. 接入内容
 
 提交链（分支 rtl9617c-driver-update-261202，自 rtl9617c-integrate-6.18.64）：
-a9a55652 →（并行会话）a3494d06、d18a8cab → 46e8ab68、ba0ed5d2。
+a9a55652 →（并行会话）a3494d06、d18a8cab → 46e8ab68、ba0ed5d2、
+ffad2a1d（文档）、5ff8961d（Wi-Fi/WFO 数据通路，见 §2.2）。
+另 master 收 ab03116f（mac80211 侧，供分支 CI 的 master→分支 package/ 同步层）：
+c01e0495 → ab03116f。
 
 补丁（target/linux/rtl9617c/patches-6.18，31→43 个）：
 - 新增 401-mtd-nand-bbt-fix-genmask-shift-overflow、402-mtd-spinand-gsto
@@ -56,8 +59,60 @@ CONFIG_TLS_TOE not set。
 - 已知坑：luci-app-rtl9617c-fttr 仓的 PKG_NAME 实为 luci-app-fttr，
   生成器按 PKG_NAME 选包（首版按仓名写符号，被 defconfig 静默丢弃）。
 
+## 2.2 Wi-Fi/WFO 数据通路补全（run49 失败后的第二轮接入）
+
+run49（46844177413）在 Build firmware 红于：
+`ERROR: module '.../mac80211-regular/backports-7.2/drivers/net/wireless/realtek/rtw89/rtw89_core.ko' is missing.`（kmod-rtw89-6.18.64.7.2-r15）。
+本地复查明了两层原因：
+
+1. KernelPackage/rtw89（package/kernel/mac80211/realtek.mk，HIDDEN）只装
+   rtw89_core.ko，必须由芯片变体（rtw89-8852ce/8192xbe）选中
+   RTW89_CORE 才会编译；而我们的 realtek.mk 没有 8192xbe，也没有 AP
+   firmware 变体，生成器只选了 kmod-rtw89（由新 wfo 的
+   DEPENDS +kmod-rtw89 带出）。
+2. 上游 rtl9617c 无线栈比我们此前认识的「只有 backports 补丁」多一半：
+   内核侧 WFO 数据通道（CONFIG_RTL9617C_WIFI）整个缺失——
+   files-6.18 的 Kconfig `config RTL9617C_WIFI tristate`、Makefile
+   `obj-$(CONFIG_RTL9617C_WIFI) += rtl9617c-wifi.o` 与 ni/ni_wifi.o、
+   rtl9617c-wifi.c/rtl9617c-wifi-format.h/ni_wifi.c 均不在树。
+   缺失时 modpost 报
+   `ERROR: modpost: "rtl9617c_wfo_register_backend" [rtl9617c-wfo.ko] undefined!`
+   （本地实测）。config-6.18 的 CONFIG_RTL9617C_WIFI=y 因内核无此符号
+   被静默丢弃。
+
+接入：
+- mac80211 侧（随分支 5ff8961d，并同内容进 master ab03116f，因 CI 的
+  master→分支同步只覆盖 package/）：rtl/100-wifi-rtw89-ap-firmware-variant、
+  101-factory-calibration、102-8852c-ap-firmware-support、103-add-8192xbe、
+  104-ap-led-and-fw-warn、105-ap-ra-and-txpwr、106-rtl9617c-wfo；
+  realtek.mk 增加 KernelPackage/rtw89-8192xbe（FILES rtw89_8192xb.ko/
+  rtw89_8192xbe.ko，DEPENDS kmod-rtw89-pci + rtl8192xbe-ap-firmware）与
+  config-$(...) += RTW89_8192XB RTW89_8192XBE，8852ce 改依赖
+  rtl8852ce-ap-firmware；PKG_RELEASE 15→16；新增
+  package/firmware/rtw89-ap-firmware（无 clang 依赖，直接装
+  rtw8852c_ap_fw.bin 767,936 B + rtw8192xb_ap_fw.bin 767,408 B）。
+  106 以 `ifneq ($(CONFIG_RTL9617C_WIFI),)` / rtl9617c-wfo.h 存在性
+  双保险包裹，非 rtl9617c 目标零影响。
+- subsys 补丁 610-mac80211-rx-shortcut-state、611-inline-rx、
+  612-rx-ba-unfiltered-sync、613-rtl9617c-tcp-ack-coalesce；
+  611 首 quilt 失败（GWRT base 无 IEEE80211_HW_AP_REMOVAL_BEACON_HOLD），
+  已就地改 hunk（flags 枚举 + debugfs FLAG 两处）后 610-613 全平。
+- 内核侧：files-6.18/ 与上游逐字节对齐（rsync，见上文 122 文件），
+  含 Kconfig/Makefile/三源文件；621 之前的 ni_wifi 依赖由 Makefile
+  一并引入（ni_l2_sec/ni_pie 上游同样有，无我方独有文件）。
+- 板级芯片事实（DTS：rtk-taurus.dtsi + rtl9617c-tianyi-tyfza1-2p5g.dts）：
+  5G wifi@0,0 compatible pci10ec,c852（RTL8852CE AP 固件）+
+  2.4G wifi@0,0 compatible pci10ec,0192（RTL8192XBE，rtw89 家族），
+  对应 rtw89-8852ce + rtw89-8192xbe 双芯片选型。
+- 生成器无线块改写：wpad-mbedtls/wifi-scripts/iw/wireless-regdb/
+  kmod-mac80211/kmod-cfg80211/kmod-rtw89/kmod-rtw89-pci/
+  kmod-rtw89-8852ce/rtl8852ce-ap-firmware/kmod-rtw89-8192xbe/
+  rtl8192xbe-ap-firmware（原注释「关闭 backports 版」有误：rtw89 依赖链
+  会自动带回 kmod-mac80211，已更正）。
+
 ## 3. 本地验证（/home/godsun/build/tyfza1-build，-j6）
 
+第一轮（46e8ab68/ba0ed5d2）：
 - 生成器 + make defconfig：无告警，新包符号全部就位。
 - make target/linux/compile -j6：43 补丁全量应用，vmlinux 编出，0 error。
 - make package/rtl9617c-pe-offload/compile：OK（含配套 PE 固件）。
@@ -68,18 +123,36 @@ CONFIG_TLS_TOE not set。
 - kmod-rtl9617c-wfo：其 firmware 子包要求宿主 clang 17-19 + ld.lld，
   本机缺失，同样留待 CI。
 
+第二轮（5ff8961d）：
+- files-6.18 同步后重编内核：CONFIG_RTL9617C_WIFI=y 生存，
+  rtl9617c-wifi.o + ni/ni_wifi.o 进 vmlinux，0 error。
+- mac80211 干净重编（~318 s）：7 个 rtl 补丁 + 610-613 全平；
+  backports .config 出现 CPTCFG_RTL9617C_WIFI=y（内核 .config 传播），
+  rtw89_core.ko 含 wfo.o；产出 apk：kmod-rtw89-6.18.64.7.2-r16、
+  kmod-rtw89-8192xbe-r16、kmod-rtw89-8852ce-r16、kmod-rtw89-pci-r16、
+  rtl8192xbe-ap-firmware-1、rtl8852ce-ap-firmware-1。
+- make package/rtl9617c-wfo/compile：kmod 段 `make -C linux-6.18.64
+  M=kmod modules` 链接通过（run49 的 undefined 错误消失）；包失败仅剩
+  firmware 段 `clang is required`（本地无 clang，CI 具备）。
+
 ## 4. CI
 
-分支 rtl9617c-driver-update-261202 已推送；触发 run 46844177413
-（tyfza1-run49），监控 Build firmware → Verify image checksums →
-Upload firmware artifact 全绿。
+- run 46844177413（tyfza1-run49，ba0ed5d2）：其余步骤全绿，Build firmware
+  红于 kmod-rtw89 缺失（见 §2.2），未产出镜像。
+- run 46912318730（tyfza1-run50，5ff8961d）：已触发，覆盖 run48/run49
+  全部成功步 + Wi-Fi/WFO 补全结果，监控 Build firmware →
+  Verify image checksums → Upload firmware artifact。
 
 ## 5. 回滚与边界
 
-- 回滚：git revert ba0ed5d2 46e8ab68 并在
-  feature/tyfza1-driver-update-261202 上重建，即可退回 31 补丁 + 旧
-  pon pin 状态；submodule 旧 pin 内容未被覆盖。
-- 未验证边界：wfo/wfo-firmware（clang 固件）、Rust fttrd 二进制无本地
-  编译证据；lyq 654/655/656/747 未合入，相应 dslite/6rd 与部分 datapath
-  优化暂缺；qos-v2 未选入，QoS 仍走 v1。
+- 回滚：git revert 5ff8961d ba0ed5d2 46e8ab68（master 侧 revert
+  ab03116f）即可退回 31 补丁 + 旧 pon pin 状态；submodule 旧 pin
+  内容未被覆盖。
+- 未验证边界：wfo-firmware 的 pe-radio.bin（clang）、Rust fttrd 二进制
+  无本地编译证据；lyq 654/655/656/747 未合入，dslite/6rd flowtable
+  与部分 datapath 优化暂缺；qos-v2 未选入，QoS 仍走 v1。
+- master 侧只收 mac80211 侧改动（ab03116f）：分支 CI 的
+  master→package/ 同步层只覆盖 package/；target/linux/rtl9617c
+  与 generator 属分支独有（master 的 rtl9617c target 是更早期变体，
+  不做合并，避免大范围 DTS/config 回退）。
 - 边界：只跑本地 make，未刷机、未重启、未改实机配置。

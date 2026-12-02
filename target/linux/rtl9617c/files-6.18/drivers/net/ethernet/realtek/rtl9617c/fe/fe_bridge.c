@@ -270,15 +270,9 @@ static void rtl_fe_bridge_hook_dev(struct rtl_fe_bridge *bridge,
 	}
 
 	first = !rtl_fe_bridge_net_hooked(bridge, dev_net(dev));
-	if (first) {
-		ret = nf_register_net_hooks(dev_net(dev), bridge->hooks,
-					    ARRAY_SIZE(bridge->hooks));
-		if (ret) {
-			nf_unregister_net_hook(dev_net(dev), &hook->ops);
-			kfree(hook);
-			return;
-		}
-	}
+	if (first)
+		nf_register_net_hooks(dev_net(dev), bridge->hooks,
+				      ARRAY_SIZE(bridge->hooks));
 	list_add_tail(&hook->list, &bridge->ingress_hooks);
 }
 
@@ -358,7 +352,8 @@ static unsigned int rtl_fe_bridge_forward(void *priv, struct sk_buff *skb,
 
 	spin_lock_bh(&bridge->pending_lock);
 	next = (bridge->write + 1) % FE_BRIDGE_PENDING;
-	if (next != bridge->read && maybe_get_net(packet.net)) {
+	if (next != bridge->read) {
+		get_net(packet.net);
 		bridge->pending[bridge->write] = packet;
 		bridge->write = next;
 	}
@@ -483,9 +478,6 @@ static int rtl_fe_bridge_learn(struct rtl_fe_bridge *bridge,
 		data.key.mask = RTL_FE_MASK_LEARN_PPPOE;
 		data.ppp_protocol_slot = fe->ppp_protocol_ids[in->ppp_protocol == PPP_IPV6];
 	}
-	if (data.input->wifi_id)
-		data.key.mask = data.pppoe_input ? RTL_FE_MASK_WIFI_LEARN_PPPOE :
-						   RTL_FE_MASK_WIFI_LEARN;
 	data.action.check_mask = data.key.mask;
 	ether_addr_copy(data.source, in->source);
 	ether_addr_copy(data.destination, in->destination);
@@ -810,8 +802,6 @@ void rtl_fe_bridge_stop(struct rtl_fe_bridge *bridge)
 	unregister_switchdev_notifier(&bridge->switchdev_nb);
 	cancel_delayed_work_sync(&bridge->work);
 	rtl_fe_bridge_drain(bridge);
-	mutex_lock(&bridge->fe->lock);
 	bridge->fe->bridge = NULL;
-	mutex_unlock(&bridge->fe->lock);
 	kvfree(bridge);
 }

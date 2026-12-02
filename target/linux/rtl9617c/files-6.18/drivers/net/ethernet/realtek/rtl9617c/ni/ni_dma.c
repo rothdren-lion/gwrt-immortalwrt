@@ -11,7 +11,6 @@
 #include <linux/unaligned.h>
 
 #include "ni.h"
-#include "rtl9617c-wifi-format.h"
 
 #define DMA_CTRL			0x000
 #define DMA_CTRL_ENABLE			BIT(0)
@@ -413,8 +412,7 @@ int rtl_ni_tx_l4_parse_head(const u8 *data, unsigned int head_len,
 	case RTL_NI_ETH_P_IPV6: {
 		unsigned int payload_len;
 
-		if (head_len < off + RTL_NI_IPV6_HLEN ||
-		    len < off + RTL_NI_IPV6_HLEN)
+		if (head_len < off + RTL_NI_IPV6_HLEN)
 			return -EINVAL;
 		if ((data[off] >> 4) != 6)
 			return -EINVAL;
@@ -652,13 +650,9 @@ static int rtl_ni_tx_offload_encode(const u8 *head, unsigned int head_len,
 	if (!info.udp_csum_present)
 		return -EOPNOTSUPP;
 	/* Non-linear or non-writable UDP delegates to skb_checksum_help(). */
-	if (!writable)
+	if (!writable || head_len < total_len || !linear_frame)
 		return -EOPNOTSUPP;
-	if (linear_frame) {
-		if (head_len < total_len)
-			return -EOPNOTSUPP;
-		rtl_ni_tx_udp_csum_fixup(linear_frame, &info);
-	}
+	rtl_ni_tx_udp_csum_fixup(linear_frame, &info);
 	*para0 = bits | RTL_NI_LSO_PARA0_UDP_EN;
 	return 0;
 }
@@ -717,7 +711,6 @@ static void rtl_ni_dma_ring_drain(struct rtl_ni_dma *dma,
 	}
 	ring->zc_in_flight = 0;
 	ring->zc_skbs = 0;
-	ring->idle_drain_armed = false;
 	ring->head = 0;
 	ring->tail = 0;
 	ring->stopped = false;
@@ -774,7 +767,6 @@ static int rtl_ni_dma_ring_start(struct rtl_ni_dma *dma,
 	ring->tail = 0;
 	ring->zc_in_flight = 0;
 	ring->zc_skbs = 0;
-	ring->idle_drain_armed = false;
 	ring->stopped = false;
 
 	writel(lower_32_bits(ring->desc_dma) | RTL_NI_DMA_ORDER,
@@ -813,12 +805,9 @@ int rtl_ni_dma_start(struct rtl_ni_dma *dma)
 		ss_mask |= BIT(dma->rings[i].vp);
 	}
 
-	/*
-	 * Route all ARM VPs through ACE Pattern 1 and enable global ACE mirror.
-	 * Keep Pattern 0 non-snooping (0) for PE0-owned Wi-Fi uplink VPs 9/10.
-	 */
+	/* Route all VPs through ACE Pattern 1 and enable global ACE mirror. */
 	writel(DMA_AXI_USER_SELECT_ALL_PAT1, base + DMA_AXI_USER_SELECT);
-	writel(0, base + DMA_AXI_USER_PATTERN0);
+	writel(DMA_AXI_USER_PATTERN1_INIT, base + DMA_AXI_USER_PATTERN0);
 	writel(DMA_AXI_USER_PATTERN1_INIT, base + DMA_AXI_USER_PATTERN1);
 	writel(DMA_AXI_USER_PATTERN1_INIT, base + DMA_AXI_USER_PATTERN2);
 	writel(DMA_AXI_USER_PATTERN1_INIT, base + DMA_AXI_USER_PATTERN3);
@@ -851,11 +840,13 @@ void rtl_ni_dma_stop(struct rtl_ni_dma *dma)
 		rtl_ni_dma_ring_drain(dma, &dma->rings[i]);
 }
 
-static void rtl_ni_dma_ring_reclaim_hw(struct rtl_ni_dma *dma,
-				       struct rtl_ni_dma_ring *ring,
-				       unsigned int hw, unsigned int guard)
+void rtl_ni_dma_ring_reclaim(struct rtl_ni_dma *dma,
+			     struct rtl_ni_dma_ring *ring)
 {
-	while (((hw - ring->tail) & RTL_NI_DMA_MASK) > guard) {
+	unsigned int hw = readl(rtl_ni_dma_vp(dma, ring) + DMA_VP_READ) &
+			  RTL_NI_DMA_MASK;
+
+	while (((hw - ring->tail) & RTL_NI_DMA_MASK) > RTL_NI_DMA_GUARD) {
 		struct rtl_ni_tx_slot *slot = &ring->slots[ring->tail];
 
 		if (slot->map_type != RTL_NI_TX_MAP_NONE)
@@ -865,57 +856,6 @@ static void rtl_ni_dma_ring_reclaim_hw(struct rtl_ni_dma *dma,
 		rtl_ni_tx_slot_unmap(dma->dev, slot);
 		ring->tail = (ring->tail + 1) & RTL_NI_DMA_MASK;
 	}
-}
-
-void rtl_ni_dma_ring_reclaim(struct rtl_ni_dma *dma,
-			     struct rtl_ni_dma_ring *ring)
-{
-	unsigned int hw = readl(rtl_ni_dma_vp(dma, ring) + DMA_VP_READ) &
-			  RTL_NI_DMA_MASK;
-
-	rtl_ni_dma_ring_reclaim_hw(dma, ring, hw, RTL_NI_DMA_GUARD);
-}
-
-unsigned int rtl_ni_dma_ring_hw_read(struct rtl_ni_dma *dma,
-				     const struct rtl_ni_dma_ring *ring)
-{
-	return readl(rtl_ni_dma_vp(dma, ring) + DMA_VP_READ) &
-	       RTL_NI_DMA_MASK;
-}
-
-bool rtl_ni_dma_ring_reclaim_timer(struct rtl_ni_dma *dma,
-				   struct rtl_ni_dma_ring *ring)
-{
-	unsigned int hw = readl(rtl_ni_dma_vp(dma, ring) + DMA_VP_READ) &
-			  RTL_NI_DMA_MASK;
-
-	rtl_ni_dma_ring_reclaim_hw(dma, ring, hw, RTL_NI_DMA_GUARD);
-	if (!ring->zc_skbs) {
-		ring->idle_drain_armed = false;
-		return false;
-	}
-
-	/*
-	 * DMA_VP_READ advances on descriptor fetch, so the fast path retains
-	 * RTL_NI_DMA_GUARD trailing descriptors.  Once the ring is idle
-	 * (hw == ring->head), wait one full timer tick (1 ms) with no new TX
-	 * submissions before draining the remaining <= RTL_NI_DMA_GUARD slots
-	 * so the final zero-copy skbs are freed and rtl_ni_timer stops instead
-	 * of spinning indefinitely at 1 kHz.
-	 */
-	if (hw != ring->head) {
-		ring->idle_drain_armed = false;
-		return true;
-	}
-
-	if (!ring->idle_drain_armed) {
-		ring->idle_drain_armed = true;
-		return true;
-	}
-
-	rtl_ni_dma_ring_reclaim_hw(dma, ring, hw, 0);
-	ring->idle_drain_armed = false;
-	return ring->zc_skbs != 0;
 }
 
 bool rtl_ni_dma_ring_avail(const struct rtl_ni_dma_ring *ring,
@@ -1035,7 +975,6 @@ static int rtl_ni_dma_ring_xmit_sg(struct rtl_ni_dma *dma,
 		idx = (idx + 1) & RTL_NI_DMA_MASK;
 	}
 	ring->zc_skbs++;
-	ring->idle_drain_armed = false;
 
 	dma_wmb();
 	ring->head = idx;
@@ -1053,76 +992,6 @@ err_unmap:
 				       DMA_TO_DEVICE);
 	}
 	return err;
-}
-
-/*
- * Perform any skb mutation that may allocate or free skb fragments
- * (skb_linearize / skb_checksum_help) BEFORE acquiring ring->lock with IRQs
- * disabled, so __local_bh_enable_ip() and page_pool/conntrack destructors
- * never execute under hard-IRQ-disabled spinlock.
- */
-int rtl_ni_dma_prepare_skb(struct sk_buff *skb,
-			   const struct rtl9617c_ni_frame *frame,
-			   unsigned int mtu)
-{
-	unsigned int prefix = frame->prefix_length;
-	bool allow_sg = !frame->raw_payload && !prefix &&
-			skb->len >= DMA_MIN_FRAME && READ_ONCE(rtl_ni_tx_sg);
-	bool use_sg = allow_sg &&
-		      (skb_is_nonlinear(skb) || skb->len > RTL_NI_TX_COPYBREAK);
-	unsigned int max_len = allow_sg ? RTL_NI_TX_GSO_MAX_SG :
-					  (RTL_NI_DMA_BUF_SIZE - RTL_NI_DMA_HDR_LEN);
-	unsigned int len;
-
-	if (unlikely(skb_has_frag_list(skb))) {
-		if (skb_is_gso(skb) || skb_linearize(skb))
-			return -EMSGSIZE;
-		use_sg = allow_sg &&
-			 (skb_is_nonlinear(skb) || skb->len > RTL_NI_TX_COPYBREAK);
-	}
-
-	len = frame->raw_payload ? skb->len : max(skb->len, DMA_MIN_FRAME);
-	len += prefix;
-	if (len > max_len)
-		return -EMSGSIZE;
-	if (!use_sg && len + RTL_NI_DMA_HDR_LEN > RTL_NI_DMA_BUF_SIZE)
-		return -EMSGSIZE;
-
-	if (unlikely(!frame->raw_payload && !prefix &&
-		     (skb->ip_summed == CHECKSUM_PARTIAL || skb_is_gso(skb)))) {
-		bool gso = skb_is_gso(skb);
-		const struct rtl_ni_tx_offload req = {
-			.csum = rtl_ni_tx_csum || rtl_ni_tso,
-			.segment = gso,
-			.segment_ipv6 = rtl_ni_tso_v6,
-			.gso_size = gso ? skb_shinfo(skb)->gso_size : 0,
-			.mtu = mtu,
-		};
-		u32 para0 = 0;
-		int err;
-
-		if (use_sg) {
-			err = rtl_ni_tx_offload_prepare_sg(skb->data,
-							   skb_headlen(skb),
-							   skb->len, &req,
-							   &para0);
-		} else {
-			if (skb_is_nonlinear(skb) && skb_linearize(skb))
-				return -EMSGSIZE;
-			err = rtl_ni_tx_offload_encode(skb->data,
-						       skb_headlen(skb),
-						       skb->len, true, NULL,
-						       &req, &para0);
-		}
-		if (err) {
-			if (gso)
-				return -EOPNOTSUPP;
-			if (skb_checksum_help(skb))
-				return -EFAULT;
-		}
-	}
-
-	return 0;
 }
 
 int rtl_ni_dma_ring_xmit(struct rtl_ni_dma *dma, struct rtl_ni_dma_ring *ring,
@@ -1146,8 +1015,12 @@ int rtl_ni_dma_ring_xmit(struct rtl_ni_dma *dma, struct rtl_ni_dma_ring *ring,
 	*consumed = false;
 	*used_sg = false;
 
-	if (unlikely(skb_has_frag_list(skb)))
-		return -EMSGSIZE;
+	if (unlikely(skb_has_frag_list(skb))) {
+		if (skb_is_gso(skb) || skb_linearize(skb))
+			return -EMSGSIZE;
+		use_sg = allow_sg &&
+			 (skb_is_nonlinear(skb) || skb->len > RTL_NI_TX_COPYBREAK);
+	}
 
 	len = frame->raw_payload ? skb->len : max(skb->len, DMA_MIN_FRAME);
 	len += prefix;
@@ -1178,8 +1051,14 @@ int rtl_ni_dma_ring_xmit(struct rtl_ni_dma *dma, struct rtl_ni_dma_ring *ring,
 			if (rtl_ni_tx_offload_prepare_sg(skb->data,
 							 skb_headlen(skb),
 							 skb->len, &req,
-							 &lso_para0))
-				return -EOPNOTSUPP;
+							 &lso_para0)) {
+				if (gso)
+					return -EOPNOTSUPP;
+				/* Non-linear or UDP CSUM_PARTIAL: let kernel compute. */
+				if (skb_checksum_help(skb))
+					return -EFAULT;
+				lso_para0 = 0;
+			}
 		}
 
 		ret = rtl_ni_dma_ring_xmit_sg(dma, ring, skb, frame, mtu,
@@ -1223,8 +1102,15 @@ int rtl_ni_dma_ring_xmit(struct rtl_ni_dma *dma, struct rtl_ni_dma_ring *ring,
 		};
 
 		if (rtl_ni_tx_offload_prepare(buf + RTL_NI_DMA_HDR_LEN, len,
-					      &req, &lso_para0))
-			return -EOPNOTSUPP;
+					      &req, &lso_para0)) {
+			if (gso)
+				return -EOPNOTSUPP;
+			if (skb_checksum_help(skb))
+				return -EFAULT;
+			skb_copy_bits(skb, 0,
+				      buf + RTL_NI_DMA_HDR_LEN + prefix,
+				      skb->len);
+		}
 	}
 
 	/* An offloaded frame always carries an authoritative pkt_size. */
@@ -1240,120 +1126,9 @@ int rtl_ni_dma_ring_xmit(struct rtl_ni_dma *dma, struct rtl_ni_dma_ring *ring,
 						 DMA_DESC_CTRL) |
 						((len + RTL_NI_DMA_HDR_LEN) <<
 						 DMA_DESC_LEN_SHIFT));
-	ring->idle_drain_armed = false;
 	dma_wmb();
 	ring->head = (ring->head + 1) & RTL_NI_DMA_MASK;
 	writel(ring->head, rtl_ni_dma_vp(dma, ring) + DMA_VP_WRITE);
 	writel(DMA_VP_MISC_IRQ_TX, rtl_ni_dma_vp(dma, ring) + DMA_VP_MISC_IRQ);
 	return 0;
-}
-
-int rtl_ni_dma_wifi_xmit(struct rtl_ni_dma *dma, struct sk_buff *skb,
-			 unsigned int id)
-{
-	struct rtl_ni_dma_ring *ring = &dma->rings[0];
-	unsigned int len = max(skb->len, DMA_MIN_FRAME);
-	unsigned int offset;
-	unsigned long flags;
-	void *buf;
-
-	if (!id || id > RTL_NI_WIFI_IDS || skb->len < ETH_HLEN ||
-	    len > RTL_NI_DMA_BUF_SIZE)
-		return -EINVAL;
-	if (skb_is_gso(skb) || skb_vlan_tag_present(skb) ||
-	    skb->ip_summed == CHECKSUM_PARTIAL)
-		return -EOPNOTSUPP;
-
-	spin_lock_irqsave(&ring->lock, flags);
-	rtl_ni_dma_ring_reclaim(dma, ring);
-	if (!rtl_ni_dma_ring_avail(ring, 1)) {
-		spin_unlock_irqrestore(&ring->lock, flags);
-		return -ENOSPC;
-	}
-
-	offset = ring->head * RTL_NI_DMA_BUF_SIZE;
-	buf = ring->bufs + offset;
-	if (skb_copy_bits(skb, 0, buf, skb->len)) {
-		spin_unlock_irqrestore(&ring->lock, flags);
-		return -EFAULT;
-	}
-	if (unlikely(len > skb->len))
-		memset(buf + skb->len, 0, len - skb->len);
-
-	ring->slots[ring->head].skb = NULL;
-	ring->slots[ring->head].map_type = RTL_NI_TX_MAP_NONE;
-	ring->desc[ring->head].addr = cpu_to_le32(lower_32_bits(ring->bufs_dma +
-								offset));
-	ring->desc[ring->head].ctrl = cpu_to_le32(rtl_wifi_lookup_control(id, len));
-	ring->idle_drain_armed = false;
-	dma_wmb();
-	ring->head = (ring->head + 1) & RTL_NI_DMA_MASK;
-	writel(ring->head, rtl_ni_dma_vp(dma, ring) + DMA_VP_WRITE);
-	writel(DMA_VP_MISC_IRQ_TX, rtl_ni_dma_vp(dma, ring) + DMA_VP_MISC_IRQ);
-	spin_unlock_irqrestore(&ring->lock, flags);
-
-	dev_consume_skb_any(skb);
-	return 0;
-}
-
-int rtl_ni_dma_vp_drain_wait(struct rtl_ni_dma *dma)
-{
-	struct rtl_ni_dma_ring *ring = &dma->rings[0];
-	unsigned int target;
-	unsigned long flags;
-	u32 hw;
-
-	spin_lock_irqsave(&ring->lock, flags);
-	target = ring->head;
-	spin_unlock_irqrestore(&ring->lock, flags);
-
-	return readl_poll_timeout_atomic(rtl_ni_dma_vp(dma, ring) + DMA_VP_READ,
-					 hw,
-					 (hw & RTL_NI_DMA_MASK) == target,
-					 1, 100000);
-}
-
-u32 rtl_ni_dma_wifi_vp_reg_read(struct rtl9617c_ni *ni, unsigned int vp)
-{
-	return readl(ni->dma.base + DMA_VP(vp) + DMA_VP_READ) & GENMASK(15, 0);
-}
-
-int rtl_ni_dma_wifi_vp_start(struct rtl_ni_dma *dma, unsigned int vp,
-			     dma_addr_t uplink_dma, unsigned int order,
-			     void __iomem **vp_regs)
-{
-	void __iomem *base = dma->base;
-	void __iomem *reg = base + DMA_VP(vp);
-	u32 val;
-	int ret;
-
-	writel(0, reg + DMA_VP_ENABLE);
-	writel(0, reg + DMA_VP_IRQ_ENABLE);
-	writel(DMA_VP_BASE_HIGH_INIT, reg + DMA_VP_BASE_HIGH);
-	writel(lower_32_bits(uplink_dma) | order, reg + DMA_VP_BASE_LOW);
-	writel(DMA_VP_BASE_ACCESS_BUSY | DMA_VP_BASE_ACCESS_WRITE,
-	       reg + DMA_VP_BASE_ACCESS);
-	ret = readl_poll_timeout_atomic(reg + DMA_VP_BASE_ACCESS, val,
-					!(val & DMA_VP_BASE_ACCESS_BUSY), 1,
-					100000);
-	if (ret)
-		return ret;
-	writel(0, reg + DMA_VP_HEADER_A);
-	val = readl(base + DMA_AXI_USER_SELECT);
-	val &= ~DMA_AXI_USER_SEL_MASK(vp);
-	writel(val, base + DMA_AXI_USER_SELECT);
-	writel(DMA_VP_ENABLE_EN, reg + DMA_VP_ENABLE);
-	*vp_regs = reg;
-	return 0;
-}
-
-void rtl_ni_dma_wifi_vp_stop(struct rtl_ni_dma *dma, unsigned int vp)
-{
-	void __iomem *base = dma->base;
-	u32 val;
-
-	writel(0, base + DMA_VP(vp) + DMA_VP_ENABLE);
-	val = readl(base + DMA_AXI_USER_SELECT);
-	val = (val & ~DMA_AXI_USER_SEL_MASK(vp)) | DMA_AXI_USER_SEL_PAT1(vp);
-	writel(val, base + DMA_AXI_USER_SELECT);
 }

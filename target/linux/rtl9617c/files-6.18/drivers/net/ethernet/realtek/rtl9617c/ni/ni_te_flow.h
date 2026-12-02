@@ -28,7 +28,6 @@
 #include <linux/regmap.h>
 #include <linux/spinlock.h>
 #include <linux/types.h>
-#include <linux/workqueue.h>
 
 struct rtl9617c_ni;
 struct dentry;
@@ -212,8 +211,7 @@ struct dentry;
 #define RTL_TE_HOSTPOL_ALEN		6u
 #define RTL_TE_HOSTPOL_SLOT_BASE	0xA0u		/* reserved POL1 window */
 #define RTL_TE_HOSTPOL_SLOT_END		0xFFu
-#define RTL_TE_AUDIT_DUMMY_POL1		0x9Fu		/* unthrottled POL1 sentinel */
-#define RTL_TE_FLOW_SLOT_COUNT		0x9Fu		/* flow policers: 0..158 */
+#define RTL_TE_FLOW_SLOT_COUNT		0xA0u		/* flow policers: 0..159 */
 #define RTL_TE_HOSTPOL_RATE_BASE	0xA0u		/* + vmeter */
 #define RTL_TE_HOSTPOL_MIB_IN_BASE	0xC0u		/* + entry index */
 #define RTL_TE_HOSTPOL_MIB_EG_BASE	0xE0u		/* + entry index */
@@ -262,15 +260,6 @@ struct dentry;
 #define L3TE_POL_MIB_DATA(n)		(0x9740u + 4u * (n))	/* n = 0..8 */
 #define L3TE_POL_MIB_WORDS		9u
 #define L3TE_POL_MIB_IDX_BITS		11u
-/* ca-ne.ko aal_l3_te_pm_policer_agr_flow_get @0x72860: POL2 MIB = 0x100 + grp */
-#define L3TE_POL_MIB_GRP_BASE		0x100u
-/* 32 bidirectional hardware audit groups mapped onto 64 POL2 slots:
- *   grp 1..31 UL -> POL2 slot 1..31  (MIB 0x101..0x11F)
- *   grp 1..31 DL -> POL2 slot 33..63 (MIB 0x121..0x13F)
- */
-#define RTL_TE_AUDIT_GROUPS		32u
-#define RTL_TE_AUDIT_LABEL_LEN		32u
-#define RTL_TE_AUDIT_POLL_SEC		10u
 #define L3TE_POL_MIB_C4_HI_MASK		0xfu
 #define L3TE_POL_MIB_C4_HI_SHIFT	32
 #define L3TE_POL_MIB_C4_LO_SHIFT	4
@@ -474,18 +463,6 @@ struct rtl_te_policer_profile {
 	u16 pbs;	/* 1..4095             -> DATA2[11:0]		 */
 };
 
-struct rtl_te_audit_group {
-	char label[RTL_TE_AUDIT_LABEL_LEN];
-	u64 ul_pkts;
-	u64 ul_bytes;
-	u64 dl_pkts;
-	u64 dl_bytes;
-	u64 ul_drop_pkts;
-	u64 dl_drop_pkts;
-	u32 ul_kbps;
-	u32 dl_kbps;
-};
-
 struct rtl_te_flow {
 	struct device *dev;
 	struct regmap *regs;
@@ -521,12 +498,6 @@ struct rtl_te_flow {
 	 * above because both allocate from the same 256 slot POL1 table.
 	 */
 	struct rtl_te_hostpol hostpol[RTL_TE_HOSTPOL_ENTRIES];
-	/* L3TE POL2 64-slot (32 bidirectional groups) hardware audit MIBs. */
-	bool audit_enabled;
-	bool audit_pol2_cfg;
-	bool audit_pol1_dummy;
-	struct rtl_te_audit_group audit[RTL_TE_AUDIT_GROUPS];
-	struct delayed_work audit_poll_work;
 };
 
 int rtl_te_flow_init(struct rtl9617c_ni *ni);
@@ -619,11 +590,10 @@ int rtl_te_hostpol_add_vmeter(struct rtl_te_flow *te,
 int rtl_te_hostpol_del(struct rtl_te_flow *te, const u8 mac[RTL_TE_HOSTPOL_ALEN]);
 
 /*
- * dir: RTL_TE_HOSTPOL_DIR_INGRESS resolves the SA-side POL1 slot (0xA0 +
- * vmeter when rate limited, or the ingress MIB slot 0xC0 + entry when counting
- * only); RTL_TE_HOSTPOL_DIR_EGRESS resolves the DA-side POL1 slot (0xA0 +
- * vmeter when rate limited, or the egress MIB slot 0xE0 + entry when counting
- * only).  Returns -ENOENT for an unknown MAC.
+ * dir: RTL_TE_HOSTPOL_DIR_INGRESS resolves the G3 flow decision for this
+ * MAC as the SMAC host (ingress rate limit > egress rate limit > egress MIB
+ * slot, phase2-re10 section 4.10); _EGRESS returns the DA side slot.
+ * Returns -ENOENT for an unknown MAC.
  */
 int rtl_te_hostpol_lookup(struct rtl_te_flow *te, const u8 mac[RTL_TE_HOSTPOL_ALEN],
 			  u8 dir, u8 *slot);
@@ -646,17 +616,5 @@ int rtl_te_hostpol_mib_clear(struct rtl_te_flow *te, u8 entry);
  * thresholds, attack types, and port masks.
  */
 int rtl_te_dos_set(struct rtl_te_flow *te, bool enable);
-void rtl_te_flow_debugfs_exit(struct rtl_te_flow *te);
-
-/* L3TE POL2 hardware audit & per-app rate limiting (32 bidirectional groups = 64 POL2 slots). */
-bool rtl_te_audit_is_enabled(struct rtl_te_flow *te);
-bool rtl_te_audit_use_pol1_dummy(struct rtl_te_flow *te);
-int rtl_te_audit_set_enabled(struct rtl_te_flow *te, bool enable);
-int rtl_te_audit_set_label(struct rtl_te_flow *te, u8 grp, const char *label);
-int rtl_te_audit_set_rate(struct rtl_te_flow *te, u8 grp,
-			  u32 ul_kbps, u32 dl_kbps);
-int rtl_te_audit_clear_rates(struct rtl_te_flow *te);
-int rtl_te_audit_mib_sample(struct rtl_te_flow *te);
-int rtl_te_audit_mib_clear(struct rtl_te_flow *te, int grp);
 
 #endif /* RTL9617C_NI_TE_FLOW_H */

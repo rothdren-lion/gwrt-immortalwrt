@@ -27,7 +27,17 @@ WFO 射频（kmod-rtl9617c-wfo/wfo-firmware）、Cane FPGA 与 FTTR 控制器
 「目标模式不含有%」全树失败，改 in-tree submodule；openwrt-fttr 作 feed 按
 SHA 固定。本地验证：make defconfig 无告警、target/linux/compile 出 vmlinux、
 pe/pe-offload/pe-LuCI/cane-fpga 四包编过；Rust fttrd 与 wfo clang 固件本机
-无工具链/网络，留 CI 验证。CI 46844177413。详见
+无工具链/网络，留 CI 验证。第二轮补 Wi-Fi/WFO 数据通路（run49 红于
+kmod-rtw89 缺失 + 内核侧 CONFIG_RTL9617C_WIFI 整个缺失）：mac80211 增加
+rtw89 AP firmware variant/8192xBE/8192xbe/factory-calibration/LED/RA/WFO
+七个补丁与 subsys 610-613，realtek.mk 增加 rtw89-8192xbe，PKG_RELEASE 16，
+新增 package/firmware/rtw89-ap-firmware（DTS 5G pci10ec,c852 / 2.4G 10ec,0192
+双芯片，选 AP 固件变体）；内核 files-6.18 与上游对齐补 rtl9617c-wifi 三源文件
+与 Kconfig/Makefile；生成器改选 rtw89 双芯片 + AP 固件。本地：内核
+CONFIG_RTL9617C_WIFI=y 生存、backports 出 CPTCFG_RTL9617C_WIFI=y 且
+rtw89_core.ko 含 wfo.o、六个 rtw89/ap-firmware apk 编出、kmod-rtl9617c-wfo
+kmod 段链接通过（仅 firmware 段缺 clang）。mac80211 侧同内容进 master
+（ab03116f，CI 的 master→package/ 同步层）。CI 46912318730。详见
 `docs/WORKLOG-20261202-rtl9617c-driver-update.md`。
 
 2026-12-02 TYFZA1/RTL9617C CI 三连修：固件其实已编出（64g/64h 的 Build firmware
