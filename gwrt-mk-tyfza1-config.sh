@@ -130,7 +130,9 @@ echo "[tyfza1] FTTR (Cane FPGA + fttrd):"
 for p in \
 	kmod-tyfza1-cane-fpga \
 	openwrt-fttr \
-	luci-app-rtl9617c-fttr ; do
+	luci-app-fttr ; do
+	# 注意：luci-app-fttr 的仓目录名是 luci-app-rtl9617c-fttr，
+	# 但 PKG_NAME 为 luci-app-fttr，这里 config 符号以 PKG_NAME 为准。
 	add_pkg "$p"
 done
 
