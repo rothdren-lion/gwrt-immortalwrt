@@ -112,15 +112,38 @@ python3 scripts/tests/test-gwrt-wifiroam.py
 - 未改动：任何 target/DTS、内核补丁、其它机型配置、固件默认值；未刷机、
   未重启、未连设备。
 
-## 7. 局限与后续
+## 7. 结果（202612-02 04:24 UTC）
 
-- 运行 46798819436 启动时尚未有结论；后续以"Verify image checksums + Upload
-  firmware artifact"是否执行、以及 sysupgrade sha 来判定成功。
+- 运行 46798819436（`tyfza1-run48`，版本 `20261202-01`，commit 分支 35b54823）
+  **success**，耗时 1 小时 28 分。"Test wifiroam helpers (qemu)" 与本地一致的
+  6 行 PASS；"Verify image checksums" 全部 `: OK`；"Upload firmware artifact"
+  成功（artifact `gwrt-tyfza1-20261202-01`，95,750,558 字节）。
+- sha256（`bin/targets/rtl9617c/generic/sha256sums`）：
+  - `gwrt-...tianyi_tyfza1_2p5g-squashfs-sysupgrade.itb`
+    `3054b775eb4b875a1e23b6377bcf80fdff0e1bb6028368c841e12f3ea0133576`
+    （41,681,189 字节）
+  - `...-initramfs-recovery.itb`
+    `66607d6d5b6b3521392b860ef83113d676b2ae2a670a8b3495d26c72bb8e115c`
+    （54,001,664 字节）
+- profiles.json：kernel 6.18.64、arch aarch64_cortex-a53、
+  git_commit 35b54823a97e9ac58e5040f7cdae0dca61a3da5b。
+- 命中根因三：从 sysupgrade.itb 抽出 FIT 载荷 squashfs 后列出文件清单，
+  `/usr/lib/ucode/` 下已有 `ucode-mod-socket`（此前 manifest 无此项）。
+- 产物下载：`/tmp/tyfza1-run48/bin/targets/rtl9617c/generic/`（本地核验用，
+  未刷机、未连设备）。
+
+## 8. 局限与后续
+
 - `gwrt-sbe1v1k-build.yml`（XER5）自 12-01 起同样全 failure，同源问题已修，
-  但其配置的 socket 缺口此前未被独立验证（本机只实跑了 tyfza1 staging root）。
+  但其配置的 socket 缺口只按同一改动处理，未单独跑一轮验证。
+- 本机未实机验证：固件未刷机、未重启、未连设备；实机 wifiroam/首启流程待用户
+  自行验证。
 - 更彻底的方案是让 `gwrt-wifiroam-v5`/`gwrt-device-defaults` 在 aarch64 上
   `DEPENDS +ucode-mod-socket`（对所有 GWRT aarch64 镜像生效），本轮只按最小
   范围改两个生成器，未动共享包 Makefile。
 - 分支相对 master 还有 `package/gwrt-device-defaults/files/92_gwrt-wifiroam-fw`、
   `96_gwrt-preset-apk` 两个较新版本，但 CI 会把 master 版签出覆盖，等于这两个
   改动目前不进 tyfza1 镜像；属既有同步策略问题，本轮未处理。
+- 运行日志里另有既存告警：`package/gwrt-wifiroam-v5/Makefile` 的
+  `libnetfilter-queue` 依赖在当前 feeds 下不存在（warning 非 error，不影响编译），
+  建议后续单独核对。
