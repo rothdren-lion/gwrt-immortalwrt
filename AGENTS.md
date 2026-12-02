@@ -27,7 +27,11 @@
 签出 scripts/，故脚本类修复必须落 master）。根因三：镜像不带 `ucode-mod-socket`，
 而 shared/v5 守护进程都 `import "socket"`（PKTINFO 辨识入接口），tyfza1/sbe1v1k
 配置直接选中该模块（本地 tyfza1-build 实编实装 + qemu 实跑 6 行 PASS 验证）。
-新运行 46798819436，结论以 Upload firmware artifact 与 sysupgrade sha 判定。
+新运行 46798819436（20261202-01）已 success（1h28m）：qemu 回归 6 行 PASS、
+checksum 全 OK、artifact 已上传；sysupgrade sha
+3054b775eb4b875a1e23b6377bcf80fdff0e1bb6028368c841e12f3ea0133576、initramfs-recovery
+66607d6d5b6b3521392b860ef83113d676b2ae2a670a8b3495d26c72bb8e115c，镜像 squashfs
+确认含 ucode-mod-socket；未刷机、未连设备。
 详见 `docs/WORKLOG-20261202-tyfza1-ci-qemu-socket.md`。
 
 2026-11-19 AN758x NPU 状态数据链路修复：主题 `gwrt-accelinfo` NPU 探测补齐 Airoha
