@@ -16,6 +16,20 @@
 
 ## 1. 构建与刷机
 
+2026-12-02 TYFZA1/RTL9617C CI 三连修：固件其实已编出（64g/64h 的 Build firmware
+成功，日志到 `make[2] package/index json_overview_image_info checksum`），红在编译后
+回归步。根因一：qemu-user-static 只装 `qemu-aarch64-static`，回归脚本找
+`qemu-aarch64`，症状被报错文案误导成 sysroot 缺 ucode；改装甲装 qemu-user +
+软链 + 显式报错（分支 35b54823，sbe1v1k 同改）。根因二：master 的
+`scripts/tests/mesh-behavior.uc.in` 仍要 `local_wireless_nat`（2026-11-19 回传重构
+已移除）且 `apply_roam_local()` 依赖 `mesh-state.uc`，模板换成新版
+（import mesh/fronthaul、hook 改 `wireless_relay`，master 292b2160；CI 会从 master
+签出 scripts/，故脚本类修复必须落 master）。根因三：镜像不带 `ucode-mod-socket`，
+而 shared/v5 守护进程都 `import "socket"`（PKTINFO 辨识入接口），tyfza1/sbe1v1k
+配置直接选中该模块（本地 tyfza1-build 实编实装 + qemu 实跑 6 行 PASS 验证）。
+新运行 46798819436，结论以 Upload firmware artifact 与 sysupgrade sha 判定。
+详见 `docs/WORKLOG-20261202-tyfza1-ci-qemu-socket.md`。
+
 2026-11-19 AN758x NPU 状态数据链路修复：主题 `gwrt-accelinfo` NPU 探测补齐 Airoha
 节点（`airoha-npu` 驱动、`soc/*.npu` 绑定设备），AN758x 首页 NPU 行不再被隐藏；
 `luci-app-airoha-npu` rpcd 后端补 per-SoC 固件回退（纯 ONT 板无 firmware-name 时
