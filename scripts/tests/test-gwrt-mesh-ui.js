@@ -12,7 +12,9 @@ const start = source.indexOf('function gwrtMeshNodeKey(');
 const end = source.indexOf('function renderPortStrip(', start);
 assert(normalization && start >= 0 && end > start, 'Mesh renderer not found in '+theme+'; set GWRT_TEST_THEME to the installed theme package');
 const normalize = normalization[0];
-const code = source.slice(start, end);
+const icons = source.slice(source.indexOf('function gwrtProductIcon('), source.indexOf('function topoDevIcon('));
+const catalog = fs.readFileSync(path.join(theme, 'htdocs/luci-static/gwrt/resources/router-models.js'), 'utf8');
+const code = [normalize, catalog, icons, source.slice(start, end)].join('\n');
 (async () => {
   const browser = await chromium.launch({headless:true, executablePath:process.env.GWRT_CHROME || '/usr/bin/google-chrome', args:['--no-sandbox']});
   try {
@@ -26,7 +28,7 @@ const code = source.slice(start, end);
       window.fixture = {
         status:{role:'cap',mac:'02:00:00:00:00:01'},
         topology:{self:'020000000001',role:'cap',nodes:[{id:'020000000003',type:'ap',role:'sap',authed:true}]},
-        discover:{devices:[{mac:'02:00:00:00:00:02',ip:'192.0.2.2',name:'AP <img src=x>',model:'Test'},
+        discover:{devices:[{mac:'02:00:00:00:00:02',ip:'192.0.2.2',name:'AP <img src=x>',model:'JDCloud RE-CS-06'},
           {mac:'020000000002',ip:'192.0.2.2',name:'Duplicate'},
           {mac:'02:00:00:00:00:03',name:'Member'}, {mac:'02:00:00:00:00:01',name:'Self'}]}
       };
@@ -34,10 +36,12 @@ const code = source.slice(start, end);
       window.rpcD = window.rpc;
       window.rpcCached = (key, ttl, obj, method) => rpc(obj, method);
     });
-    await page.addScriptTag({content:normalize+'\n'+code});
+    await page.addScriptTag({content:code});
     await page.evaluate(() => renderMeshInfo());
     assert.equal(await page.locator('[data-gwrt-mesh-add]').count(), 1, 'only one valid new AP is offered');
-    assert.equal(await page.locator('#gwrtMeshInfo img').count(), 0, 'device names remain text');
+    assert.equal(await page.locator('#gwrtMeshInfo img').count(), 1, 'device names remain text');
+    assert.equal(await page.locator('#gwrtMeshInfo img').getAttribute('src'),
+      '/luci-static/gwrt/img/routers/jdcloud-re-cs-05.png', 'CS-06 shares the supplied CS-05 photo');
     await page.locator('[data-gwrt-mesh-add]').click();
     assert.equal(await page.locator('[data-gwrt-mesh-add]:disabled').count(), 1, 'pending addition stays disabled');
     await page.evaluate(() => {
@@ -48,10 +52,11 @@ const code = source.slice(start, end);
     assert.equal(await page.locator('[data-gwrt-mesh-add]').count(), 0, 'joined AP disappears from discovery');
     assert.equal(await page.evaluate(() => toasts.filter(t=>t.kind==='success').length), 1, 'success follows authenticated topology');
     await page.evaluate(() => {
-      fixture.discover.devices=[{mac:'02:00:00:00:00:04',ip:'192.0.2.4',name:'Reject'}];
+      fixture.discover.devices=[{mac:'02:00:00:00:00:04',ip:'192.0.2.4',name:'JDCloud RE-CS-06',model:'HiWiFi HC5761'}];
       window.rpc=async (obj,method,args)=>method==='pair'?{ok:false,error:'not_found'}:fixture[method];
       return renderMeshInfo();
     });
+    assert.equal(await page.locator('#gwrtMeshInfo img').count(), 0, 'unlisted models get no photo');
     await page.locator('[data-gwrt-mesh-add]').click();
     assert.equal(await page.locator('[data-gwrt-mesh-add]:disabled').count(), 0, 'failure permits retry');
     assert(await page.evaluate(() => toasts.some(t=>t.kind==='error')), 'failure is visible');

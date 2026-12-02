@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise production mesh snapshot helpers with an isolated, real target UCI."""
+"""Exercise legacy mesh snapshot migration with an isolated, real target UCI."""
 import os
 import re
 import shlex
@@ -15,7 +15,7 @@ QEMU = shutil.which("qemu-aarch64")
 if not QEMU or not UCI.exists():
     raise SystemExit("Set GWRT_TEST_SYSROOT to an aarch64 target root with sbin/uci; qemu-aarch64 is required")
 
-APMODE = (ROOT / "package/gwrt-mesh-apmode/files/usr/libexec/gwrt-mesh-apmode").read_text()
+APMODE = (ROOT / "package/gwrt-mesh-apmode/files/usr/share/gwrt/mesh-apmode/migration.sh").read_text()
 BOARD = (ROOT / "target/linux/mediatek/filogic/base-files/etc/board.d/02_network").read_text()
 SYSTEM = (ROOT / "package/base-files/files/lib/functions/system.sh").read_text()
 
@@ -25,10 +25,6 @@ def function(source, name):
     if not match:
         raise AssertionError("missing production function " + name)
     return match.group(0)
-
-
-HELPERS = "\n".join(function(APMODE, name) for name in (
-    "state_quote", "save_option", "restore_option", "restore_wan_bridge_membership", "load_state", "save_state"))
 
 
 class Fixture:
@@ -80,72 +76,66 @@ config interface 'wan6'
     def get(self, key):
         return self.shell("uci -q get " + shlex.quote(key) + " || true")
 
-    def restore(self, name, before="", state=""):
-        # Network/service effects are stubbed; the production UCI operations run unchanged.
-        script = HELPERS + "\n" + function(APMODE, name)
-        script = script.replace("/etc/init.d/", str(self.path / "no-services") + "/")
-        script += "\nSTATE=" + shlex.quote(str(self.path / "state")) + "\nAP_OFF=''\n"
-        script += "brlan_dev_section(){ echo br; }; wan_dev_name(){ echo wan; }; hnat_off(){ :; }; hnat_on(){ :; }; fw_move_wwan(){ :; }; log(){ :; }\n"
-        if state:
-            (self.path / "state").write_text(state)
-        else:
-            script += "save_state\n"
-        script += before + "\n" + name + "\n"
-        return self.shell(script)
+    def restore(self, before, state):
+        state_path = self.path / "state"
+        state_path.write_text(state)
+        return self.shell(APMODE + "\nSTATE=" + shlex.quote(str(state_path)) +
+                          "\nbrlan_dev_section(){ echo br; }; wan_dev_name(){ echo wan; }\n" +
+                          before + "\nrestore_legacy_network\n")
 
 
-MUTATE = """
+snapshot = """lan_proto=static
+lan_ipaddr='192.168.3.4'
+lan_netmask='255.255.255.0'
+lan_gateway_present=0
+lan_dns_present=1
+lan_dns='192.168.3.1 2001:db8::53'
+lan_dns_type=list
+wan_proto=static
+wan_ipaddr='198.51.100.2'
+wan_netmask='255.255.255.0'
+wan_gateway='198.51.100.1'
+wan_dns_present=1
+wan_dns='1.1.1.1 8.8.8.8'
+wan_dns_type=list
+wan6_proto=dhcpv6
+dhcp_ignore=0
+db_iface=lan
+brdev=br
+wandev=wan
+svc_enabled=''
+"""
+for saved_member in (0, 1):
+    f = Fixture()
+    before = """
 uci set network.lan.proto=dhcp
 uci set network.wan.proto=none
 uci set network.wan6.proto=none
 for side in lan wan; do for opt in ipaddr netmask gateway dns; do uci -q delete network.$side.$opt; done; done
+uci set network.lan.gateway=203.0.113.1
 uci add_list network.br.ports=wan
 uci commit network
 """
-
-
-def test_roundtrip(name):
-    f = Fixture()
-    f.restore(name, MUTATE)
-    expected = {
+    f.restore(before, snapshot + f"bridged_wandev={saved_member}\n")
+    want = {
         "lan.proto": "static", "lan.ipaddr": "192.168.3.4", "lan.netmask": "255.255.255.0",
-        "lan.gateway": "192.168.3.1", "lan.dns": "192.168.3.1 2001:db8::53",
+        "lan.gateway": "", "lan.dns": "192.168.3.1 2001:db8::53",
         "wan.proto": "static", "wan.ipaddr": "198.51.100.2", "wan.netmask": "255.255.255.0",
-        "wan.gateway": "198.51.100.1", "wan.dns": "1.1.1.1 8.8.8.8", "wan6.proto": "dhcpv6", "br.ports": "lan1 lan2",
+        "wan.gateway": "198.51.100.1", "wan.dns": "1.1.1.1 8.8.8.8", "wan6.proto": "dhcpv6",
+        "br.ports": "lan1 lan2" + (" wan" if saved_member else ""),
     }
-    for key, value in expected.items():
-        assert f.get("network." + key) == value, (name, key, f.get("network." + key), value)
-    exported = f.shell("uci export network")
-    assert exported.count("list dns") == 4, exported
-    print("PASS", name, "static LAN/WAN + IPv4/IPv6 DNS lists + original WAN not bridged")
-
-
-for restore in ("restore_network_only", "restore_routermode"):
-    test_roundtrip(restore)
-    f = Fixture()
-    f.shell("uci add_list network.br.ports=wan; uci commit network")
-    f.restore(restore, "uci del_list network.br.ports=wan; uci commit network")
-    assert f.get("network.br.ports") == "lan1 lan2 wan"
-    print("PASS", restore, "preserves original WAN bridge member")
-    f = Fixture()
-    legacy = "lan_proto=static\nlan_ipaddr=192.168.3.8/24\nlan_netmask=255.255.255.0\nwan_proto=static\nwan6_proto=dhcpv6\nbrdev=br\nwandev=wan\nbridged_wandev=1\ndhcp_ignore=0\ndb_iface=lan\nsvc_enabled=''\n"
-    f.restore(restore, "uci set network.lan.ipaddr=192.168.3.3/24; uci commit network", legacy)
-    assert f.get("network.lan.ipaddr") == "192.168.3.8/24"
-    assert f.get("network.wan.ipaddr") == "198.51.100.2"
-    assert f.get("network.lan.gateway") == "192.168.3.1"
-    assert f.get("network.br.ports") == "lan1 lan2 wan"
-    print("PASS", restore, "legacy state restores known LAN fields and preserves unsaved valid WAN/LAN options")
-    f = Fixture()
-    f.shell("uci delete network.wan.dns; uci delete network.lan.gateway; uci commit network")
-    f.restore(restore, "uci set network.wan.dns=9.9.9.9; uci set network.lan.gateway=192.168.9.9; uci commit network")
-    assert f.get("network.wan.dns") == ""
-    assert f.get("network.lan.gateway") == ""
-    print("PASS", restore, "explicit original option absence is restored")
+    for key, value in want.items():
+        assert f.get("network." + key) == value, key
+    assert f.shell("uci export network").count("list dns") == 4
+    print("PASS legacy snapshot restores LAN/WAN options and DNS lists; original WAN bridge member:", saved_member)
 
 f = Fixture()
-quoted = f.shell(HELPERS + "\nx=" + shlex.quote("literal ' quote $dollar `cmd` \\") + "\nq=$(state_quote \"$x\"); eval \"y=$q\"; [ \"$x\" = \"$y\" ] && echo ok")
-assert quoted == "ok"
-print("PASS state file safely quotes apostrophe, dollar, backtick and backslash")
+legacy = "lan_proto=static\nlan_ipaddr=192.168.3.8/24\nwan_proto=static\nbrdev=br\nwandev=wan\n"
+f.restore("uci set network.lan.ipaddr=192.168.3.3/24; uci commit network", legacy)
+assert f.get("network.lan.ipaddr") == "192.168.3.8/24"
+assert f.get("network.wan.ipaddr") == "198.51.100.2"
+assert f.get("network.lan.gateway") == "192.168.3.1"
+print("PASS older snapshot preserves valid options not recorded in it")
 
 mac_funcs = function(BOARD, "mediatek_setup_macs") + "\n" + function(SYSTEM, "macaddr_add")
 for mac in ("28:AB:CD:12:34:56", "28:ab:cd:12:34:56", "", ":", "ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"):
@@ -168,4 +158,3 @@ assert f.get("network.bad.macaddr") == ""
 assert f.get("network.good.macaddr") == "28:ab:cd:12:34:56"
 f.shell(migration)
 print("PASS invalid-MAC migration only removes ':' on 360T7, preserves valid override, and is idempotent")
-print("All 11 production-state/MAC fixture groups passed")

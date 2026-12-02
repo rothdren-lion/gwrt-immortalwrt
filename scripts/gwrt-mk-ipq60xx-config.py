@@ -84,12 +84,14 @@ def main():
                          'kmod-qca-nss-ecm', 'kmod-qca-ssdk', 'nss-eip-firmware'):
                 set_value('PACKAGE_' + name, None)
             # 无线：ath11k 把数据面环形队列交给 NSS 固件，nss-wifi-drv 提供接口。
-            for name in ('nss-firmware', 'nss-firmware-ipq60xx', 'kmod-nss-wifi-drv',
-                         'kmod-qca-ppe'):
+            # 261202 隔离版：只保有有线 PPE/EDMA，无线回到原生 ath11k。
+            for name in ('kmod-qca-ppe',):
                 set_value('PACKAGE_' + name, 'y')
+            for name in ('nss-firmware', 'nss-firmware-ipq60xx', 'kmod-nss-wifi-drv'):
+                set_value('PACKAGE_' + name, None)
             # qca_edma.ko 与 qca_ppe.ko 现在同属 kmod-qca-ppe
             set_value('PACKAGE_kmod-qca-edma', None)
-            set_value('ATH11K_NSS_WIFI', 'y')
+            set_value('ATH11K_NSS_WIFI', None)
             # 旧 QSDK 补丁集的死符号，不再存在
             set_value('ATH11K_NSS_SUPPORT', None)
             # 12.5 是 nss-wifi-drv 验证过的固件线（11.4 支持 802.11s mesh）

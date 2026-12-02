@@ -1,5 +1,5 @@
 #!/bin/sh
-# GWRT-Agent — v1712-r9 shell reporting / mesh control adapter
+# GWRT-Agent — v1712-r10 shell reporting / mesh control adapter
 #
 # 背景: 原 1712 预编译二进制与 op.gwrt.uk 服务端契约错配, 导致上报全失败:
 #   1. 认证: 原版用 X-GWRT-Token: <local_token>  -> 服务端要 Authorization: Bearer <pair_token>
@@ -29,7 +29,7 @@ cfg() { uci -q get "$CFG.main.$1" 2>/dev/null; }
 endpoint() {
 	local url
 	url=$(cfg endpoint)
-	printf '%s' "${url:-https://op.gwrt.uk}" | sed 's:/*$::'
+	printf '%s' "${url:-https://op6.gwrt.uk:8443}" | sed 's:/*$::'
 }
 
 ipv6_endpoint() {
@@ -37,10 +37,10 @@ ipv6_endpoint() {
 	local url
 	url=$(cfg endpoint_ipv6)
 	if [ -z "$url" ]; then
-		# Old conffiles get the new route without rewriting identities or UCI.
-		# Never send a private server's credentials to the public GWRT service.
+		# 旧配置（op.gwrt.uk）自动映射到外网 IPv6 入口；已是 op6 则直接用。
 		case "$(endpoint)" in
 			https://op.gwrt.uk) url='https://op6.gwrt.uk:8443';;
+			https://op6.gwrt.uk:8443) url='https://op6.gwrt.uk:8443';;
 			*) return 1;;
 		esac
 	fi
@@ -242,9 +242,12 @@ api() {
 			printf '%s' "$rsp"
 			return 1
 		fi
+		# v6 不可用：只记回退计时，不立即切 op.gwrt.uk；60s 后按 ipv6-retry 重试 op6。
 		transport_state ipv6-retry "$(printf '%s\n%s' "$direct" "$(($(date +%s) + 60))")"
-		log "IPv6 direct unavailable; retry in 60s, falling back: $rsp"
+		log "IPv6 op6 不可用，60s 后重试，不切 op.gwrt.uk: $rsp"
+		return 1
 	fi
+	# IPv6 未就绪：降级用配置端点（默认已是 op6.gwrt.uk:8443，不含 op.gwrt.uk）。
 	rsp=$(api_request "$path" "$body" "$fallback" auto)
 	rc=$?
 	if [ "$rc" = 0 ]; then
@@ -296,7 +299,10 @@ mesh_report() {
 	dir=$(mktemp -d /tmp/gwrt-agent/mesh.XXXXXX) || return 1
 	ubus -t 3 call wifiroam status >"$dir/status" 2>/dev/null
 	[ -s "$dir/status" ] || { rm -rf "$dir"; printf '{"available":false}'; return; }
-	[ -f /etc/gwrt-apmode.state ] && apmode=1
+	case "$(jsonfilter -i "$dir/status" -e '@.mesh_mode')" in
+		wired|wireless|wired_pending|search|recover) apmode=1 ;;
+		'') [ ! -f /etc/gwrt-apmode.state ] || apmode=1 ;;
+	esac
 	ubus -t 3 call wifiroam discover >"$dir/discover" 2>/dev/null
 	ubus -t 3 call wifiroam topology >"$dir/topology" 2>/dev/null
 	ucode "$JSON_HELPER" mesh "@$dir/status" "@$dir/discover" "@$dir/topology" "$apmode"
@@ -424,6 +430,10 @@ run_command() { # $1=json-command-object
 	log "pull: command action=$action id=$cid"
 	case "$action" in
 	agent.refresh) do_ack "$cid" success; return;;
+	agent.update)
+		agent_auto_update_check
+		do_ack "$cid" success
+		return;;
 	agent.issue_local_token|agent.rotate_local_token)
 		if native_command "$action" "$j"; then do_ack "$cid" success "$NATIVE_RESULT";
 		else do_ack "$cid" failed; fi
@@ -558,6 +568,61 @@ do_once() {
 	echo "$iv"
 }
 
+# 检查 gwrt-control manifest 是否有更新版本的 agent 包，有则下载校验后安装。
+# 无新版、校验失败或开关关闭则不做任何操作。
+agent_auto_update_check() {
+	local manifest latest cur url want pkg rc sha mf
+	[ "$(cfg agent_auto_update)" = "1" ] || return 0
+	cur=1712
+	mf=/tmp/gwrt-agent-manifest.json
+	manifest="$(endpoint)/updates/agent/manifest.json"
+	curl -sS --connect-timeout 5 -m 10 --noproxy '*' -o "$mf" "$manifest" 2>/dev/null || {
+		rm -f "$mf"
+		return 1
+	}
+	latest=$(jsonfilter -i "$mf" -e '@.version' 2>/dev/null)
+	case "$latest" in ''|*[!0-9]*) rm -f "$mf"; return 0;; esac
+	if [ "$latest" -le "$cur" ]; then
+		rm -f "$mf"
+		return 0
+	fi
+	url=$(jsonfilter -i "$mf" -e '@.manual.url' 2>/dev/null)
+	want=$(jsonfilter -i "$mf" -e '@.manual.sha256' 2>/dev/null)
+	rm -f "$mf"
+	case "$url" in '') return 0;; esac
+	pkg=/tmp/gwrt-agent-update.pkg
+	curl -sS --connect-timeout 10 -m 120 --noproxy '*' -o "$pkg" "$(endpoint)$url" || {
+		rm -f "$pkg"
+		log "agent auto-update download failed"
+		return 1
+	}
+	if [ -n "$want" ]; then
+		sha=$(sha256sum "$pkg" 2>/dev/null | awk '{print $1}')
+		if [ "$sha" != "$want" ]; then
+			rm -f "$pkg"
+			log "agent auto-update checksum mismatch"
+			return 1
+		fi
+	fi
+	rc=1
+	if command -v apk >/dev/null 2>&1; then
+		# 本地文件安装：先常规，再放宽（部分固件要求 --force-non-repository）
+		apk add --allow-untrusted "$pkg" >/dev/null 2>&1 && rc=0
+		if [ "$rc" != 0 ]; then
+			apk add --allow-untrusted --force-non-repository "$pkg" >/dev/null 2>&1 && rc=0
+		fi
+		if [ "$rc" != 0 ]; then
+			apk upgrade --allow-untrusted --force-non-repository "$pkg" >/dev/null 2>&1 && rc=0
+		fi
+	elif command -v opkg >/dev/null 2>&1; then
+		opkg install --force-signature "$pkg" >/dev/null 2>&1 && rc=0
+		[ "$rc" != 0 ] && opkg install "$pkg" >/dev/null 2>&1 && rc=0
+	fi
+	rm -f "$pkg"
+	[ "$rc" = 0 ] && log "agent auto-update to $latest installed" || log "agent auto-update failed: rc=$rc"
+	return "$rc"
+}
+
 # POST /api/agent/register: binds (device_id, pair_token) server-side.
 # Same `Authorization: Bearer <pair_token>` header as every other call.
 do_register() {
@@ -591,7 +656,7 @@ do_pair() {
 
 do_status() {
 	local left
-	echo "gwrt-agent v1712-r9 (shim)"
+	echo "gwrt-agent v1712-r10 (shim)"
 	echo "device_id=$(did)"
 	if [ -f "$AUTH_STATE" ]; then
 		auth_read
@@ -687,9 +752,9 @@ ensure_device_id() {
 }
 
 daemon() {
-	log "daemon start (shim v1712-r9, endpoint=$(endpoint), ipv6=$(ipv6_endpoint))"
+	log "daemon start (shim v1712-r10, endpoint=$(endpoint), ipv6=$(ipv6_endpoint))"
 	ensure_device_id
-	local iv next_report=0 started current delay rsp fails=0 ok wait
+	local iv next_report=0 started current delay rsp fails=0 ok wait next_update=0
 	iv=$(interval_of "")
 	while :; do
 		started=$(date +%s)
@@ -731,6 +796,14 @@ daemon() {
 			wait=$(auth_wait)
 			[ "$wait" -gt "$delay" ] && delay="$wait"
 		fi
+		# 定期自动检查 agent 更新（每小时，UCI 开关控制）
+		if [ "$(cfg agent_auto_update)" = "1" ]; then
+			[ "$next_update" -gt 0 ] || next_update=$(($(date +%s) + 3600))
+			if [ "$(date +%s)" -ge "$next_update" ]; then
+				agent_auto_update_check
+				next_update=$(($(date +%s) + 3600))
+			fi
+		fi
 		sleep "$delay"
 	done
 }
@@ -744,7 +817,7 @@ case "${1:-daemon}" in
 	mesh) mesh_report;;
 	cmd) shift; command_json="$1"; [ -n "$command_json" ] || command_json='{}'; run_command "$command_json";;
 	status) do_status;;
-	version|ver) echo "gwrt-agent 1712-r9";;
+	version|ver) echo "gwrt-agent 1712-r10";;
 	cgi) [ -x "$ORIG" ] && exec "$ORIG" cgi || { echo "Status: 500"; echo; echo '{"ok":false,"error":"orig missing"}'; };;
 	help|-h|--help)
 		echo "用法: gwrt-agent [daemon|once|pair|register|dump|mesh|cmd|status|version|cgi|help]";;

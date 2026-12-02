@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=gwrt-agent
 PKG_VERSION:=1712
-PKG_RELEASE:=9
+PKG_RELEASE:=11
 PKG_MAINTAINER:=GWRT
 PKG_LICENSE:=Apache-2.0
 # shell 部分跨架构通用；预编译 aarch64(musl) 二进制仅随 aarch64 目标安装。

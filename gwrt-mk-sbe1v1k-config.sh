@@ -159,6 +159,11 @@ for p in \
 	add_pkg "$p"
 done
 
+# wifiroamd.uc 直接 import "socket"（PKTINFO 辨识入接口）；镜像不带
+# ucode-mod-socket 时 CI 的 qemu 回归（scripts/tests/test-gwrt-wifiroam.py）
+# 无模块可编译，wifiroam 也要等首启 apk 装上才能启动，故直接选中。
+add_pkg ucode-mod-socket
+
 echo "[sbe1v1k] GWRT 广告拦截:"
 for p in \
 	gwrt-tv-adblock \

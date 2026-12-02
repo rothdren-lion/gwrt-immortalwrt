@@ -185,13 +185,12 @@ jobs:
           OUT=.config VER="$VER" sh gwrt-mk-sbe1v1k-config.sh
           make defconfig
           sh gwrt-check-target.sh .config sbe1v1k
-          grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|^CONFIG_VERSION_NUMBER|^CONFIG_KERNEL_DEBUG_INFO_BTF|^CONFIG_PACKAGE_(honk|luci-app-honk|vmlinux-btf|luci-app-easytier|bandix-plus|ttyd|gwrt-wifiroam-v5|kmod-ath11k-ahb|kmod-ath12k)' .config || echo "(no matching config lines)"
+          grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|^CONFIG_VERSION_NUMBER|^CONFIG_KERNEL_DEBUG_INFO_BTF|^CONFIG_PACKAGE_(honk|luci-app-honk|vmlinux-btf|luci-app-easytier|bandix-plus|ttyd|gwrt-wifiroam-v5|kmod-ath11k-ahb|kmod-ath12k)' .config
 
       - name: Test mesh helpers
         run: |
           set -euo pipefail
-          sh scripts/tests/test-gwrt-socinfo.sh || echo "socinfo test skipped"
-          python3 scripts/tests/test-gwrt-wifiroam.py || echo "wifiroam test skipped"
+          sh scripts/tests/test-gwrt-socinfo.sh
 
       - name: Build firmware
         id: build_firmware
@@ -209,6 +208,30 @@ jobs:
             REVISION="$(git rev-parse --short HEAD)" \
             CONFIG_VERSION_DIST=GWRT \
             CONFIG_VERSION_NUMBER="$VER" 2>&1 | tee -a logs/build.log
+
+      # wifiroam 的回归需要目标架构的 ucode + UCI，只能等固件编译出 staging
+      # rootfs 后用 qemu-user 跑（编译前的 runner 上没有 aarch64 ucode）。
+      - name: Test wifiroam helpers (qemu)
+        run: |
+          set -euo pipefail
+          # qemu-user-static 只提供 qemu-aarch64-static，回归脚本找的是 qemu-aarch64
+          if ! command -v qemu-aarch64 >/dev/null 2>&1; then
+            sudo apt-get update -y -o Acquire::Retries=5
+            sudo apt-get install -y -o Acquire::Retries=5 qemu-user-static qemu-user
+          fi
+          if ! command -v qemu-aarch64 >/dev/null 2>&1 && [ -x /usr/bin/qemu-aarch64-static ]; then
+            sudo ln -sf /usr/bin/qemu-aarch64-static /usr/local/bin/qemu-aarch64
+          fi
+          if ! command -v qemu-aarch64 >/dev/null 2>&1; then
+            echo "::error::qemu-aarch64 unavailable, cannot run wifiroam regression"
+            exit 1
+          fi
+          sysroot="$(ls -d build_dir/target-aarch64_*/root-* 2>/dev/null | head -1)"
+          if [ -z "$sysroot" ] || [ ! -x "$sysroot/usr/bin/ucode" ]; then
+            echo "::error::no aarch64 staging root with usr/bin/ucode, cannot run wifiroam regression"
+            exit 1
+          fi
+          GWRT_TEST_SYSROOT="$PWD/$sysroot" python3 scripts/tests/test-gwrt-wifiroam.py
 
       - name: Verify image checksums
         run: |
@@ -266,4 +289,5 @@ jobs:
           sha256sum release/* > release/sbe1v1k-${{ env.VER }}.sha256sums
           gh release create "gwrt-sbe1v1k-${{ env.VER }}" release/* \
             --title "GWRT SBE1V1K ${{ env.VER }}" \
-            --notes "SBE1V1K (Askey RTQ7300T, IPQ9570 eMMC) build: Honk v0.1.0-beta.6 (Doona Lite), mesh backhaul, bandix, ttyd."
+            --notes "SBE1V1K (Askey RTQ7300T, IPQ9570 eMMC) build: Honk v0.1.0-beta.6 (Doona Lite), mesh backhaul, bandix, ttyd." \
+            || gh release upload "gwrt-sbe1v1k-${{ env.VER }}" release/* --clobber

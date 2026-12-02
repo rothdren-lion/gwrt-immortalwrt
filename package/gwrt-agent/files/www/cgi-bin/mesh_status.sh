@@ -13,10 +13,16 @@ STATUS="$(ubus -t 3 call wifiroam status 2>/dev/null)"
 ROLE="$(printf '%s' "$STATUS" | jsonfilter -e '@.role' 2>/dev/null)"
 case "$ROLE" in
 cap|sap|unconfigured)
-	LAN="$(ubus -t 3 call network.interface.lan status 2>/dev/null)"
+	MODE="$(printf '%s' "$STATUS" | jsonfilter -e '@.mesh_mode' 2>/dev/null)"
+	case "$MODE" in wireless) IFACE=gwrt_mesh ;; *) IFACE=lan ;; esac
+	LAN="$(ubus -t 3 call "network.interface.$IFACE" status 2>/dev/null)"
 	IP4="$(printf '%s' "$LAN" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)"
 	IP6="$(printf '%s' "$LAN" | jsonfilter -e '@["ipv6-address"][0].address' 2>/dev/null)"
-	APMODE=0; [ -f /etc/gwrt-apmode.state ] && APMODE=1
+	APMODE=0
+	case "$MODE" in
+		wired|wireless|wired_pending|search|recover) APMODE=1 ;;
+		'') [ ! -f /etc/gwrt-apmode.state ] || APMODE=1 ;;
+	esac
 	TMP="$(mktemp -d /tmp/gwrt-mesh-status.XXXXXX)" || { echo '{"available":false}'; exit 1; }
 	trap 'rm -rf "$TMP"' EXIT
 	ubus -t 3 call wifiroam discover >"$TMP/discover" 2>/dev/null

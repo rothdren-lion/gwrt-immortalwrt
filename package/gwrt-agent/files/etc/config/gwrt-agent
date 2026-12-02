@@ -1,8 +1,9 @@
 
 config agent 'main'
-	option endpoint 'https://op.gwrt.uk'
+	# 默认走外网 IPv6 入口；v6 不可时不立即切回 op.gwrt.uk。
+	option endpoint 'https://op6.gwrt.uk:8443'
 	# 优先 IPv6 直连；失败回退 endpoint，60 秒后重新尝试直连。
-	# 官方 endpoint 自动使用 https://op6.gwrt.uk:8443，保留旧配置升级同样生效。
+	# 保留旧配置（op.gwrt.uk）会在 shim 端自动映射到 op6.gwrt.uk:8443。
 	option prefer_ipv6 '1'
 	# 自建服务可显式配置自己的 IPv6 HTTPS 入口：
 	# option endpoint_ipv6 'https://your-ipv6-host:8443'
@@ -15,3 +16,5 @@ config agent 'main'
 	#   local_token= 本机随机
 	# 生成后自动重新注册（服务端出现独立设备记录）。
 	option hardware_id 'HW-b075f4d903f9d9835d136a5595118216'
+# 1=启用 agent 自动更新（从 gwrt-control manifest 检查新版并 opkg install），0=关闭。
+option agent_auto_update '1'

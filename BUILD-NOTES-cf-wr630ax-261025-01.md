@@ -616,3 +616,48 @@ rax3000m    a63d9545ce8aff02
 - 这些机型共用同一套 mesh/插件/默认值；LED 由 `gwrt.mesh_led.leds=auto` 自动识别
   （有 blue:status 用蓝灯，否则 red+green）
 - 未上机验证（H3C/小米/CMCC 无硬件）；XINGLOO 已验证
+
+## 261029-01（构建失败，未发布）：WED 默认开启
+- 改动：`package/luci-app-turboacc/root/etc/config/turboacc` 默认 `hw_wed '0'→'1'`（注释同步到生成器）
+- 结果：`package/install` 失败 `Error 78`——`world[kernel=083ac3cc]` 但仓库只有 `kernel=93783fc`。
+- 根因：构建树被另一个目标（qualcommax/ipq60xx，cs07）的并发构建污染——
+  `staging_dir/target-aarch64_cortex-a53_musl/kernel.version` 是**按架构共享**的，
+  对方构建把它改写成 qualcommax 的 vermagic，而本机构建跳过 kernel 重编后直接沿用。
+  教训：**同一构建树不要并发跑两个 target 的构建**；串行等对方结束后再编。
+  （另：期间 pgrep 自匹配造成“还在跑”的误判，检查时以 `ps aux | grep make` 为准。）
+
+## 261029-02（已验证）：WED 默认开启 + 修复 WiFi 驱动 ABI 错配
+- 同 01 的 WED 改动，另在生成器里显式钉死 `PACKAGE_MAC80211_DEBUGFS=y` /
+  `PACKAGE_MAC80211_MESH=y`（与已知好的 261025-45 对齐，防止 defconfig 漂移）。
+- 背景：01 构建时 defconfig 把这两项翻成 unset，而 mac80211.ko 沿用旧包、
+  mt76 却按新配置重编 → 两者 ABI 不一致 → 真机 `mt798x-wmac probe failed with error -12`、
+  `iw dev` 为空、无 WiFi。已用 md5 交叉验证（45 vs 01 的 mt76/mt7915e/connac 均不同）。
+- 修复后重编的 02 与 45 的 mt76/mt7915e/connac **md5 完全一致**，mac80211 本就一致。
+- 真机验证（sysupgrade -n，全新默认配置）：
+  - 版本 `GWRT 261029-02`，`turboacc.config.hw_wed='1'`（开箱即有，无需手动改）
+  - `/sys/module/mt7915e/parameters/wed_enable` = `Y`，dmesg 有 WED WO firmware 加载
+  - `iw dev`：`GWRT_2.4G_2569` / `GWRT_5.2G_2569` 正常广播（另有 mesh 的 wwan STA）
+  - 温度：CPU 62°C / WiFi 48°C（刚启动 2 分钟；之前 45 在高负载下 76°C/61°C，仅供参考，
+    WED 主要降低 WiFi 转发时的 CPU 占用，不改变无 DVFS 的待机功耗）
+- 产物：`bin-mt7981-261029-02/`（sysupgrade + factory）
+
+## 261029-02（已验证）：WED 默认开启，全机型重编
+- 改动：`luci-app-turboacc` 默认配置 `hw_wed '0'→'1'`（生成器注释同步）；
+  生成器显式钉死 `PACKAGE_MAC80211_DEBUGFS=y` + `PACKAGE_MAC80211_MESH=y`（与 45 对齐）。
+- 261029-01 失败复盘：①与 qualcommax 构建并发同树，共享的
+  `staging_dir/target-aarch64_cortex-a53_musl/kernel.version` 被改写成对方 vermagic，
+  导致 `package/install` Error 78；②defconfig 漂移丢了 DEBUGFS/MESH，
+  mac80211.ko 沿用旧包而 mt76 按新配置重编 → ABI 不一致 →
+  真机 `mt798x-wmac probe failed with error -12`、无 WiFi。
+  修复：串行构建 + 强制重编 mac80211/mt76；02 的 mt76/mt7915e/connac 与 45 md5 完全一致。
+- 真机验证（sysupgrade -n）：版本 `GWRT 261029-02`，开箱 `hw_wed='1'`，
+  `wed_enable=Y`，WED WO firmware 正常加载，无线 `GWRT_2.4G_2569`/`GWRT_5.2G_2569` 正常，
+  CPU 62°C / WiFi 48°C（启动初期）。
+- 产物：`bin-mt7981-261029-02/`（8 个 profile；360T7 已拆包验证 hw_wed=1 且驱动与 45 一致）
+```
+wr630ax      dc984b655a44e259 / 512m 5ad5eebbffc2fb85
+360t7        c93176af25200815 / ubi 8d36a36a751475f9
+h3c nx30pro  ea750e35a727cef7
+ax3000t      9a505ad73fdf2fc1 / ubootmod 14ba3c7e938f2706
+rax3000m     2d314f1dc03ca69e
+```

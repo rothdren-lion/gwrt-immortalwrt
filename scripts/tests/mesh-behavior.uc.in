@@ -1,16 +1,11 @@
 import * as mfs from "fs";
 import * as muc from "uci";
 import { sha256 } from "digest";
-let test_dir = "/tmp/gwrt-mesh-verify-" + time();
-mfs.mkdir(test_dir); mfs.mkdir(test_dir + "/state");
-function mapped(path) {
- if (path == "/etc/config/wireless") return test_dir + "/wireless";
- if (path == "/etc/gwrt-wireless-orig") return test_dir + "/wireless-orig";
- return path;
-}
-let fs = { readfile: function(p) { return mfs.readfile(mapped(p)); },
- access: function(p) { return mfs.access(mapped(p)); },
- writefile: function(p, d) { return mfs.writefile(mapped(p), d); } };
+import * as mesh from "./mesh-state.uc";
+import * as front from "./mesh-fronthaul.uc";
+let test_dir = "@FIXTURE@";
+mfs.mkdir(test_dir + "/state"); mfs.mkdir(test_dir + "/run");
+mfs.writefile(test_dir + "/controller", "");
 let uci = { cursor: function() { return muc.cursor(test_dir, test_dir + "/state"); } };
 let reloads = 0, requests = [], test_clients = {};
 let uloop = { process: function(path, args) { reloads++; } };
@@ -42,7 +37,7 @@ function roam_key0(mac) { return substr(sha256(state.cfg.token + ":r0:" + macnor
 function roam_key1(mac) { return substr(sha256(state.cfg.token + ":r1:" + macnorm(mac)), 0, 32); }
 
 const BACKHAUL_SECTION = "wifiroam_bh";
-/* PRODUCTION:local_wireless_nat */
+/* PRODUCTION:wireless_relay */
 /* PRODUCTION:refresh_client_identity */
 /* PRODUCTION:apply_roam_local */
 
@@ -74,7 +69,7 @@ check(cached.ip == "192.168.9.108" && cached.hostname == "phone", "wired SAP cli
 cached = { ip: "192.168.3.107", hostname: "old-phone" };
 refresh_client_identity(cached, "aabbccddeeff", false,
  { aabbccddeeff: { ip: "192.168.9.108", hostname: "phone" } }, {}, {});
-check(cached.ip == "192.168.3.107" && cached.hostname == "old-phone", "wireless NAT client must preserve SAP-local lease");
+check(cached.ip == "192.168.3.107" && cached.hostname == "old-phone", "router-only client must preserve its local lease");
 printf("PASS: 9 live-lease identity cases\n");
 roam.ssids = ["test-ssid"];
 test_clients = { "020000000002": { type: "wifi", ifname: "phy0-ap0", ssid: "test-ssid", rssi: -80, connected_time: 100 } };
@@ -91,6 +86,7 @@ steer_tick(); check(length(requests) == 0, "stale peer must not steer");
 state.peers["020000000003"].last_seen = time(); state.peers["020000000003"].authed = false;
 steer_tick(); check(length(requests) == 0, "unauthenticated peer must not steer");
 state.cfg.role = "sap";
+mfs.writefile(test_dir + "/run/phase", "wired 0 198.51.100.2");
 state.link = { authed: true, last_pong: time() };
 state.roster = { aps: [{ id: "020000000003", online: true, uplink: { type: "wired" }, ssids: ["test-ssid"] }] };
 steer_tick(); check(length(requests) == 1, "SAP can use fresh CAP roster");
@@ -103,13 +99,12 @@ steer_tick(); check(length(requests) == 0, "wireless NAT target must not steer")
 state.cfg.role = "cap"; state.peers["020000000003"].authed = true; state.peers["020000000003"].info.uplink.type = "wireless";
 steer_tick(); check(length(requests) == 0, "CAP must exclude wireless NAT peer target");
 state.cfg.role = "sap";
-let nc = uci.cursor(); nc.load("wireless"); nc.set("wireless", "wifiroam_bh", "wifi-iface"); nc.set("wireless", "wifiroam_bh", "mode", "sta"); nc.set("wireless", "wifiroam_bh", "network", "wwan"); nc.set("wireless", "wifiroam_bh", "disabled", "0"); nc.commit("wireless");
+mfs.writefile(test_dir + "/run/phase", "wireless 0 198.51.100.2");
 state.roster.aps[0].uplink.type = "wired";
-steer_tick(); check(length(requests) == 0, "wireless NAT SAP must not steer clients across networks");
+steer_tick(); check(length(requests) == 0, "wireless relay SAP must not actively redirect clients");
 roam.r_fast = true; roam.ssids = ["changed-ssid"];
 apply_roam_local(roam, []);
-nc = uci.cursor(); nc.load("wireless"); check(nc.get("wireless", "default_radio0", "ieee80211r") == null, "wireless NAT SAP must not enable FT");
-printf("PASS: 14 steering/NAT/FT safety cases\n");
-for (let p in mfs.glob(test_dir + "/*")) { if (p != test_dir + "/state") mfs.unlink(p); }
-for (let p in mfs.glob(test_dir + "/state/*")) mfs.unlink(p);
-mfs.rmdir(test_dir + "/state"); mfs.rmdir(test_dir);
+let nc = uci.cursor(); nc.load("wireless");
+check(nc.get("wireless", "default_radio0", "ft_over_ds") == "0", "wireless relay disables FT over the distribution system");
+check(index(mfs.readfile(test_dir + "/wireless"), "ft_over_ds") < 0, "satellite FT settings are temporary");
+printf("PASS: 14 steering/relay/FT safety cases\n");

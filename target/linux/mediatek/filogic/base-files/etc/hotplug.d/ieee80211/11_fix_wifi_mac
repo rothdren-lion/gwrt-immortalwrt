@@ -163,7 +163,6 @@ case "$board" in
 	jdcloud,re-cp-03)
 		[ "$PHYNBR" = "1" ] && mmc_get_mac_binary factory 0xa > /sys${DEVPATH}/macaddress
 		;;
-	clx,s20l|\
 	clx,s20p)
 		addr=$(mmc_get_mac_binary factory 0x4)
 		[ "$PHYNBR" = "0" ] && $addr > /sys${DEVPATH}/macaddress
@@ -261,9 +260,18 @@ case "$board" in
 		[ "$PHYNBR" = "1" ] && macaddr_setbit_la $hw_mac_addr > /sys${DEVPATH}/macaddress
 		;;
 	qihoo,360t7)
-		addr=$(mtd_get_mac_ascii factory lanMac)
-		[ "$PHYNBR" = "0" ] && macaddr_add $addr 2 > /sys${DEVPATH}/macaddress
-		[ "$PHYNBR" = "1" ] && macaddr_add $addr 3 > /sys${DEVPATH}/macaddress
+		addr=$(mtd_get_mac_ascii Factory lanMac)
+		case "$addr" in
+			[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F])
+				[ $((0x${addr%%:*} & 1)) -eq 0 ] &&
+					[ "$addr" != "00:00:00:00:00:00" ] || exit 0
+				if [ "$PHYNBR" = "0" ]; then
+					macaddr_add "$addr" 2 > /sys${DEVPATH}/macaddress
+				elif [ "$PHYNBR" = "1" ]; then
+					macaddr_add "$addr" 3 > /sys${DEVPATH}/macaddress
+				fi
+				;;
+		esac
 		;;
 	routerich,ax3000|\
 	routerich,ax3000-ubootmod|\

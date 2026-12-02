@@ -36,8 +36,9 @@ define Package/gwrt-device-defaults/install
 	$(INSTALL_BIN) ./files/94_gwrt-invalid-mac $(1)/etc/uci-defaults/94_gwrt-invalid-mac
 	$(INSTALL_BIN) ./files/94_gwrt-360t7-factory-mac $(1)/etc/uci-defaults/94_gwrt-360t7-factory-mac
 	$(INSTALL_BIN) ./files/94_gwrt-lan-ip $(1)/etc/uci-defaults/94_gwrt-lan-ip
-	$(INSTALL_BIN) ./files/95_gwrt-wifi-compat $(1)/etc/uci-defaults/95_gwrt-wifi-compat
 	$(INSTALL_BIN) ./files/95_gwrt-wifi-defaults $(1)/etc/uci-defaults/95_gwrt-wifi-defaults
+	$(INSTALL_BIN) ./files/95_gwrt-wifi-region $(1)/etc/uci-defaults/95_gwrt-wifi-region
+	$(INSTALL_BIN) ./files/gwrt-wifi-recover $(1)/etc/init.d/gwrt-wifi-recover
 # 预置离线 apk：wifiroam 三件是纯脚本，全架构通用，常装；
 # ucode-mod-socket 仅 aarch64 目标附带（mipsel 等由 ucode 包直接编入固件）。
 	$(INSTALL_BIN) ./files/96_gwrt-preset-apk $(1)/etc/uci-defaults/96_gwrt-preset-apk
@@ -48,6 +49,7 @@ define Package/gwrt-device-defaults/install
 	$(INSTALL_BIN) ./files/99_gwrt-services-off $(1)/etc/uci-defaults/99_gwrt-services-off
 	$(INSTALL_BIN) ./files/99_gwrt-led-defaults $(1)/etc/uci-defaults/99_gwrt-led-defaults
 	$(INSTALL_BIN) ./files/gwrt-ssid-name $(1)/usr/libexec/gwrt-ssid-name
+	$(INSTALL_BIN) ./files/gwrt-wifi-ssid.init $(1)/etc/init.d/gwrt-wifi-ssid
 	$(INSTALL_BIN) ./files/gwrt-ss01-firstboot $(1)/usr/libexec/gwrt-ss01-firstboot
 	$(INSTALL_DATA) ./files/apk/luci-app-wifiroam-*.apk ./files/apk/luci-i18n-wifiroam-*.apk ./files/apk/wifiroam-*.apk $(1)/usr/share/gwrt/apk/
 ifneq ($(findstring aarch64,$(ARCH)),)
@@ -55,10 +57,6 @@ ifneq ($(findstring aarch64,$(ARCH)),)
 endif
 	$(INSTALL_BIN) ./files/gwrt-wifiroam-autopair $(1)/usr/libexec/gwrt-wifiroam-autopair
 	$(INSTALL_BIN) ./files/gwrt-wifiroam-autopair.init $(1)/etc/init.d/gwrt-wifiroam-autopair
-	$(INSTALL_BIN) ./files/gwrt-wifi-late $(1)/usr/libexec/gwrt-wifi-late
-	$(INSTALL_BIN) ./files/gwrt-wifi-late.init $(1)/etc/init.d/gwrt-wifi-late
-	$(INSTALL_DIR) $(1)/etc/rc.d
-	$(LN) ../init.d/gwrt-wifi-late $(1)/etc/rc.d/S99gwrt-wifi-late
 	$(INSTALL_DATA) ./files/wifiroam/*.js $(1)/usr/share/gwrt/wifiroam/
 	$(INSTALL_DATA) ./files/wifiroam/*.uc ./files/wifiroam/wifiroam.css \
 		./files/wifiroam/backhaul-acl.json $(1)/usr/share/gwrt/wifiroam/

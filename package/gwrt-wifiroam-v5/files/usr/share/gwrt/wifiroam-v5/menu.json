@@ -63,5 +63,11 @@
     "luci-app-wifiroam"
    ]
   }
+ },
+ "admin/services/wifiroam/backhaul": {
+  "title": "回传切换",
+  "order": 50,
+  "action": { "type": "view", "path": "wifiroam/backhaul" },
+  "depends": { "acl": [ "luci-app-wifiroam-mesh" ] }
  }
 }

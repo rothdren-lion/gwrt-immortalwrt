@@ -147,10 +147,6 @@ def main():
             # （nss-dp/ssdk/ECM）依赖 ess-switch 节点，DSA 板上 probe 不了。
             require(not re.search(r'/(?:qca-nss-dp|qca-ssdk|qca-nss-ecm)\.ko(?:\s|$|\.)', listing),
                     'wired NSS/SSDK modules present in DSA image')
-            require(re.search(r'/nss-wifi-drv\.ko(?:\s|$|\.)', listing), 'missing NSS WiFi dataplane driver')
-            require(re.search(r'/qca-nss0-retail-[0-9.]+?\.bin\s*$', listing, re.M), 'missing NSS WiFi firmware')
-            require(re.search(r'/etc/init\.d/nss-wifi\s*$', listing, re.M), 'missing nss-wifi service')
-            require(re.search(r'/etc/config/nss-wifi\s*$', listing, re.M), 'missing nss-wifi UCI config')
         else:
             for module in ('qca-nss-dp', 'qca-ssdk'):
                 require(re.search(r'/' + module + r'\.ko(?:\s|$|\.)', listing), 'missing NSS module: ' + module)

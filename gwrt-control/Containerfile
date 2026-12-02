@@ -1,8 +1,27 @@
-ARG BASE=localhost/gwrt-control:17.16
-FROM ${BASE}
-COPY --chmod=0644 server.py /app/server.py
-COPY --chmod=0644 static/app.js /app/static/app.js
-COPY --chmod=0644 static/index.html /app/static/index.html
-COPY --chmod=0644 static/style.css /app/static/style.css
-COPY static/updates/agent/ /app/static/updates/agent/
-COPY --chown=gwrt:gwrt BUILD_TIME /app/BUILD_TIME
+# gwrt-control 17.17 服务端 — podman 镜像（r08 主机 podman 部署）
+# 纯 Python 标准库，无 pip / 外部依赖；数据库与运行态目录挂卷，不烘焙进镜像。
+FROM python:3-slim
+
+WORKDIR /app
+
+# 非特权运行用户
+RUN useradd -r -s /usr/sbin/nologin gwrt 2>/dev/null || true
+
+COPY server.py geo.py /app/
+COPY static/ /app/static/
+COPY BUILD_TIME /app/BUILD_TIME
+
+# 数据库目录与 agent 更新目录；data 以卷挂载，保留既有数据
+RUN mkdir -p /app/data /app/static/updates/agent && \
+    chown -R gwrt:gwrt /app/data /app/static/updates/agent
+
+EXPOSE 8000
+
+ENV GWRT_HOST=0.0.0.0 \
+    GWRT_PORT=8000 \
+    GWRT_DB=/app/data/gwrt.sqlite3
+
+USER gwrt
+VOLUME ["/app/data"]
+
+CMD ["python3", "/app/server.py"]

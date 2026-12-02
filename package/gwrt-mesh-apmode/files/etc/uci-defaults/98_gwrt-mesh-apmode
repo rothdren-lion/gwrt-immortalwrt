@@ -1,10 +1,8 @@
 #!/bin/sh
 # mesh AP 模式默认值
 #
-# gwrt.mesh_apmode.enabled:
-#   1（默认）= 组网成功后自动切成真 AP（关本机 DHCP、LAN 取主路由地址、
-#              有线回传时把 WAN 并进 br-lan）
-#   0         = 永远保持普通路由（192.168.3.3）
+# 开启配对从 AP 的回传控制器。搜索 / 临时路由默认 120 / 60 秒，
+# 可在无线漫游的「回传切换」页面修改。
 
 [ -f /etc/config/gwrt ] || touch /etc/config/gwrt
 uci -q get gwrt.mesh_apmode >/dev/null 2>&1 || {

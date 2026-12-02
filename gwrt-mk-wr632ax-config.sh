@@ -104,6 +104,13 @@ for p in \
 	add_pkg "$p"
 done
 
+echo "[wr632ax] GWRT 基础默认值（无线策略 / 地区 / 首启）:"
+for p in \
+	gwrt-wifi-defaults \
+	gwrt-device-defaults ; do
+	add_pkg "$p"
+done
+
 echo "[wr632ax] GWRT 广告拦截（电视 + 国内通用, 纯文本规则库）:"
 for p in \
 	gwrt-tv-adblock \

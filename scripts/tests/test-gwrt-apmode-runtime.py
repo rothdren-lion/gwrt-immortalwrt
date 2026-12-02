@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = (ROOT / "package/gwrt-mesh-apmode/files/usr/libexec/gwrt-mesh-apmode").read_text()
+SOURCE = (ROOT / "package/gwrt-mesh-apmode/files/usr/share/gwrt/mesh-apmode/ft.sh").read_text()
 
 
 def function(name):
@@ -29,6 +29,7 @@ for fail in (False, True):
         code += r'''
 log() { :; }
 sleep() { :; }
+wifi_present() { return 0; }
 uci() { printf '%s\n' wireless.radio0=wifi-device wireless.radio1=wifi-device; }
 jsonfilter() { case "$*" in *radio0*) echo phy0-ap0 ;; *radio1*) echo phy1-ap0 ;; esac; }
 ubus() {
