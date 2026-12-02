@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Validate the four-model IPQ60xx Honk + EasyTier + DDNS build."""
+
+import argparse
+from pathlib import Path
+import re
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DEVICES = (
+    "jdcloud_re-ss-01",
+    "jdcloud_re-cs-07",
+    "link_nn6000-v2",
+    "redmi_ax5-jdcloud",
+)
+
+REQUIRED_PACKAGES = {
+    "honk",
+    "luci-app-honk",
+    "luci-lib-daeuniverse",
+    "vmlinux-btf-builtin",
+    "easytier",
+    "luci-app-easytier",
+    "luci-i18n-easytier-zh-cn",
+    "ddns-scripts",
+    "ddns-scripts-services",
+    "luci-app-ddns",
+    "luci-i18n-ddns-zh-cn",
+    "gwrt-agent",
+    "gwrt-device-defaults",
+    "gwrt-mesh-apmode",
+    "gwrt-mesh-led",
+}
+
+FORBIDDEN_PACKAGES = {
+    "3proxy",
+    "dae",
+    "daed",
+    "dnscrypt-proxy",
+    "dnscrypt-proxy2",
+    "hysteria",
+    "luci-app-daed",
+    "luci-app-homeproxy",
+    "luci-app-openclash",
+    "luci-app-passwall",
+    "luci-app-ssr-plus",
+    "luci-app-v2raya",
+    "microsocks",
+    "naiveproxy",
+    "privoxy",
+    "proxychains-ng",
+    "shadowsocks-rust-sslocal",
+    "sing-box",
+    "trojan",
+    "tuic-client",
+    "v2ray-core",
+    "v2raya",
+    "xray-core",
+}
+
+PER_DEVICE = {
+    "jdcloud_re-ss-01": {
+        "present": {"ipq-wifi-jdcloud_re-ss-01", "kmod-qca-nss-dp", "gwrt-wifiroam-v5"},
+        "absent": set(),
+    },
+    "jdcloud_re-cs-07": {
+        "present": {"kmod-qca-ppe", "kmod-qca-edma"},
+        "absent": {"wpad-openssl", "kmod-ath11k-ahb", "kmod-qca-nss-dp"},
+    },
+    "link_nn6000-v2": {
+        "present": {"ipq-wifi-link_nn6000", "kmod-qca-ppe", "kmod-qca-edma"},
+        "absent": {"kmod-qca-nss-dp"},
+    },
+    "redmi_ax5-jdcloud": {
+        "present": {"ipq-wifi-redmi_ax5-jdcloud", "kmod-qca-nss-dp"},
+        "absent": set(),
+    },
+}
+
+
+def fail(message: str) -> None:
+    raise SystemExit(f"ERROR: {message}")
+
+
+def package_symbols(config: str) -> dict[str, str]:
+    return {
+        name: value
+        for name, value in re.findall(r"^CONFIG_PACKAGE_([^=]+)=(.*)$", config, re.M)
+    }
+
+
+def validate_config(path: Path) -> None:
+    config = path.read_text()
+    packages = package_symbols(config)
+
+    if "CONFIG_TARGET_MULTI_PROFILE=y" not in config:
+        fail("CONFIG_TARGET_MULTI_PROFILE is not enabled")
+    if "CONFIG_TARGET_PER_DEVICE_ROOTFS=y" not in config:
+        fail("CONFIG_TARGET_PER_DEVICE_ROOTFS is not enabled")
+    if re.search(r"^CONFIG_TARGET_PROFILE=", config, re.M):
+        fail("single TARGET_PROFILE must not be set in a multi-profile config")
+
+    for device in DEVICES:
+        if f"CONFIG_TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_{device}=y" not in config:
+            fail(f"device {device} is not selected")
+
+    for name in REQUIRED_PACKAGES:
+        if packages.get(name) != "y":
+            fail(f"required package is not enabled: {name}")
+
+    for name in FORBIDDEN_PACKAGES:
+        if packages.get(name) == "y":
+            fail(f"proxy package must not be enabled: {name}")
+
+    for name in ("kmod-qca-ppe", "kmod-qca-edma"):
+        if packages.get(name) != "y":
+            fail(f"PPE/EDMA package is not enabled: {name}")
+    for name, value in packages.items():
+        if value == "y" and name.startswith(
+            ("kmod-qca-nss", "kmod-qca-ssdk", "kmod-nss-", "nss-firmware", "nss-eip-firmware")
+        ):
+            fail(f"NSS/SSDK must be device-scoped, but is global: {name}")
+
+    for device, rules in PER_DEVICE.items():
+        symbol = f"CONFIG_TARGET_DEVICE_PACKAGES_qualcommax_ipq60xx_DEVICE_{device}="
+        match = re.search(rf"^{re.escape(symbol)}(.*)$", config, re.M)
+        if not match:
+            fail(f"missing per-device package list for {device}")
+        selected = set(match.group(1).strip().strip('"').split())
+        missing = rules["present"] - selected
+        if missing:
+            fail(f"{device} is missing device packages: {sorted(missing)}")
+
+    print(f"Config OK: 4 IPQ60xx devices, Honk/EasyTier/DDNS, PPE scoping ({path})")
+
+
+def manifest_packages(path: Path) -> set[str]:
+    names = set()
+    for line in path.read_text(errors="replace").splitlines():
+        if " - " in line:
+            names.add(line.split(" - ", 1)[0].strip())
+    return names
+
+
+def validate_manifests(directory: Path) -> None:
+    manifests = {path.name: path for path in directory.glob("*.manifest")}
+    if not manifests:
+        fail(f"no manifests found under {directory}")
+
+    for device, rules in PER_DEVICE.items():
+        matches = [path for name, path in manifests.items() if device in name]
+        if len(matches) != 1:
+            fail(f"expected exactly one manifest for {device}, found {len(matches)}")
+        packages = manifest_packages(matches[0])
+        missing = (REQUIRED_PACKAGES | rules["present"]) - packages
+        if missing:
+            fail(f"{matches[0].name} is missing: {sorted(missing)}")
+        unexpected = rules["absent"] & packages
+        if unexpected:
+            fail(f"{matches[0].name} must not contain: {sorted(unexpected)}")
+        if device == "redmi_ax5-jdcloud" and "ath11k-firmware-ipq6018" not in packages:
+            fail("AX5 manifest is missing ath11k-firmware-ipq6018")
+
+    print(f"Manifests OK: {len(DEVICES)} device images verified ({directory})")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("config", type=Path, nargs="?", default=ROOT / ".config")
+    parser.add_argument("--manifests", type=Path)
+    args = parser.parse_args()
+
+    validate_config(args.config)
+    if args.manifests:
+        validate_manifests(args.manifests)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

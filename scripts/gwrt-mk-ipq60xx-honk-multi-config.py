@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""Generate the four-model IPQ60xx Honk + EasyTier + DDNS configuration.
+
+Devices: SS-01, CS-07, Link NN6000 v2 and Redmi AX5 JDCloud.
+The application selection starts from the deployed SS-01 seed, removes every
+other proxy engine and enables the same Honk/EasyTier stack used by the
+dedicated SS-01 build.
+"""
+
+from pathlib import Path
+import re
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "config.ss01-261101-01-nss"
+
+DEVICES = (
+    "jdcloud_re-ss-01",
+    "jdcloud_re-cs-07",
+    "link_nn6000-v2",
+    "redmi_ax5-jdcloud",
+)
+
+PROXY_NAMES = {
+    "3proxy",
+    "dae",
+    "dae-geoip",
+    "dae-geosite",
+    "daed",
+    "daed-geoip",
+    "daed-geosite",
+    "dnscrypt-proxy",
+    "dnscrypt-proxy2",
+    "hysteria",
+    "gwrt-ssr-plus-luci",
+    "luci-app-dae",
+    "luci-app-daed",
+    "luci-app-homeproxy",
+    "luci-app-openclash",
+    "luci-app-passwall",
+    "luci-app-privoxy",
+    "luci-app-ssr-plus",
+    "luci-app-v2raya",
+    "luci-i18n-daed-zh-cn",
+    "luci-i18n-homeproxy-zh-cn",
+    "luci-i18n-openclash-zh-cn",
+    "luci-i18n-passwall-zh-cn",
+    "luci-i18n-ssr-plus-zh-cn",
+    "luci-i18n-v2raya-zh-cn",
+    "microsocks",
+    "naiveproxy",
+    "ohybridproxy",
+    "privoxy",
+    "proxychains-ng",
+    "shadowsocks-rust-sslocal",
+    "shadowsocks-rust-ssmanager",
+    "shadowsocks-rust-ssserver",
+    "shadowsocks-rust-ssservice",
+    "shadowsocks-rust-ssurl",
+    "sing-box",
+    "sing-box-tiny",
+    "trojan",
+    "tuic-client",
+    "tuic-server",
+    "v2ray-core",
+    "v2raya",
+    "v2ray-plugin",
+    "xray-core",
+    "xray-plugin",
+}
+
+# NSS owns the switch/EDMA path on SS-01 and AX5. CS-07 and NN6000 use the
+# in-tree IPQ6018 PPE/EDMA DSA path, so the NSS/SSDK modules stay out of their
+# images (the CS-07 image definition also negates the subtarget defaults).
+NSS_PACKAGES = (
+    "kmod-nss-wifi-drv",
+    "kmod-qca-nss-dp",
+    "kmod-qca-nss-drv",
+    "kmod-qca-nss-drv-bridge-mgr",
+    "kmod-qca-nss-drv-vlan-mgr",
+    "kmod-qca-nss-ecm",
+    "kmod-qca-ssdk",
+    "nss-eip-firmware",
+    "nss-firmware",
+    "nss-firmware-ipq60xx",
+)
+
+PER_DEVICE_PACKAGES = {
+    "jdcloud_re-ss-01": (
+        *NSS_PACKAGES,
+        "ipq-wifi-jdcloud_re-ss-01",
+        "gwrt-wifiroam-v5",
+    ),
+    "jdcloud_re-cs-07": (
+        "-kmod-qca-nss-ecm",
+        "-kmod-qca-nss-drv",
+        "-kmod-qca-nss-drv-bridge-mgr",
+        "kmod-qca-ppe",
+        "kmod-qca-edma",
+    ),
+    "link_nn6000-v2": (
+        "-kmod-qca-nss-ecm",
+        "-kmod-qca-nss-drv",
+        "-kmod-qca-nss-drv-bridge-mgr",
+        "ipq-wifi-link_nn6000",
+        "kmod-fs-f2fs",
+        "f2fs-tools",
+        "kmod-qca-ppe",
+        "kmod-qca-edma",
+    ),
+    "redmi_ax5-jdcloud": (
+        *NSS_PACKAGES,
+        "ipq-wifi-redmi_ax5-jdcloud",
+    ),
+}
+
+DDNS_PACKAGES = (
+    "ddns-scripts",
+    "ddns-scripts-services",
+    "ddns-scripts-aliyun",
+    "ddns-scripts-cloudflare",
+    "ddns-scripts-dnspod",
+    "ddns-scripts-dnspod-v3",
+    "ddns-scripts-huaweicloud",
+    "luci-app-ddns",
+    "luci-i18n-ddns-zh-cn",
+)
+
+
+def package_is_proxy(name: str) -> bool:
+    return (
+        name in PROXY_NAMES
+        or name.startswith(("luci-app-passwall-", "luci-app-passwall_", "luci-i18n-passwall-"))
+        or name.startswith(("luci-app-openclash-", "luci-app-openclash_", "luci-i18n-openclash-"))
+        or name.startswith(("luci-app-ssr-plus-", "luci-app-ssr-plus_", "luci-i18n-ssr-plus-"))
+    )
+
+
+def set_value(source: str, name: str, value: str | None) -> str:
+    line = f"# CONFIG_{name} is not set" if value is None else f"CONFIG_{name}={value}"
+    pattern = re.compile(
+        rf"^(?:CONFIG_{re.escape(name)}=.*|# CONFIG_{re.escape(name)} is not set)$",
+        re.M,
+    )
+    source, count = pattern.subn(line, source)
+    if not count:
+        source += line + "\n"
+    return source
+
+
+def drop_value(source: str, name: str) -> str:
+    pattern = re.compile(
+        rf"^(?:CONFIG_{re.escape(name)}=.*|# CONFIG_{re.escape(name)} is not set)\n",
+        re.M,
+    )
+    return pattern.sub("", source)
+
+
+def main() -> int:
+    version = sys.argv[1] if len(sys.argv) == 2 else "261203-01"
+    if not re.fullmatch(r"\d{6}-\d{2}", version):
+        raise SystemExit("usage: gwrt-mk-ipq60xx-honk-multi-config.py [YYMMDD-NN]")
+
+    source = SOURCE.read_text()
+
+    # Remove every alternative proxy engine; Honk/EasyTier are added below.
+    for name in re.findall(r"^CONFIG_PACKAGE_([^=]+)=y$", source, re.M):
+        if package_is_proxy(name):
+            source = set_value(source, "PACKAGE_" + name, None)
+
+    for name in (
+        "easytier",
+        "luci-app-easytier",
+        "luci-i18n-easytier-zh-cn",
+        "honk",
+        "luci-app-honk",
+        "luci-lib-daeuniverse",
+        "vmlinux-btf-builtin",
+    ):
+        source = set_value(source, "PACKAGE_" + name, "y")
+    source = set_value(source, "EASYTIER_INCLUDE_WEBCONSOLE", "y")
+
+    for name in (
+        "KERNEL_DEBUG_INFO",
+        "KERNEL_DEBUG_INFO_BTF",
+        "KERNEL_CGROUP_BPF",
+        "PACKAGE_kmod-sched-core",
+        "PACKAGE_kmod-sched-bpf",
+        "PACKAGE_kmod-veth",
+        "PACKAGE_kmod-nft-core",
+        "PACKAGE_kmod-nft-queue",
+        "PACKAGE_kmod-nfnetlink-queue",
+        "PACKAGE_kmod-nf-conntrack",
+    ):
+        source = set_value(source, name, "y")
+
+    # DDNS: classic LuCI dynamic DNS with the common Chinese/global providers.
+    for name in DDNS_PACKAGES:
+        source = set_value(source, "PACKAGE_" + name, "y")
+
+    # Multi-profile build: one rootfs per device, four device images.
+    source = set_value(source, "TARGET_MULTI_PROFILE", "y")
+    source = set_value(source, "TARGET_PER_DEVICE_ROOTFS", "y")
+    source = set_value(source, "TARGET_ALL_PROFILES", None)
+    source = drop_value(source, "TARGET_PROFILE")
+    for symbol in re.findall(r"^CONFIG_(TARGET_(?:DEVICE_)?\S*DEVICE_\S+)=y$", source, re.M):
+        if symbol == "TARGET_PER_DEVICE_ROOTFS":
+            continue
+        source = set_value(source, symbol, None)
+    for device in DEVICES:
+        source = set_value(source, f"TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_{device}", "y")
+
+    # Drop the SS-01-only default board file from the global selection; each
+    # wireless device gets its own ipq-wifi package through DEVICE_PACKAGES.
+    source = set_value(source, "PACKAGE_ipq-wifi-jdcloud_re-ss-01", None)
+    source = set_value(source, "PACKAGE_gwrt-wifiroam-v5", None)
+
+    # NSS/SSDK modules are selected per device; CS-07 and NN6000 use PPE/EDMA.
+    for name in re.findall(r"^CONFIG_PACKAGE_([^=]+)=y$", source, re.M):
+        if name.startswith(
+            ("kmod-qca-nss", "kmod-qca-ssdk", "kmod-nss-", "nss-firmware", "nss-eip-firmware")
+        ):
+            source = set_value(source, "PACKAGE_" + name, None)
+    for name in ("kmod-qca-ppe", "kmod-qca-edma"):
+        source = set_value(source, "PACKAGE_" + name, "y")
+
+    for device, packages in PER_DEVICE_PACKAGES.items():
+        value = " ".join(packages)
+        source = set_value(
+            source,
+            f"TARGET_DEVICE_PACKAGES_qualcommax_ipq60xx_DEVICE_{device}",
+            f'"{value}"',
+        )
+
+    source = set_value(source, "VERSION_NUMBER", f'"{version}"')
+    source = set_value(source, "PREINITOPT", "y")
+    source = set_value(source, "TARGET_PREINIT_IP", '"192.168.3.3"')
+    source = set_value(source, "TARGET_PREINIT_BROADCAST", '"192.168.3.255"')
+    source = set_value(source, "OVERRIDE_PKGS", '""')
+    source = set_value(source, "CS02_KERNEL_SIZE", '"12288k"')
+
+    (ROOT / ".config").write_text(source)
+    print(
+        "Generated four-model IPQ60xx Honk + EasyTier + DDNS configuration:",
+        version,
+    )
+    print("Devices:", ", ".join(DEVICES))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
