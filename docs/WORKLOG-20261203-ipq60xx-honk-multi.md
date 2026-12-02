@@ -19,7 +19,7 @@ SS-01 相同的 `ipq6018-ess-nss.dtsi` + `dp2..dp5` 拓扑（QCA8075 PHY 1–4 �
 
 ## 改动
 
-- 新增 `target/linux/qualcommax/dts/ipq6000-redmi-ax5-jdcloud.dts`
+- 新增 `target/linux/qualcommax/dts/ipq6000-ax5-jdcloud.dts`
 - `target/linux/qualcommax/image/ipq60xx.mk` 新增 `redmi_ax5-jdcloud`
   （`Device/FitImage` + `Device/EmmcImage`，KERNEL_SIZE 6144k，DTS config@cp03-c1）
 - 板级文件接入：01_leds、02_network（lan1 lan2 lan3 / wan）、11-ath11k-caldata

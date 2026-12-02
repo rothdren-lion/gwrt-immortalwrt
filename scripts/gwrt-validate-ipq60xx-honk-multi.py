@@ -158,8 +158,10 @@ def validate_manifests(directory: Path) -> None:
         unexpected = rules["absent"] & packages
         if unexpected:
             fail(f"{matches[0].name} must not contain: {sorted(unexpected)}")
-        if device == "redmi_ax5-jdcloud" and "ath11k-firmware-ipq6018" not in packages:
-            fail("AX5 manifest is missing ath11k-firmware-ipq6018")
+        if device == "redmi_ax5-jdcloud" and not (
+            {"ath11k-firmware-ipq6018", "ath11k-firmware-ipq6018-ddwrt"} & packages
+        ):
+            fail("AX5 manifest is missing the ath11k IPQ6018 firmware")
 
     print(f"Manifests OK: {len(DEVICES)} device images verified ({directory})")
 
