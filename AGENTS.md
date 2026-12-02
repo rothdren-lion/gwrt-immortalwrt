@@ -37,8 +37,10 @@ rtw89 AP firmware variant/8192xBE/8192xbe/factory-calibration/LED/RA/WFO
 CONFIG_RTL9617C_WIFI=y 生存、backports 出 CPTCFG_RTL9617C_WIFI=y 且
 rtw89_core.ko 含 wfo.o、六个 rtw89/ap-firmware apk 编出、kmod-rtl9617c-wfo
 kmod 段链接通过（仅 firmware 段缺 clang）。mac80211 侧同内容进 master
-（ab03116f，CI 的 master→package/ 同步层）。CI 46912318730。详见
-`docs/WORKLOG-20261202-rtl9617c-driver-update.md`。
+（ab03116f，CI 的 master→package/ 同步层）。CI 46912318730（run50）已
+success：25 步全绿，产物 gwrt-tyfza1-20261202-01 115,938,920 字节，
+sysupgrade sha d925c7b3a7e384e21d1e6db105f6ecb570728bb9d56391f5326ec32d386a2829。
+详见 `docs/WORKLOG-20261202-rtl9617c-driver-update.md`。
 
 2026-12-02 TYFZA1/RTL9617C CI 三连修：固件其实已编出（64g/64h 的 Build firmware
 成功，日志到 `make[2] package/index json_overview_image_info checksum`），红在编译后

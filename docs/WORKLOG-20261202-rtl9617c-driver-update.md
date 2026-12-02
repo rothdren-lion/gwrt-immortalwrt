@@ -139,17 +139,27 @@ run49（46844177413）在 Build firmware 红于：
 
 - run 46844177413（tyfza1-run49，ba0ed5d2）：其余步骤全绿，Build firmware
   红于 kmod-rtw89 缺失（见 §2.2），未产出镜像。
-- run 46912318730（tyfza1-run50，5ff8961d）：已触发，覆盖 run48/run49
-  全部成功步 + Wi-Fi/WFO 补全结果，监控 Build firmware →
-  Verify image checksums → Upload firmware artifact。
+- run 46912318730（tyfza1-run50，5ff8961d）：**success**（2026-12-02T17:04:13Z，
+  ~1h41m）。全程 25 步全绿：Generate TYFZA1 config 打出
+  rtw89/rtw89-pci/rtw89-8852ce/rtw89-8192xbe/rtl8192xbe-ap-firmware 选型，
+  Install build dependencies 装 clang 18（wfo pe-radio.bin 编译就绪），
+  Build firmware 出 vmlinux + 全部新包（pe-offload/pe-LuCI/wfo/wfo-firmware/
+  cane-fpga/fttr/fttr-LuCI/rtw89-ap-firmware），wifiroam qemu 四组 PASS，
+  Verify image checksums 全 `: OK`，Upload firmware artifact 成功。
+  产物 `gwrt-tyfza1-20261202-01`（115,938,920 字节，较 run48 增约 20 MB，
+  即 WiFi/PE/FTTR 栈）；sysupgrade
+  `d925c7b3a7e384e21d1e6db105f6ecb570728bb9d56391f5326ec32d386a2829`，
+  initramfs-recovery
+  `e2570259510db1af257525f6eb6261ff0291f9f0f15081861f46d98b2cffd990`；
+  本地留档 /tmp/tyfza1-run50/bin/targets/rtl9617c/generic/。
 
 ## 5. 回滚与边界
 
 - 回滚：git revert 5ff8961d ba0ed5d2 46e8ab68（master 侧 revert
   ab03116f）即可退回 31 补丁 + 旧 pon pin 状态；submodule 旧 pin
   内容未被覆盖。
-- 未验证边界：wfo-firmware 的 pe-radio.bin（clang）、Rust fttrd 二进制
-  无本地编译证据；lyq 654/655/656/747 未合入，dslite/6rd flowtable
+- 未验证边界：实机射频功能（8852CE/8192XBE 双芯片 AP、WFO/PE 卸载转发、
+  Cane FPGA 与 FTTR 控制器）未上机验证；lyq 654/655/656/747 未合入，dslite/6rd flowtable
   与部分 datapath 优化暂缺；qos-v2 未选入，QoS 仍走 v1。
 - master 侧只收 mac80211 侧改动（ab03116f）：分支 CI 的
   master→package/ 同步层只覆盖 package/；target/linux/rtl9617c
