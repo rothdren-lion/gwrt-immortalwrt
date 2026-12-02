@@ -214,9 +214,17 @@ jobs:
       - name: Test wifiroam helpers (qemu)
         run: |
           set -euo pipefail
+          # qemu-user-static 只提供 qemu-aarch64-static，回归脚本找的是 qemu-aarch64
           if ! command -v qemu-aarch64 >/dev/null 2>&1; then
             sudo apt-get update -y -o Acquire::Retries=5
-            sudo apt-get install -y -o Acquire::Retries=5 qemu-user-static
+            sudo apt-get install -y -o Acquire::Retries=5 qemu-user-static qemu-user
+          fi
+          if ! command -v qemu-aarch64 >/dev/null 2>&1 && [ -x /usr/bin/qemu-aarch64-static ]; then
+            sudo ln -sf /usr/bin/qemu-aarch64-static /usr/local/bin/qemu-aarch64
+          fi
+          if ! command -v qemu-aarch64 >/dev/null 2>&1; then
+            echo "::error::qemu-aarch64 unavailable, cannot run wifiroam regression"
+            exit 1
           fi
           sysroot="$(ls -d build_dir/target-aarch64_*/root-* 2>/dev/null | head -1)"
           if [ -z "$sysroot" ] || [ ! -x "$sysroot/usr/bin/ucode" ]; then
