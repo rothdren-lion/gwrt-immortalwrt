@@ -59,3 +59,10 @@ SS-01 相同的 `ipq6018-ess-nss.dtsi` + `dp2..dp5` 拓扑（QCA8075 PHY 1–4 �
   该覆写为历史遗留，已在 512m dtsi 内补上 reserved-memory 节点定义。
 - 本机用 linux-6.18.62 源码 + 0906 wifi 补丁 + repo files/include 头文件
   与 dtc 1.7.2 预编译四份 DTB，全部通过（SS-01/CS-07/NN6000 v2/AX5）。
+- 运行 46999722988（261203-03）：四份 DTB 全部通过，image 阶段失败：
+  `jdcloud_re-cs-07-uImage.itb is too big: 104205564 > 12582912`。
+  原因是 seed 打开 `CONFIG_TARGET_ROOTFS_INITRAMFS`，在 per-device rootfs
+  模式下 initramfs 内核与普通 `Image` 共用 build 目录，FIT 取到内嵌整包
+  rootfs 的内核（gzip 后约 100 MB）。生成器已显式关闭
+  `TARGET_ROOTFS_INITRAMFS`（本次只交付 sysupgrade/factory），本地
+  `make defconfig` 后仍为 not set，validator 通过。

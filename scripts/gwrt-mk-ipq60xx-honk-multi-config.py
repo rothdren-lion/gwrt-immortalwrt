@@ -202,6 +202,10 @@ def main() -> int:
     # Multi-profile build: one rootfs per device, four device images.
     source = set_value(source, "TARGET_MULTI_PROFILE", "y")
     source = set_value(source, "TARGET_PER_DEVICE_ROOTFS", "y")
+    # Sysupgrade-only delivery: the seed enables the initramfs image build.
+    # With per-device rootfs that build races the normal kernel Image and the
+    # FIT ends up carrying the whole rootfs (104 MiB > 12 MiB limit).
+    source = set_value(source, "TARGET_ROOTFS_INITRAMFS", None)
     source = set_value(source, "TARGET_ALL_PROFILES", None)
     source = drop_value(source, "TARGET_PROFILE")
     for symbol in re.findall(r"^CONFIG_(TARGET_(?:DEVICE_)?\S*DEVICE_\S+)=y$", source, re.M):
