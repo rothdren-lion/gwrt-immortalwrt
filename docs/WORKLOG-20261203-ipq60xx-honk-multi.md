@@ -86,3 +86,8 @@ SS-01 相同的 `ipq6018-ess-nss.dtsi` + `dp2..dp5` 拓扑（QCA8075 PHY 1–4 �
   时按前缀 `kmod-nss-` 命中，覆盖了"移除"意图。改为对该包显式 unset，
   离线 `.config` 变为 `# CONFIG_PACKAGE_kmod-nss-wifi-drv is not set`，
   两套配置 defconfig/校验通过（261203-09/10）。
+- run 10（261203-10 AX5）构建与出图都通过，倒在校验器：多机型构建未产出
+  per-device `.manifest`（`Image/Manifest` 只在 install 阶段按 PROFILE 写一份），
+  `expected exactly one manifest for redmi_ax5-jdcloud, found 0`。校验器改为：
+  有 manifest 时按机型核对包，没有时以镜像文件存在为准（包选择已在 .config 校验）；
+  artifact 上传改 `if: always()`，失败也能拿到已出镜像。

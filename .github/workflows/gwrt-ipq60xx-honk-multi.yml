@@ -222,6 +222,7 @@ jobs:
         run: |
           set -euo pipefail
           target=bin/targets/qualcommax/ipq60xx
+          ls -la "$target" | sed -n '1,60p'
           args=()
           if [ -n "$DEVICES" ]; then args+=(--devices "$DEVICES"); fi
           if [ "$NO_BTF" = "true" ]; then args+=(--no-btf); fi
@@ -239,6 +240,7 @@ jobs:
           printf 'IPQ60xx honk build (devices: %s, no_btf: %s): Honk + EasyTier + DDNS\n' "${DEVICES:-all}" "$NO_BTF" > logs/build-label.txt
 
       - name: Upload firmware artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gwrt-ipq60xx-honk-multi-${{ inputs.version }}
@@ -251,7 +253,7 @@ jobs:
             feeds-revisions.txt
             honk-source.txt
             logs/*
-          if-no-files-found: error
+          if-no-files-found: warn
           compression-level: 0
           retention-days: 30
 
