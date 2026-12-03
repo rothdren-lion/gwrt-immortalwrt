@@ -66,3 +66,10 @@ SS-01 相同的 `ipq6018-ess-nss.dtsi` + `dp2..dp5` 拓扑（QCA8075 PHY 1–4 �
   rootfs 的内核（gzip 后约 100 MB）。生成器已显式关闭
   `TARGET_ROOTFS_INITRAMFS`（本次只交付 sysupgrade/factory），本地
   `make defconfig` 后仍为 not set，validator 通过。
+- 运行 47027845694（261203-04）：DTB 与内核均通过，image 安装失败于
+  `gwrt-wifiroam-v5 / kmod-nss-wifi-drv / nss-eip-firmware (no such package)`。
+  per-device 包列表只影响镜像安装，不会触发编译；改为全局 `=m`（编译不安装），
+  由 SS-01/AX5 的设备列表安装。
+- AX5 内核分区 6144k，带 BTF 的内核 6.92MB（`.BTF` 为 ALLOC 段，约占 1.5MB
+  压缩体积），无法放入。生成器新增 `--devices` 与 `--no-btf`：AX5 单独构建，
+  关闭 BTF/Honk，保留 EasyTier/DDNS。

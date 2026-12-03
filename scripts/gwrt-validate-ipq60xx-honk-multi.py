@@ -112,8 +112,10 @@ def validate_config(path: Path) -> None:
         if packages.get(name) == "y":
             fail(f"proxy package must not be enabled: {name}")
 
+    # =m builds PPE/EDMA without installing them on the NSS devices; CS-07 and
+    # NN6000 pull them in through their per-device package lists.
     for name in ("kmod-qca-ppe", "kmod-qca-edma"):
-        if packages.get(name) != "y":
+        if packages.get(name) not in ("y", "m"):
             fail(f"PPE/EDMA package is not enabled: {name}")
     for name, value in packages.items():
         if value == "y" and name.startswith(
@@ -121,7 +123,8 @@ def validate_config(path: Path) -> None:
         ):
             fail(f"NSS/SSDK must be device-scoped, but is global: {name}")
 
-    for device, rules in PER_DEVICE.items():
+    for device in DEVICES:
+        rules = PER_DEVICE[device]
         symbol = f"CONFIG_TARGET_DEVICE_PACKAGES_qualcommax_ipq60xx_DEVICE_{device}="
         match = re.search(rf"^{re.escape(symbol)}(.*)$", config, re.M)
         if not match:
@@ -131,7 +134,7 @@ def validate_config(path: Path) -> None:
         if missing:
             fail(f"{device} is missing device packages: {sorted(missing)}")
 
-    print(f"Config OK: 4 IPQ60xx devices, Honk/EasyTier/DDNS, PPE scoping ({path})")
+    print(f"Config OK: {len(DEVICES)} IPQ60xx devices, Honk/EasyTier/DDNS, PPE scoping ({path})")
 
 
 def manifest_packages(path: Path) -> set[str]:
@@ -147,7 +150,8 @@ def validate_manifests(directory: Path) -> None:
     if not manifests:
         fail(f"no manifests found under {directory}")
 
-    for device, rules in PER_DEVICE.items():
+    for device in DEVICES:
+        rules = PER_DEVICE[device]
         matches = [path for name, path in manifests.items() if device in name]
         if len(matches) != 1:
             fail(f"expected exactly one manifest for {device}, found {len(matches)}")
@@ -170,7 +174,23 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path, nargs="?", default=ROOT / ".config")
     parser.add_argument("--manifests", type=Path)
+    parser.add_argument("--devices", help="comma-separated subset of build devices")
+    parser.add_argument("--no-btf", action="store_true", help="build without Honk/kernel BTF")
     args = parser.parse_args()
+
+    global DEVICES, REQUIRED_PACKAGES
+    if args.devices:
+        DEVICES = tuple(d.strip() for d in args.devices.split(",") if d.strip())
+        unknown = [d for d in DEVICES if d not in PER_DEVICE]
+        if unknown:
+            fail(f"unknown device(s): {', '.join(unknown)}")
+    if args.no_btf:
+        REQUIRED_PACKAGES = REQUIRED_PACKAGES - {
+            "honk",
+            "luci-app-honk",
+            "luci-lib-daeuniverse",
+            "vmlinux-btf-builtin",
+        }
 
     validate_config(args.config)
     if args.manifests:

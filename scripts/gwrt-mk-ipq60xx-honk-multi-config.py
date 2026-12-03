@@ -158,9 +158,29 @@ def drop_value(source: str, name: str) -> str:
 
 
 def main() -> int:
-    version = sys.argv[1] if len(sys.argv) == 2 else "261203-01"
+    positional: list[str] = []
+    devices = list(DEVICES)
+    no_btf = False
+    args = sys.argv[1:]
+    i = 0
+    while i < len(args):
+        if args[i] == "--devices":
+            i += 1
+            devices = [d.strip() for d in args[i].split(",") if d.strip()]
+        elif args[i] == "--no-btf":
+            no_btf = True
+        else:
+            positional.append(args[i])
+        i += 1
+    version = positional[0] if positional else "261203-01"
+    unknown = [d for d in devices if d not in DEVICES]
+    if unknown:
+        raise SystemExit(f"unknown device(s): {', '.join(unknown)}")
     if not re.fullmatch(r"\d{6}-\d{2}", version):
-        raise SystemExit("usage: gwrt-mk-ipq60xx-honk-multi-config.py [YYMMDD-NN]")
+        raise SystemExit(
+            "usage: gwrt-mk-ipq60xx-honk-multi-config.py [YYMMDD-NN] "
+            "[--devices a,b] [--no-btf]"
+        )
 
     source = SOURCE.read_text()
 
@@ -181,6 +201,12 @@ def main() -> int:
         source = set_value(source, "PACKAGE_" + name, "y")
     source = set_value(source, "EASYTIER_INCLUDE_WEBCONSOLE", "y")
 
+    # AX5 has a 6 MiB kernel partition: BTF adds ~1.5 MiB to the compressed
+    # Image, so that build ships EasyTier/DDNS without Honk or kernel BTF.
+    if no_btf:
+        for name in ("honk", "luci-app-honk", "luci-lib-daeuniverse", "vmlinux-btf-builtin"):
+            source = set_value(source, "PACKAGE_" + name, None)
+
     for name in (
         "KERNEL_DEBUG_INFO",
         "KERNEL_DEBUG_INFO_BTF",
@@ -194,6 +220,11 @@ def main() -> int:
         "PACKAGE_kmod-nf-conntrack",
     ):
         source = set_value(source, name, "y")
+
+    if no_btf:
+        for name in ("KERNEL_DEBUG_INFO", "KERNEL_DEBUG_INFO_BTF", "KERNEL_DEBUG_INFO_BTF_MODULES"):
+            source = set_value(source, name, None)
+        source = set_value(source, "KERNEL_CGROUP_BPF", None)
 
     # DDNS: classic LuCI dynamic DNS with the common Chinese/global providers.
     for name in DDNS_PACKAGES:
@@ -212,22 +243,23 @@ def main() -> int:
         if symbol == "TARGET_PER_DEVICE_ROOTFS":
             continue
         source = set_value(source, symbol, None)
-    for device in DEVICES:
+    for device in devices:
         source = set_value(source, f"TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_{device}", "y")
 
     # Drop the SS-01-only default board file from the global selection; each
     # wireless device gets its own ipq-wifi package through DEVICE_PACKAGES.
-    source = set_value(source, "PACKAGE_ipq-wifi-jdcloud_re-ss-01", None)
-    source = set_value(source, "PACKAGE_gwrt-wifiroam-v5", None)
+    # =m builds the package without installing it into every rootfs.
+    source = set_value(source, "PACKAGE_ipq-wifi-jdcloud_re-ss-01", "m")
+    source = set_value(source, "PACKAGE_gwrt-wifiroam-v5", "m")
 
     # NSS/SSDK modules are selected per device; CS-07 and NN6000 use PPE/EDMA.
     for name in re.findall(r"^CONFIG_PACKAGE_([^=]+)=y$", source, re.M):
         if name.startswith(
             ("kmod-qca-nss", "kmod-qca-ssdk", "kmod-nss-", "nss-firmware", "nss-eip-firmware")
         ):
-            source = set_value(source, "PACKAGE_" + name, None)
+            source = set_value(source, "PACKAGE_" + name, "m")
     for name in ("kmod-qca-ppe", "kmod-qca-edma"):
-        source = set_value(source, "PACKAGE_" + name, "y")
+        source = set_value(source, "PACKAGE_" + name, "m")
 
     for device, packages in PER_DEVICE_PACKAGES.items():
         value = " ".join(packages)
@@ -249,7 +281,7 @@ def main() -> int:
         "Generated four-model IPQ60xx Honk + EasyTier + DDNS configuration:",
         version,
     )
-    print("Devices:", ", ".join(DEVICES))
+    print("Devices:", ", ".join(devices))
     return 0
 
 

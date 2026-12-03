@@ -12,12 +12,21 @@ on:
         required: false
         default: false
         type: boolean
+      devices:
+        description: 'Comma-separated device subset (empty = all four)'
+        required: false
+        default: ''
+      no_btf:
+        description: 'Build without Honk/kernel BTF (6 MiB kernel devices)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
 
 concurrency:
-  group: gwrt-ipq60xx-honk-multi
+  group: gwrt-ipq60xx-honk-multi-${{ inputs.version }}
   cancel-in-progress: false
 
 jobs:
@@ -163,11 +172,16 @@ jobs:
       - name: Generate four-model config
         env:
           VERSION: ${{ inputs.version }}
+          DEVICES: ${{ inputs.devices }}
+          NO_BTF: ${{ inputs.no_btf }}
         run: |
           set -euo pipefail
-          python3 scripts/gwrt-mk-ipq60xx-honk-multi-config.py "$VERSION"
+          args=("$VERSION")
+          if [ -n "$DEVICES" ]; then args+=(--devices "$DEVICES"); fi
+          if [ "$NO_BTF" = "true" ]; then args+=(--no-btf); fi
+          python3 scripts/gwrt-mk-ipq60xx-honk-multi-config.py "${args[@]}"
           make defconfig
-          python3 scripts/gwrt-validate-ipq60xx-honk-multi.py .config
+          python3 scripts/gwrt-validate-ipq60xx-honk-multi.py .config "${args[@]:1}"
           sh scripts/gwrt-source-preflight.sh
           grep -E '^CONFIG_TARGET_(MULTI_PROFILE|PER_DEVICE_ROOTFS|qualcommax_ipq60xx_DEVICE_)|^CONFIG_TARGET_DEVICE_PACKAGES_|^CONFIG_VERSION_NUMBER|^CONFIG_PACKAGE_(honk|luci-app-honk|easytier|luci-app-easytier|ddns-scripts|luci-app-ddns)' .config
 
@@ -202,10 +216,16 @@ jobs:
             CONFIG_VERSION_NUMBER="$VERSION" 2>&1 | tee -a logs/build.log
 
       - name: Verify config, packages and images
+        env:
+          DEVICES: ${{ inputs.devices }}
+          NO_BTF: ${{ inputs.no_btf }}
         run: |
           set -euo pipefail
           target=bin/targets/qualcommax/ipq60xx
-          python3 scripts/gwrt-validate-ipq60xx-honk-multi.py .config --manifests "$target"
+          args=()
+          if [ -n "$DEVICES" ]; then args+=(--devices "$DEVICES"); fi
+          if [ "$NO_BTF" = "true" ]; then args+=(--no-btf); fi
+          python3 scripts/gwrt-validate-ipq60xx-honk-multi.py .config --manifests "$target" "${args[@]}"
           python3 - <<'PY'
           from pathlib import Path
           import subprocess
@@ -216,7 +236,7 @@ jobs:
           PY
           grep -c '^CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_.*=y$' .config
           cp honk-source.txt logs/honk-source.txt
-          printf 'Four-model build: SS-01, CS-07, NN6000 v2, Redmi AX5 JDCloud; Honk + EasyTier + DDNS\n' > logs/build-label.txt
+          printf 'IPQ60xx honk build (devices: %s, no_btf: %s): Honk + EasyTier + DDNS\n' "${DEVICES:-all}" "$NO_BTF" > logs/build-label.txt
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
