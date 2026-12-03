@@ -73,8 +73,10 @@ PROXY_NAMES = {
 # NSS owns the switch/EDMA path on SS-01 and AX5. CS-07 and NN6000 use the
 # in-tree IPQ6018 PPE/EDMA DSA path, so the NSS/SSDK modules stay out of their
 # images (the CS-07 image definition also negates the subtarget defaults).
+# kmod-nss-wifi-drv is intentionally absent: this base tree does not carry the
+# canon qca_edma/qca_ppe exports that its nss_core.c needs (that coupled stack
+# lives only on cs02-ppe-only-261202), so SS-01/AX5 run native ath11k here.
 NSS_PACKAGES = (
-    "kmod-nss-wifi-drv",
     "kmod-qca-nss-dp",
     "kmod-qca-nss-drv",
     "kmod-qca-nss-drv-bridge-mgr",

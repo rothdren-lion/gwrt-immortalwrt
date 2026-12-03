@@ -73,3 +73,12 @@ SS-01 相同的 `ipq6018-ess-nss.dtsi` + `dp2..dp5` 拓扑（QCA8075 PHY 1–4 �
 - AX5 内核分区 6144k，带 BTF 的内核 6.92MB（`.BTF` 为 ALLOC 段，约占 1.5MB
   压缩体积），无法放入。生成器新增 `--devices` 与 `--no-btf`：AX5 单独构建，
   关闭 BTF/Honk，保留 EasyTier/DDNS。
+- run 5/6（261203-05 SS-01/CS-07/NN6000、261203-06 AX5）同时在 `nss-wifi-drv` 失败：
+  `nss_core.c:35: fatal error: linux/soc/qcom/qca_edma.h: No such file or directory`。
+  该头文件与它要求的 `qca_edma_cpu_queues_*`/`qca_ppe_fw_booted` 导出只存在于
+  `cs02-ppe-only-261202`（无关历史，无法直接合并），当前 base 的 qca_edma/qca_ppe
+  驱动不提供。原 config 里的 NSS 无线（`kmod-nss-wifi-drv`）在本树本来就没有编过：
+  run 01-04 因生成器整组剔除 NSS 而未编译它，本次改为全局 =m 后暴露。
+- 处理：本次 SS-01/AX5 走原生 ath11k，NSS 只保留有线侧 kmod-qca-nss-dp/drv/
+  bridge-mgr/vlan-mgr/ecm/ssdk 与固件；`kmod-nss-wifi-drv` 从包集移除并在生成器注释。
+  离线校验：3 机型（261203-07）与 AX5 去 BTF（261203-08）defconfig/校验均通过。
