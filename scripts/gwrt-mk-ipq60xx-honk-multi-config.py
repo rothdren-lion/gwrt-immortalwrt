@@ -256,7 +256,10 @@ def main() -> int:
 
     # NSS/SSDK modules are selected per device; CS-07 and NN6000 use PPE/EDMA.
     for name in re.findall(r"^CONFIG_PACKAGE_([^=]+)=y$", source, re.M):
-        if name.startswith(
+        if name == "kmod-nss-wifi-drv":
+            # Needs canon qca_edma/qca_ppe exports that this base tree lacks.
+            source = set_value(source, "PACKAGE_" + name, None)
+        elif name.startswith(
             ("kmod-qca-nss", "kmod-qca-ssdk", "kmod-nss-", "nss-firmware", "nss-eip-firmware")
         ):
             source = set_value(source, "PACKAGE_" + name, "m")

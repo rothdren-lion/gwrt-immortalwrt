@@ -82,3 +82,7 @@ SS-01 相同的 `ipq6018-ess-nss.dtsi` + `dp2..dp5` 拓扑（QCA8075 PHY 1–4 �
 - 处理：本次 SS-01/AX5 走原生 ath11k，NSS 只保留有线侧 kmod-qca-nss-dp/drv/
   bridge-mgr/vlan-mgr/ecm/ssdk 与固件；`kmod-nss-wifi-drv` 从包集移除并在生成器注释。
   离线校验：3 机型（261203-07）与 AX5 去 BTF（261203-08）defconfig/校验均通过。
+- run 7/8（261203-07/08）仍编 nss-wifi-drv：生成器把 seed 里的 `=y` 统一改 `=m`
+  时按前缀 `kmod-nss-` 命中，覆盖了"移除"意图。改为对该包显式 unset，
+  离线 `.config` 变为 `# CONFIG_PACKAGE_kmod-nss-wifi-drv is not set`，
+  两套配置 defconfig/校验通过（261203-09/10）。
