@@ -1007,6 +1007,7 @@
 			memory-region-names = "qdma0-buf", "qdma1-buf";
 
 			airoha,npu = <&npu>;
+			airoha,wed = <&wed0>, <&wed1>;
 
 			status = "disabled";
 
