@@ -6,6 +6,14 @@
 	reg = <0x0 0x4ab00000 0x0 0x3700000>;
 };
 
-&ramoops_region {
-	reg = <0x0 0x4e200000 0x0 0x100000>;
+/ {
+	reserved-memory {
+		ramoops_region: ramoops@4e200000 {
+			compatible = "ramoops";
+			reg = <0x0 0x4e200000 0x0 0x100000>;
+			record-size = <0x10000>;
+			console-size = <0x10000>;
+			pmsg-size = <0x20000>;
+		};
+	};
 };

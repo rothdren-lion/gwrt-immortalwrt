@@ -46,3 +46,16 @@ SS-01 相同的 `ipq6018-ess-nss.dtsi` + `dp2..dp5` 拓扑（QCA8075 PHY 1–4 �
   `Redmi-AX5-JDCloud` 需实机确认
 - 上游 feed 用最新 HEAD，可能与 `gwrt-overlays/feeds` 存在兼容差异
 - 四机型共用一个 multi-profile 构建，任一 device 包缺失会导致该镜像失败
+
+## 构建迭代记录
+
+- 运行 46939593276（261203-01）：target 阶段 DTB 失败，
+  `cc1: fatal error: ../dts/ipq6000-ax5-jdcloud.dts` — qualcommax 默认
+  `DEVICE_DTS = $(SOC)-$(lastword $(subst _, ,$(1)))`，AX5 解析为
+  `ipq6000-ax5-jdcloud`，已重命名文件。
+- 运行 46976865561（261203-02）：AX5 DTB 通过，NN6000 v2 失败于
+  `ipq6018-512m.dtsi:9.1-16 Label or path ramoops_region not found`。
+  6.18 内核与补丁均不再定义 `ramoops_region`（`CONFIG_PSTORE` 关闭），
+  该覆写为历史遗留，已在 512m dtsi 内补上 reserved-memory 节点定义。
+- 本机用 linux-6.18.62 源码 + 0906 wifi 补丁 + repo files/include 头文件
+  与 dtc 1.7.2 预编译四份 DTB，全部通过（SS-01/CS-07/NN6000 v2/AX5）。
