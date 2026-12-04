@@ -59,15 +59,6 @@
  	rcu_read_unlock();
  
  	return err;
-@@ -1618,8 +1621,6 @@ static int airoha_ppe_flush_sram_entries
- 	int i;
- 
- 	for (i = 0; i < sram_num_entries; i++) {
--		int err;
--
- 		memset(&hwe[i], 0, sizeof(*hwe));
- 		err = airoha_ppe_foe_commit_sram_entry(ppe, i);
- 		if (err)
 @@ -1629,6 +1630,248 @@ static int airoha_ppe_flush_sram_entries
  	return 0;
  }
