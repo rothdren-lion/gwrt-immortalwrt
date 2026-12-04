@@ -91,3 +91,14 @@ SS-01 相同的 `ipq6018-ess-nss.dtsi` + `dp2..dp5` 拓扑（QCA8075 PHY 1–4 �
   `expected exactly one manifest for redmi_ax5-jdcloud, found 0`。校验器改为：
   有 manifest 时按机型核对包，没有时以镜像文件存在为准（包选择已在 .config 校验）；
   artifact 上传改 `if: always()`，失败也能拿到已出镜像。
+- run 11/12（261203-11 三机型、261203-12 AX5）镜像全部产出并通过校验；脚本尾行
+  `grep -c ...DEVICE_.*=y$` 在多机型下计数为 0，`set -o pipefail` 把 `grep -c` 的
+  退出码 1 当失败，故 run 显示红。改为 `|| true`。
+- 实物校验：SS-01 632 包（honk/easytier/ddns/gwrt-wifiroam-v5/ipq-wifi-jdcloud_re-ss-01/
+  kmod-qca-nss-dp/wpad-openssl），CS-07 621 包（honk/easytier/ddns/kmod-qca-ppe，无 wpad），
+  NN6000 v2 624 包（honk/easytier/ddns/ipq-wifi-link_nn6000/kmod-qca-ppe），
+  AX5 626 包（easytier/ddns/ath11k-firmware-ipq6018-ddwrt/ipq-wifi-redmi_ax5-jdcloud，
+  无 honk）；AX5 FIT 5,849,400 字节 < 6 MiB，rootfs 位于 0x600000。
+- sha256：SS-01 factory 3f7ded57…, sysupgrade a3e0ba07…；CS-07 factory b16523cc…,
+  sysupgrade 083976e4…；NN6000 v2 factory 6076d08b…, sysupgrade 85f9e884…；
+  AX5 factory 70067fd7…, sysupgrade be39c4c2…。

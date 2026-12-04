@@ -235,7 +235,7 @@ jobs:
           for path in sums:
               subprocess.run(['sha256sum', '-c', path.name], cwd=path.parent, check=True)
           PY
-          grep -c '^CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_.*=y$' .config
+          grep -c '^CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_.*=y$' .config || true
           cp honk-source.txt logs/honk-source.txt
           printf 'IPQ60xx honk build (devices: %s, no_btf: %s): Honk + EasyTier + DDNS\n' "${DEVICES:-all}" "$NO_BTF" > logs/build-label.txt
 
