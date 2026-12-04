@@ -50,7 +50,7 @@
 +			break;
 +		err = airoha_wed_add_hw(eth, wed_np, i);
 +		if (err)
-+			dev_warn(&pdev->dev, "WED%u init failed: %d\n", i, err);
++			goto error_napi_stop;
 +	}
 +
  	err = airoha_register_gdm_devices(eth);
