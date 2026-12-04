@@ -1,6 +1,6 @@
 --- a/include/net/neighbour.h
 +++ b/include/net/neighbour.h
-@@ -504,7 +504,7 @@ static inline int neigh_hh_bridge(struct hh_cache *hh, struct sk_buff *skb)
+@@ -495,7 +495,7 @@
  }
  #endif
  
@@ -9,7 +9,7 @@
  {
  	unsigned int hh_alen = 0;
  	unsigned int seq;
-@@ -537,13 +537,25 @@ static inline int neigh_hh_output(const struct hh_cache *hh, struct sk_buff *skb
+@@ -528,13 +528,25 @@
  
  	if (WARN_ON_ONCE(skb_headroom(skb) < hh_alen)) {
  		kfree_skb(skb);
@@ -36,6 +36,29 @@
  static inline int neigh_output(struct neighbour *n, struct sk_buff *skb,
  			       bool skip_cache)
  {
+--- a/net/ipv4/ip_output.c
++++ b/net/ipv4/ip_output.c
+@@ -234,6 +234,20 @@
+ 		int res;
+ 
+ 		sock_confirm_neigh(skb, neigh);
++#if IS_ENABLED(CONFIG_RTL9617C_WIFI) && IS_BUILTIN(CONFIG_BRIDGE)
++		if (!is_v6gw && rt->rt_type == RTN_UNICAST &&
++		    sk && sk == skb->sk && sk_fullsock(sk) &&
++		    sk->sk_type == SOCK_DGRAM &&
++		    sk->sk_protocol == IPPROTO_UDP && !ip_is_fragment(ip_hdr(skb)) &&
++		    skb->dev == dev && netif_is_bridge_master(dev) &&
++		    (READ_ONCE(neigh->nud_state) & NUD_CONNECTED) &&
++		    READ_ONCE(neigh->hh.hh_len) == ETH_HLEN) {
++			res = neigh_hh_push(&neigh->hh, skb) ?
++			      br_local_udp_neigh_xmit(skb) : NET_XMIT_DROP;
++			rcu_read_unlock();
++			return res;
++		}
++#endif
+ 		/* if crossing protocols, can not use the cached header */
+ 		res = neigh_output(neigh, skb, is_v6gw);
+ 		rcu_read_unlock();
 --- a/net/bridge/br_device.c
 +++ b/net/bridge/br_device.c
 @@ -16,7 +16,10 @@
@@ -49,7 +72,7 @@
  #include <net/sock.h>
  
  #include "br_private.h"
-@@ -121,6 +124,8 @@ static netdev_tx_t br_dev_xmit_now(struct sk_buff *skb, struct net_device *dev)
+@@ -121,6 +124,8 @@
  #define BR_LOCAL_UDP_BURST_NS (64 * NSEC_PER_USEC)
  #define BR_LOCAL_UDP_BATCH_NS (360 * NSEC_PER_USEC)
  
@@ -58,7 +81,7 @@
  static enum hrtimer_restart br_local_udp_timer(struct hrtimer *timer)
  {
  	struct net_bridge *br = container_of(timer, struct net_bridge, local_udp_timer);
-@@ -142,8 +147,15 @@ static void br_local_udp_drain(struct work_struct *work)
+@@ -142,8 +147,15 @@
  	skb_queue_splice_init(&br->local_udp_queue, &batch);
  	spin_unlock(&br->local_udp_queue.lock);
  
@@ -76,7 +99,7 @@
  }
  
  static bool br_local_udp_enqueue(struct net_bridge *br, struct sk_buff *skb)
-@@ -187,6 +199,38 @@ static bool br_local_udp_enqueue(struct net_bridge *br, struct sk_buff *skb)
+@@ -187,6 +199,38 @@
  	return true;
  }
  
@@ -115,7 +138,7 @@
  static void br_local_udp_stop(struct net_bridge *br)
  {
  	struct sk_buff_head pending;
-@@ -204,7 +248,9 @@ static void br_local_udp_stop(struct net_bridge *br)
+@@ -204,7 +248,9 @@
  netdev_tx_t br_dev_xmit(struct sk_buff *skb, struct net_device *dev)
  {
  #if IS_ENABLED(CONFIG_RTL9617C_WIFI)
@@ -126,26 +149,3 @@
  		return NETDEV_TX_OK;
  #endif
  	return br_dev_xmit_now(skb, dev);
---- a/net/ipv4/ip_output.c
-+++ b/net/ipv4/ip_output.c
-@@ -234,6 +234,20 @@ static int ip_finish_output2(struct net *net, struct sock *sk, struct sk_buff *s
- 		int res;
- 
- 		sock_confirm_neigh(skb, neigh);
-+#if IS_ENABLED(CONFIG_RTL9617C_WIFI) && IS_BUILTIN(CONFIG_BRIDGE)
-+		if (!is_v6gw && rt->rt_type == RTN_UNICAST &&
-+		    sk && sk == skb->sk && sk_fullsock(sk) &&
-+		    sk->sk_type == SOCK_DGRAM &&
-+		    sk->sk_protocol == IPPROTO_UDP && !ip_is_fragment(ip_hdr(skb)) &&
-+		    skb->dev == dev && netif_is_bridge_master(dev) &&
-+		    (READ_ONCE(neigh->nud_state) & NUD_CONNECTED) &&
-+		    READ_ONCE(neigh->hh.hh_len) == ETH_HLEN) {
-+			res = neigh_hh_push(&neigh->hh, skb) ?
-+			      br_local_udp_neigh_xmit(skb) : NET_XMIT_DROP;
-+			rcu_read_unlock();
-+			return res;
-+		}
-+#endif
- 		/* if crossing protocols, can not use the cached header */
- 		res = neigh_output(neigh, skb, is_v6gw);
- 		rcu_read_unlock();

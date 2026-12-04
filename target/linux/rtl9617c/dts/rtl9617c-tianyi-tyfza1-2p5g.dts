@@ -53,6 +53,19 @@
 		tz@ffc0000 {
 			reg = <0 0x0ffc0000 0 0x40000>;
 		};
+		/*
+		 * PE0/PE1 ATU windows shadow these physical DDR regions with PE
+		 * firmware and NI/PCIe/DMA MMIO. Keep Linux skb/DMA pools out.
+		 */
+		pe-atu-shadow@fc00000 {
+			reg = <0 0x0fc00000 0 0x00010000>,
+			      <0 0x10000000 0 0x00100000>,
+			      <0 0x11000000 0 0x00100000>,
+			      <0 0x12000000 0 0x00100000>,
+			      <0 0x13000000 0 0x00100000>,
+			      <0 0x1fc00000 0 0x00010000>;
+			no-map;
+		};
 	};
 
 	leds {
@@ -73,7 +86,7 @@
 		};
 		led_power: power {
 			label = "LED_PWR_G";
-			gpios = <&gpio_bank2 6 GPIO_ACTIVE_HIGH>;
+			gpios = <&gpio_bank2 6 GPIO_ACTIVE_LOW>;
 			default-state = "on";
 		};
 		phone {
@@ -125,7 +138,7 @@
 		};
 		wifi {
 			label = "wifi";
-			linux,code = <KEY_WLAN>;
+			linux,code = <KEY_RFKILL>;
 			gpios = <&gpio_bank3 3 GPIO_ACTIVE_LOW>;
 			debounce-interval = <60>;
 		};
@@ -198,35 +211,38 @@
 		port@0 {
 			reg = <0>;
 			label = "lan4";
-			nvmem-cells = <&base_mac 4>;
-			nvmem-cell-names = "mac-address";
 			phy-mode = "internal";
 			phy-handle = <&phy1>;
 		};
 		port@1 {
 			reg = <1>;
 			label = "lan3";
-			nvmem-cells = <&base_mac 3>;
-			nvmem-cell-names = "mac-address";
 			phy-mode = "internal";
 			phy-handle = <&phy2>;
 		};
 		port@2 {
 			reg = <2>;
 			label = "lan2";
-			nvmem-cells = <&base_mac 2>;
-			nvmem-cell-names = "mac-address";
 			phy-mode = "internal";
 			phy-handle = <&phy3>;
 		};
 		port@4 {
 			reg = <4>;
 			label = "lan1";
-			nvmem-cells = <&base_mac 1>;
-			nvmem-cell-names = "mac-address";
 			phy-mode = "2500base-x";
 			phy-handle = <&phy_2p5g>;
-			phys = <&serdes>;
+			phys = <&serdes_p4>;
+		};
+		port@6 {
+			reg = <6>;
+			label = "fttr0";
+			phy-mode = "2500base-x";
+			phys = <&serdes_p6>;
+
+			fixed-link {
+				speed = <2500>;
+				full-duplex;
+			};
 		};
 	};
 };
@@ -273,7 +289,7 @@
 	tx-disable-gpios = <&gpio_bank0 15 GPIO_ACTIVE_HIGH>;
 	realtek,burst-polarity = <0>;
 	realtek,los-invert = <0>;
-	realtek,uni-ports = /bits/ 8 <3 2 1 0>;
+	realtek,uni-ports = /bits/ 8 <4 2 1 0>;
 };
 
 &qspi {
@@ -366,6 +382,10 @@
 								reg = <0x4800 0x400>;
 							};
 
+							fpga_ciphertext: fpga-ciphertext@4c00 {
+								reg = <0x4c00 0x80>;
+							};
+
 							fpga_image: fpga-image@10000 {
 								reg = <0x10000 0x7e0000>;
 							};
@@ -384,6 +404,29 @@
 
 &serdes {
 	status = "okay";
+};
+
+&serdes_p6 {
+	realtek,sds-cane-fpga;
+};
+
+&soc {
+	cane_fpga: cane-fpga@4f4329600 {
+		compatible = "realtek,cane-fttr-fpga";
+		reg = <4 0xf4329600 0 0x100>;
+		reg-names = "spi";
+		clocks = <&apb_clk>;
+		pinctrl-names = "spi";
+		pinctrl-0 = <&spi0_pins>;
+		mdio-bus = <&mdio>;
+		mdio-addr = <0x0f>;
+		enable-gpios = <&gpio_bank3 9 GPIO_ACTIVE_HIGH>;
+		init-b-gpios = <&gpio_bank4 8 GPIO_ACTIVE_HIGH>;
+		done-gpios = <&gpio_bank4 9 GPIO_ACTIVE_HIGH>;
+		prog-b-gpios = <&gpio_bank4 10 GPIO_ACTIVE_HIGH>;
+		nvmem-cells = <&fpga_image>, <&bosa_olt_calibration>, <&fpga_ciphertext>;
+		nvmem-cell-names = "bitstream", "calibration", "ciphertext";
+	};
 };
 
 &uart0 {

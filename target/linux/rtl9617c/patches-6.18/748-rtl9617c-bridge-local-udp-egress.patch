@@ -8,7 +8,7 @@
  
  #include "br_private.h"
  
-@@ -27,7 +28,7 @@ const struct nf_br_ops __rcu *nf_br_ops __read_mostly;
+@@ -27,7 +28,7 @@
  EXPORT_SYMBOL_GPL(nf_br_ops);
  
  /* net device transmit always called with BH disabled */
@@ -17,7 +17,7 @@
  {
  	enum skb_drop_reason reason = pskb_may_pull_reason(skb, ETH_HLEN);
  	struct net_bridge_mcast_port *pmctx_null = NULL;
-@@ -116,6 +117,99 @@ netdev_tx_t br_dev_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -116,6 +117,99 @@
  	return NETDEV_TX_OK;
  }
  
@@ -117,7 +117,7 @@
  static int br_dev_init(struct net_device *dev)
  {
  	struct net_bridge *br = netdev_priv(dev);
-@@ -190,6 +284,9 @@ static int br_dev_stop(struct net_device *dev)
+@@ -190,6 +284,9 @@
  {
  	struct net_bridge *br = netdev_priv(dev);
  
@@ -127,7 +127,7 @@
  	br_stp_disable_bridge(br);
  	br_multicast_stop(br);
  
-@@ -531,4 +628,10 @@ void br_dev_setup(struct net_device *dev)
+@@ -531,4 +628,10 @@
  	br_stp_timer_init(br);
  	br_multicast_init(br);
  	INIT_DELAYED_WORK(&br->gc_work, br_fdb_cleanup);
@@ -148,7 +148,7 @@
  #include <linux/netdevice.h>
  #include <linux/if_bridge.h>
  #include <linux/netpoll.h>
-@@ -563,6 +564,13 @@ struct net_bridge {
+@@ -563,6 +564,13 @@
  	struct timer_list		tcn_timer;
  	struct timer_list		topology_change_timer;
  	struct delayed_work		gc_work;

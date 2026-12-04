@@ -1,6 +1,6 @@
 --- a/arch/arm64/lib/csum.c
 +++ b/arch/arm64/lib/csum.c
-@@ -59,31 +59,37 @@ unsigned int __no_sanitize_address do_csum(const unsigned char *buff, int len)
+@@ -59,31 +59,37 @@
  	 * main loop strictly excludes the tail, so the second loop will always
  	 * run at least once.
  	 */

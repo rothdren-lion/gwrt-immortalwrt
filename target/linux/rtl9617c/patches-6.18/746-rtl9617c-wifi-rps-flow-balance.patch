@@ -1,6 +1,6 @@
 --- a/include/net/netdev_rx_queue.h
 +++ b/include/net/netdev_rx_queue.h
-@@ -30,6 +30,9 @@ struct netdev_rx_queue {
+@@ -30,6 +30,9 @@
  	struct napi_struct		*napi;
  	struct netdev_queue_config	qcfg;
  	struct pp_memory_provider_params mp_params;
@@ -12,7 +12,7 @@
  /*
 --- a/include/net/rps.h
 +++ b/include/net/rps.h
-@@ -43,6 +43,9 @@ struct rps_dev_flow {
+@@ -43,6 +43,9 @@
   */
  struct rps_dev_flow_table {
  	u8			log;
@@ -24,7 +24,7 @@
  };
 --- a/net/core/dev.c
 +++ b/net/core/dev.c
-@@ -5074,6 +5074,52 @@ set_rps_cpu(struct net_device *dev, struct sk_buff *skb,
+@@ -5036,6 +5036,52 @@
  	return rflow;
  }
  
@@ -77,7 +77,7 @@
  /*
   * get_rps_cpu is called from netif_receive_skb and returns the target
   * CPU from the RPS map of the receiving queue for a given skb.
-@@ -5116,6 +5162,15 @@ static int get_rps_cpu(struct net_device *dev, struct sk_buff *skb,
+@@ -5078,6 +5124,15 @@
  		goto done;
  
  	sock_flow_table = rcu_dereference(net_hotdata.rps_sock_flow_table);
