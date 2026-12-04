@@ -16,6 +16,19 @@
 
 ## 1. 构建与刷机
 
+2026-12-03 IPQ60xx 四机型 Honk 构建：SS-01、CS-07、NN6000 v2、Redmi AX5 JDCloud
+同一套 Honk/EasyTier 配置 + DDNS，GitHub 分两次构建全绿（run 47238792918 三机型、
+47238807846 AX5）。新增 AX5 移植（DTS `ipq6000-ax5-jdcloud.dts`、image 定义
+`redmi_ax5-jdcloud` 6MiB 内核、01_leds/02_network/caldata/platform）、
+`scripts/gwrt-mk-ipq60xx-honk-multi-config.py`（`--devices`/`--no-btf`）、
+校验器、`configs/ipq60xx-honk-multi-feeds.conf`（7 feed 最新 HEAD、daeuniverse 固定
+beta.6）与 workflow `gwrt-ipq60xx-honk-multi.yml`。当前 base 缺 canon qca_edma/qca_ppe
+导出，`nss-wifi-drv` 必失败，故 SS-01/AX5 本轮走原生 ath11k，NSS 仅保留有线 dp/drv/ecm；
+AX5 6164k 内核放不下带 BTF 的 6.92MB Image，改为无 BTF/Honk、保留 EasyTier+DDNS。
+产物在 `/home/godsun/build/gwrt-releases/{ss01,cs07,nn6000v2}-honk-261203-13/` 与
+`ax5-jdcloud-261203-14/`；sysupgrade sha 见 `docs/WORKLOG-20261203-ipq60xx-honk-multi.md`。
+未刷机、未上机。
+
 2026-12-02 RTL9617C 上游驱动批量接入：用户「一起撸它」，把 lyq1996/rtl9617c-openwrt 与
 crysister/rtl9617c-immortalwrt 的上游更新一次接入分支 rtl9617c-driver-update-261202。
 补丁 31→43（新增 401/402/651/743-751 等 12 个；撤回 656 与 lyq 新 654/655：
@@ -565,6 +578,8 @@ sh scripts/gwrt-sync-mesh.sh /path/to/openwrt
 ---
 
 ## 7. 操作日志索引
+
+- `docs/WORKLOG-20261203-ipq60xx-honk-multi.md` — IPQ60xx 四机型 Honk+EasyTier+DDNS 构建：AX5 移植、6MiB 内核去 BTF、NSS 无线取舍、两次 GitHub 全绿与逐机型 rootfs 复核。
 
 - `docs/WORKLOG-20261119-mesh-backhaul.md` — 去除打赏页、有线优先和无线接替、失联循环、
   主网段管理、测试证据及同步回滚清单。

@@ -102,3 +102,15 @@ SS-01 相同的 `ipq6018-ess-nss.dtsi` + `dp2..dp5` 拓扑（QCA8075 PHY 1–4 �
 - sha256：SS-01 factory 3f7ded57…, sysupgrade a3e0ba07…；CS-07 factory b16523cc…,
   sysupgrade 083976e4…；NN6000 v2 factory 6076d08b…, sysupgrade 85f9e884…；
   AX5 factory 70067fd7…, sysupgrade be39c4c2…。
+- run 13（47238792918，三机型）/ run 14（47238807846，AX5）全绿 23/23。产物
+  `/home/godsun/build/gwrt-releases/{ss01-honk-261203-13,cs07-honk-261203-13,
+  nn6000v2-honk-261203-13,ax5-jdcloud-261203-14}/`，均含 factory/sysupgrade/sha256sums。
+  sha256（sysupgrade）：SS-01 `311051d842f67e0bbe9fe2fae054f2a1a4fa7595f577a2dba9e8521610d156df`、
+  CS-07 `2b6c62b1ea3795c649c6ae7bf67b8858f5244ba3d44ec5fcce8e5473236defea`、
+  NN6000 v2 `7990384a962be1b805470a20ecd3ca0865709a376235283593102615dbbb4f05`、
+  AX5 `3d6ca8a45552913bb1b5d692cd8c0b9f47d8d4a6e329c989513031bc7fdd4b90`。
+- 逐机型 rootfs 复核（squashfs 解包 apk db）：SS-01 632 包（honk/wifiroam v5/ipq-wifi ss01/
+  nss-dp/wpad）、CS-07 621 包（honk/ppe，无 wpad）、NN6000 v2 624 包（honk/link wifi/ppe/wpad）、
+  AX5 626 包（easytier/ddns/ath11k ddwrt 固件/ipq-wifi ax5，无 honk）；AX5 FIT 5,849,404 < 6 MiB。
+- 未刷机、未上机。SS-01/AX5 本轮无 NSS 无线卸载（原生 ath11k），需实机验证无线与
+  AX5 的 eMMC/U-Boot 分区识别。
