@@ -24,7 +24,7 @@
 校验器、`configs/ipq60xx-honk-multi-feeds.conf`（7 feed 最新 HEAD、daeuniverse 固定
 beta.6）与 workflow `gwrt-ipq60xx-honk-multi.yml`。当前 base 缺 canon qca_edma/qca_ppe
 导出，`nss-wifi-drv` 必失败，故 SS-01/AX5 本轮走原生 ath11k，NSS 仅保留有线 dp/drv/ecm；
-AX5 6164k 内核放不下带 BTF 的 6.92MB Image，改为无 BTF/Honk、保留 EasyTier+DDNS。
+AX5 6144k 内核放不下带 BTF 的 6.92MB Image，改为无 BTF/Honk、保留 EasyTier+DDNS。
 产物在 `/home/godsun/build/gwrt-releases/{ss01,cs07,nn6000v2}-honk-261203-13/` 与
 `ax5-jdcloud-261203-14/`；sysupgrade sha 见 `docs/WORKLOG-20261203-ipq60xx-honk-multi.md`。
 未刷机、未上机。
