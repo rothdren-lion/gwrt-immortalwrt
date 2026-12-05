@@ -36,7 +36,7 @@ case "$OUT" in
 	*) OUT="$TOP/$OUT" ;;
 esac
 BAK="$TOP/.config.bak-$(date +%Y%m%d-%H%M%S)"
-DEVICE=${DEVICE:-tianyi_tyfza1_2p5g}
+DEVICE=${DEVICE:-tianyi_tyfza1}
 WITH_SMB=${WITH_SMB:-0}
 
 echo "==> 目标: rtl9617c / $DEVICE"
