@@ -156,7 +156,7 @@ for p in \
 	kmod-mt7915e \
 	kmod-mt7916-firmware \
 	wpad-openssl \
-	airoha-mt7916-npu-firmware ; do
+	airoha-en7581-mt7916-npu-firmware ; do
 	add_pkg "$p"
 done
 
