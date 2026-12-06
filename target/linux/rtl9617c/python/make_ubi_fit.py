@@ -17,7 +17,7 @@ from pathlib import Path
 BASE_ARGS = ('earlycon console=ttyS0,115200n8 loglevel=8 ignore_loglevel '
              'clk_ignore_unused maxcpus=4')
 
-BOOT_SCRIPT = '''if test "${root_mtd}" = "31:12"; then
+BOOT_SCRIPT = '''if test "${{root_mtd}}" = "31:12"; then
     setenv tyfza1_slot 1
     setenv tyfza1_root ubi_r1
     setenv tyfza1_block /dev/ubiblock0_7
@@ -29,13 +29,13 @@ fi
 setenv bootargs "{base} ubi.mtd=ubi_device ubi.block=0,${{tyfza1_root}} root=${{tyfza1_block}} rootfstype=squashfs ro tyfza1.slot=${{tyfza1_slot}}"
 ''' + '''
 
-if test -z "${b_conf}" && test -n "${conf_match}"; then
+if test -z "${{b_conf}}" && test -n "${{conf_match}}"; then
     run conf_match
 fi
-if test -n "${b_conf}"; then
-    bootm ${unzip_src}#${b_conf}
+if test -n "${{b_conf}}"; then
+    bootm ${{unzip_src}}#${{b_conf}}
 else
-    bootm ${unzip_src}
+    bootm ${{unzip_src}}
 fi
 '''
 
