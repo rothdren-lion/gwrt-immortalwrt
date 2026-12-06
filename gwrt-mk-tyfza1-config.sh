@@ -10,8 +10,10 @@
 # 【与 an7581 序列对齐】
 #   内核线同为 6.18（CONFIG_LINUX_6_18），插件集沿用 gwrt-mk-an7581-config.sh：
 #   GWRT mesh 四件套、广告拦截、主题、zram/NAND 工具链、网络基础。
-#   PON 用户态换成 TYFZA1 自有实现（rtl9617c-pon-control / tyfza1-storage /
-#   luci-app-rtl9617c-pon / luci-app-rtl9617c-qos）+ 通用 luci-app-pon-wan。
+#   PON 用户态 TYFZA1 用自有实现（tyfza1-pon-control / tyfza1-storage /
+#   luci-app-tyfza1-pon，后两个由 DEVICE_PACKAGES 带入），全局只装通用
+#   luci-app-pon-wan / luci-app-pon-info；上游 rtl9617c-pon-control 与
+#   TYFZA1 包的 pon-oamd/pon-identity/pon-omcid 同名冲突，不能同镜像。
 #
 # 【无线栈】
 #   无线走 backports：kmod-mac80211/kmod-cfg80211 + rtw89。TYFZA1 2p5g 的
@@ -108,9 +110,7 @@ done
 
 echo "[tyfza1] PON 用户态:"
 for p in \
-	rtl9617c-pon-control \
 	tyfza1-storage \
-	luci-app-rtl9617c-pon \
 	luci-app-rtl9617c-qos \
 	luci-app-pon-wan \
 	luci-app-pon-info ; do
