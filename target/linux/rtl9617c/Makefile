@@ -5,7 +5,13 @@ ARCH:=aarch64
 BOARD:=rtl9617c
 BOARDNAME:=Realtek RTL9617C (Taurus)
 SUBTARGETS:=generic
-FEATURES:=audio fpu nand ramdisk squashfs
+# separate_ramdisk keeps the plain kernel clean: the embedded-initramfs mode
+# rebuilds linux-6.18.64 in place with the whole rootfs (~200MB, uncompressed
+# cpio), and any later CopyImage() re-run (CI retry with a stale
+# vmlinux.debug, or a -j race) then poisons $(KDIR)/Image, blowing the
+# make_ubi_fit 0x600000 FIT contract (seen as "FIT is 43712086 bytes").
+# With a separate initrd the kernel tree is never rebuilt for initramfs.
+FEATURES:=audio fpu nand separate_ramdisk squashfs
 CPU_TYPE:=cortex-a53
 
 KERNEL_PATCHVER:=6.18
