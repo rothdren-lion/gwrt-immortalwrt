@@ -1,22 +1,23 @@
 From: GWRT <gwrt@users.noreply.github.com>
-Subject: [PATCH] qca-ssdk: fix MP SoC (ipq50xx) build for ssdk_netdev_to_portid
+
+[PATCH] qca-ssdk: fix MP SoC (ipq50xx) build for ssdk_netdev_to_portid
 
 NSS_MAC_CSR_BASE_ADDR and MAC_ENABLE_INC are HPPE-only defines from
 include/hsl/hppe/hppe_reg_access.h. The MP SoC build (CHIP_TYPE=MP,
-CONFIG_ARCH_IPQ50XX) has no such values, so the unconditional bound check
-in ssdk_netdev_to_portid fails to compile:
+CONFIG_ARCH_IPQ50XX) has no such values, so the unconditional bound
+check in ssdk_netdev_to_portid fails to compile:
 
-  src/init/ssdk_plat.c: In function 'ssdk_netdev_to_portid':
-  src/init/ssdk_plat.c:1431:23: error: 'NSS_MAC_CSR_BASE_ADDR' undeclared
+  src/init/ssdk_plat.c: In function ssdk_netdev_to_portid:
+  src/init/ssdk_plat.c:1431:23: error: NSS_MAC_CSR_BASE_ADDR undeclared
 
 Use the MP GMAC base address (MP_GMAC_BASE_ADDR, already defined above
 the function) for the MP path and keep the HPPE values for HPPE builds.
 
 --- a/src/init/ssdk_plat.c
 +++ b/src/init/ssdk_plat.c
-@@ -1425,9 +1425,13 @@ static a_uint32_t ssdk_netdev_to_portid(struct net_device *dev)
+@@ -1429,7 +1429,11 @@
  	a_uint32_t mac_reg = 0, port_id = 0;
-
+ 
  	mac_reg = dev->base_addr & 0xffffff;
 +#ifdef MP
 +	if (mac_reg < MP_GMAC_BASE_ADDR)
