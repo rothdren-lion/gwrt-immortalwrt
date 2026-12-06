@@ -3,7 +3,7 @@ From: GWRT <gwrt@users.noreply.github.com>
 [PATCH] qca-ssdk: fix MP SoC (ipq50xx) build of ssdk_netdev_to_portid
 
 The MP SoC build (CHIP_TYPE=MP, SUPPORT_CHIP="SCOMPHY MP") never defines
-MP: ssdk mk/cflags.mk only defines HPPE/APPE/MPPE/ISISC/MHT and -DSCOMPHY.
+MP: mk/cflags.mk only defines HPPE/APPE/MPPE/ISISC/MHT and -DSCOMPHY.
 Meanwhile NSS_MAC_CSR_BASE_ADDR, NSS_XGMAC_CSR_BASE_ADDR, MAC_ENABLE_INC
 and MAC_TX_CONFIGURATION_INC exist only in the HPPE registers header
 (include/hsl/hppe/hppe_reg_access.h), so ssdk_netdev_to_portid referenced
@@ -14,44 +14,43 @@ undeclared identifiers on ipq50xx builds:
   src/init/ssdk_plat.c:1448:61: error: MAC_ENABLE_INC undeclared
 
 Select the branch by HPPE: HPPE/CPPE/APPE builds keep the NSS/NSS_XGMAC
-values, and MP builds use MP_GMAC_BASE_ADDR/MAC_CONFIGURATION_INC from
-mp_portctrl_reg.h. Guard the MP_GMAC_BASE_ADDR definition and the
-mp_portctrl_reg.h include with (MP) || (SCOMPHY) so both spellings of the
-MP build work.
+values, and MP builds use MP_GMAC_BASE_ADDR/MAC_CONFIGURATION_INC (the
+same stride as MAC_CONFIGURATION_INC in include/hsl/mp/mp_portctrl_reg.h,
+self-defined here because the MP headers are not on the include path of
+a SCOMPHY build).
 
 --- a/src/init/ssdk_plat.c
 +++ b/src/init/ssdk_plat.c
-@@ -80,7 +80,7 @@
+@@ -80,8 +80,15 @@
  #include "hppe_xgportctrl_reg.h"
  #include "hppe_reg_access.h"
  #endif
 -#ifdef MP
+-#include "mp_portctrl_reg.h"
 +#if defined(MP) || defined(SCOMPHY)
- #include "mp_portctrl_reg.h"
++/* MAC_CONFIGURATION_INC is the register stride between MAC units;
++ * mp_portctrl_reg.h also defines it but only becomes reachable when
++ * the MP headers are on the include path, which never happens for a
++ * SUPPORT_CHIP "SCOMPHY MP" build. */
++#ifndef MAC_CONFIGURATION_INC
++#define MAC_CONFIGURATION_INC 0x100000
++#endif
++#define MP_GMAC_BASE_ADDR 0xc00000
  #endif
  extern struct qca_phy_priv **qca_phy_priv_global;
-@@ -1420,7 +1420,7 @@
- }
- #endif
- 
--#ifdef MP
-+#if defined(MP) || defined(SCOMPHY)
- #define MP_GMAC_BASE_ADDR 0xc00000
- #endif
- 
-@@ -1429,7 +1429,11 @@
+ /*qca808x_end*/
+@@ -1429,9 +1436,9 @@
  	a_uint32_t mac_reg = 0, port_id = 0;
  
  	mac_reg = dev->base_addr & 0xffffff;
 +#ifdef HPPE
  	if (mac_reg < NSS_MAC_CSR_BASE_ADDR)
-+#else
-+	if (mac_reg < MP_GMAC_BASE_ADDR)
-+#endif
  		return SW_MAX_NR_PORT;
- #ifdef HPPE
+-#ifdef HPPE
  	/*xgmac*/
-@@ -1443,10 +1447,10 @@
+ 	if(mac_reg >= NSS_XGMAC_CSR_BASE_ADDR) {
+ #ifdef APPE
+@@ -1443,10 +1450,10 @@
  	else
  #endif
  	{
