@@ -13,7 +13,7 @@ define Package/tyfza1-storage
   SECTION:=base
   CATEGORY:=Base system
   TITLE:=TYFZA1 factory capsules and storage migration
-  DEPENDS:=@TARGET_rtl9617c +ubi-utils +uboot-envtools +rtl9617c-pon-control
+  DEPENDS:=@TARGET_rtl9617c +ubi-utils +uboot-envtools
 endef
 
 define Build/Prepare
