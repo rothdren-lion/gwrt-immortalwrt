@@ -2630,9 +2630,12 @@ function ponMetricText(frontend,key,digits,unit){
 /* 接收光功率颜色：强绿 / 中黄 / 弱红。GPON/XG-PON 典型接收范围约 -8~-28 dBm。 */
 function ponRxColor(rx){
   if(rx==null)return {cls:'muted',color:'#9ca3af',label:'无信号'};
-  if(rx>=-15)return {cls:'ok',color:'#22c55e',label:'强'};
-  if(rx>=-22)return {cls:'warn',color:'#eab308',label:'中'};
-  return {cls:'danger',color:'#ef4444',label:'弱'};
+  var v=Number(rx);
+  if(!isFinite(v)||v<=-40)return {cls:'danger',color:'#ef4444',label:'无光'};
+  var t=Math.max(0,Math.min(1,(v+40)/18)),hue=Math.round(t*130),color='hsl('+hue+' 85% 52%)';
+  var cls=t>=0.72?'ok':(t>=0.4?'warn':'danger');
+  var label=v>=-20?'强':(v>=-25?'良好':(v>=-30?'一般':'弱'));
+  return {cls:cls,color:color,label:label};
 }
 function ponSignalBar(pct){
   pct=Math.max(0,Math.min(100,Number(pct)||0));
@@ -3093,8 +3096,14 @@ function renderPortStrip(states,ports){
     if(mx>=2500)return '2.5G';
     return '';
   }
+  /* 兜底能力表：部分 SoC 无 link-supported，按板型给已知多速率口贴标 */
+  function portCapTag(p){
+    var nm=String((p&&p.name)||''),md=String(window._gwrtBoardModel||'');
+    if(/hg5585f/i.test(md)&&/^lan1$/i.test(nm))return '2.5G';
+    return '';
+  }
   wanPorts.concat(lanOnly).forEach(function(p){
-    var tag=portMaxRateTag(states[p.name]||{});
+    var tag=portMaxRateTag(states[p.name]||{})||portCapTag(p);
     if(tag){p.label=(p.role==='wan'?'WAN*':'LAN*')+tag;window._gwrtRateLabels[p.name]=p.label;window._gwrtRateClasses[p.name]='rate-'+tag.toLowerCase().replace('.','');}
     else if(window._gwrtRateLabels[p.name]){p.label=window._gwrtRateLabels[p.name];}
     p.rateClass=window._gwrtRateClasses[p.name]||'';
