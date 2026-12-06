@@ -51,6 +51,14 @@ EXTRA_CFLAGS:= \
 	-I$(LINUX_DIR)/drivers/net/phy \
 	-I$(STAGING_DIR)/usr/include
 
+# ipq50xx is the MP SoC flavor of SSDK; mk/cflags.mk never defines MP,
+# only -DSCOMPHY for SUPPORT_CHIP. Define MP explicitly so the MP register
+# includes and the MP_GMAC_BASE_ADDR path in src/init/ssdk_plat.c are active.
+# Must be set before SSDK_MAKE_FLAGS captures EXTRA_CFLAGS below.
+ifeq ($(SSDK_SUBTARGET),ipq50xx)
+EXTRA_CFLAGS += -DMP
+endif
+
 SSDK_MAKE_FLAGS:=$(MAKE_FLAGS) \
 	TARGET_NAME=$(CONFIG_TARGET_NAME) \
 	MK_PATH=$(PKG_BUILD_DIR)/mk \
