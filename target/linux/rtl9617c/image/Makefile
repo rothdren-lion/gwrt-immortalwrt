@@ -12,6 +12,7 @@ TYFZA1_MKIMAGE ?= $(STAGING_DIR_HOST)/bin/mkimage
 TYFZA1_SIGNING_KEYS ?=
 
 define Build/tyfza1-ubi-fit
+	env PATH="$(LINUX_DIR)/scripts/dtc:$$PATH" \
 	python3 $(TYFZA1_TOOLS)/make_ubi_fit.py \
 		$@ $(KDIR)/image-rtl9617c-tyfza1-ubi.dtb $@.fit \
 		--dtb-2p5g $(KDIR)/image-rtl9617c-tyfza1-ubi-2p5g.dtb \
