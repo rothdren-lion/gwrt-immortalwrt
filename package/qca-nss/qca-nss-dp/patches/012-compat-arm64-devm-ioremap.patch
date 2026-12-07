@@ -1,0 +1,28 @@
+From: GWRT <gwrt@example.invalid>
+Subject: [PATCH] qca-nss-dp: use devm_ioremap() in the Synopsys GMAC if
+
+devm_ioremap_nocache() was removed in Linux 6.6; devm_ioremap() is the
+non-cached mapping helper on modern kernels and keeps the same lifetime.
+
+--- a/hal/gmac_ops/syn/gmac/syn_if.c
++++ b/hal/gmac_ops/syn/gmac/syn_if.c
+@@ -801,17 +801,17 @@ static void *syn_init(struct nss_gmac_hal_platform_data *gmacpdata)
+ 	shd->nghd.duplex_mode = DUPLEX_FULL;
+ 
+ 	set_bit(__NSS_DP_RXCSUM, &dp_priv->flags);
+ 
+ 	/*
+ 	 * Populate the mac base addresses
+ 	 */
+ 	shd->nghd.mac_base =
+-		devm_ioremap_nocache(&dp_priv->pdev->dev, res->start,
++		devm_ioremap(&dp_priv->pdev->dev, res->start,
+ 							resource_size(res));
+ 	if (!shd->nghd.mac_base) {
+ 		netdev_dbg(ndev, "ioremap fail.\n");
+ 		devm_release_mem_region(&dp_priv->pdev->dev,
+ 				shd->nghd.memres->start,
+ 				shd->nghd.mac_reg_len);
+ 		devm_kfree(&dp_priv->pdev->dev, shd);
+ 		return NULL;
+
