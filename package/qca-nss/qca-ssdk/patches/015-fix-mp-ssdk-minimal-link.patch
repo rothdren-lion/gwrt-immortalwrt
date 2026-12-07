@@ -1,0 +1,46 @@
+--- a/mk/feature.mk
++++ b/mk/feature.mk
+@@ -209,18 +209,14 @@
+ #############################################
+ ifeq (MP, $(CHIP_TYPE))
+ 	ifeq (disable, $(ISISC_ENABLE))
+-		IN_ACL=FALSE
+ 		IN_FDB=FALSE
+ 		IN_IGMP=FALSE
+ 		IN_LEAKY=FALSE
+ 		IN_LED=FALSE
+ 		IN_MIRROR=FALSE
+-		IN_MISC=FALSE
+-		IN_PORTVLAN=FALSE
+ 		IN_QOS=FALSE
+ 		IN_RATE=FALSE
+ 		IN_STP=FALSE
+-		IN_VLAN=FALSE
+ 		IN_REDUCED_ACL=FALSE
+ 		IN_COSMAP=FALSE
+ 		IN_IP=FALSE
+--- a/mk/obj.mk
++++ b/mk/obj.mk
+@@ -80,7 +80,10 @@
+ #                              IN_MISC
+ ###############################################################################
+ ifeq (TRUE, $(IN_MISC))
+-OBJ-COMMON += src/adpt/hppe/adpt_hppe_misc.o src/ref/ref_misc.o \
++ifneq (,$(findstring HPPE, $(SUPPORT_CHIP)))
++OBJ-COMMON += src/adpt/hppe/adpt_hppe_misc.o
++endif
++OBJ-COMMON += src/ref/ref_misc.o \
+               src/fal/fal_misc.o
+ OBJ-ISISC  += src/hsl/isisc/isisc_misc.o
+ endif
+@@ -427,7 +430,9 @@
+ OBJ-APPE    += src/init/ssdk_appe.o
+ OBJ-MHT     += src/hsl/mht/mht_init.o src/init/ssdk_mht.o src/init/ssdk_mht_clk.o \
+                src/init/ssdk_mht_pinctrl.o
+-OBJ-SCOMPHY += src/init/ssdk_scomphy.o
++OBJ-SCOMPHY += src/init/ssdk_scomphy.o src/hsl/scomphy/scomphy_init.o \
++               src/hsl/scomphy/scomphy_reg_access.o \
++               src/hsl/scomphy/scomphy_port_ctrl.o
+ 
+ ###############################################################################
+ #                                 SHELL_LIB
