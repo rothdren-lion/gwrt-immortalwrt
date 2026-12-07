@@ -40,16 +40,28 @@ define Build/InstallDev
 	$(CP) $(PKG_BUILD_DIR)/exports/* $(1)/usr/include/qca-nss-dp/
 endef
 
+NSS_DP_SUBTARGET:=$(subst ",,$(CONFIG_TARGET_SUBTARGET))
+
+# Data-plane HAL headers are SoC specific and every flavour ships a
+# nss_dp_hal_info.h guarded by the very same __NSS_DP_HAL_INFO_H__ macro, so
+# the search order decides which implementation is used. ipq50xx runs the
+# Synopsys GMAC data plane and needs syn_gmac_dp/include, otherwise the empty
+# edma_v1 wrapper wins and struct syn_dp_info stays undefined.
 NSS_DP_INCLUDE_DIRS:= \
 	$(PKG_BUILD_DIR)/include \
 	$(PKG_BUILD_DIR)/exports \
 	$(PKG_BUILD_DIR)/hal/include \
-	$(PKG_BUILD_DIR)/hal/dp_ops/include \
+	$(PKG_BUILD_DIR)/hal/dp_ops/include
+
+ifeq ($(NSS_DP_SUBTARGET),ipq50xx)
+NSS_DP_INCLUDE_DIRS+= $(PKG_BUILD_DIR)/hal/dp_ops/syn_gmac_dp/include
+endif
+
+NSS_DP_INCLUDE_DIRS+= \
 	$(PKG_BUILD_DIR)/hal/dp_ops/edma_dp/edma_v1/include \
 	$(STAGING_DIR)/usr/include/qca-ssdk
 
 NSS_DP_INCLUDES:=$(patsubst %,-I%,$(NSS_DP_INCLUDE_DIRS))
-NSS_DP_SUBTARGET:=$(subst ",,$(CONFIG_TARGET_SUBTARGET))
 
 EXTRA_CFLAGS += \
 	-I$(STAGING_DIR)/usr/include/qca-ssdk
