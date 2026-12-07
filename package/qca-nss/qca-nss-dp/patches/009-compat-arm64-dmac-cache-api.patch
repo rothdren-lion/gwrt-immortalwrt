@@ -1,0 +1,71 @@
+From: GWRT <gwrt@example.invalid>
+Subject: [PATCH] qca-nss-dp: arm64 dmac_* cache helpers for the GMAC data path
+
+The Synopsys GMAC flavour used on ipq50xx performs its own cache maintenance
+with the downstream dmac_* helpers. Mainline arm64 does not provide them, so
+the module fails to build with implicit declaration errors for
+dmac_flush_range_no_dsb(), dmac_inv_range_no_dsb() and dmac_inv_range().
+
+Map the four helpers onto the arm64 point-of-coherency primitives that the
+kernel exports for driver modules on Qualcomm targets. The data path keeps
+its explicit dsb() calls, so the added barriers are harmless.
+
+--- a/hal/dp_ops/syn_gmac_dp/syn_dp.h
++++ b/hal/dp_ops/syn_gmac_dp/syn_dp.h
+@@ -13,24 +13,55 @@
+  * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+  */
+ 
+ #ifndef __NSS_DP_SYN_DP__
+ #define __NSS_DP_SYN_DP__
+ 
+ #include "syn_dma_desc.h"
+ #include "syn_dp_rx.h"
+ #include "syn_dp_tx.h"
+ 
++/*
++ * Mainline arm64 kernels do not provide the downstream dmac_* cache helpers
++ * that this Synopsys GMAC data path relies on. Map them onto the arm64
++ * point-of-coherency primitives, which the kernel exports for driver modules
++ * on Qualcomm targets. The callers keep their explicit dsb(), so the extra
++ * barrier inside the POC helpers only costs a little.
++ */
++#if defined(CONFIG_ARM64)
++#include <asm/cacheflush.h>
++
++static inline void dmac_inv_range(const void *start, const void *end)
++{
++	dcache_inval_poc((unsigned long)start, (unsigned long)end);
++}
++
++static inline void dmac_inv_range_no_dsb(const void *start, const void *end)
++{
++	dcache_inval_poc((unsigned long)start, (unsigned long)end);
++}
++
++static inline void dmac_clean_range_no_dsb(const void *start, const void *end)
++{
++	dcache_clean_poc((unsigned long)start, (unsigned long)end);
++}
++
++static inline void dmac_flush_range_no_dsb(const void *start, const void *end)
++{
++	dcache_clean_inval_poc((unsigned long)start, (unsigned long)end);
++}
++#endif /* CONFIG_ARM64 */
++
+ /*
+  * The driver uses kernel DMA constructs that assume an architecture
+  * where the view of physical addresses is consistent between SoC and
+  * IO device(SynopsysGMAC).
+  * Note that this may not be compatible for platforms where this
+  * assumption is not true, for example IO devices with IOMMU support.
+  */
+ #if defined(CONFIG_ARM_SMMU) || \
+ 	defined(CONFIG_IOMMU_SUPPORT)
+ #error "Build Error: Platform is enabled with IOMMU/SMMU support."
+ #endif
+ 
+
