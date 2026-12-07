@@ -26,10 +26,15 @@ define Build/tyfza1-dtb
 	$(CP) $(KDIR)/image-$(1).dtb $@
 endef
 
+# ubi_device spans 246MB of the 256MB NAND (stock layout, CRC-verified env),
+# and the upgrade path resizes the active root volume with ubirsvol while the
+# other A/B slot keeps its OEM size.  The U-Boot FIT contract that is real is
+# only the 6MB kernel read; the root volume may grow, so cap it at 64MiB.
+# Must stay in sync with the runtime check in base-files tyfza1-storage.sh.
 define Build/tyfza1-rootfs-size
 	@size="$$(stat -c%s $(IMAGE_ROOTFS))"; \
-	[ "$$size" -le 33648640 ] || { \
-		echo "TYFZA1 rootfs is $$size bytes; OEM rootfs volume holds 33648640 bytes" >&2; \
+	[ "$$size" -le 67108864 ] || { \
+		echo "TYFZA1 rootfs is $$size bytes; root volume cap is 67108864 bytes" >&2; \
 		exit 1; \
 	}
 endef
