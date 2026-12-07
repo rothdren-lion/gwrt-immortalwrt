@@ -1,0 +1,59 @@
+From: GWRT <gwrt@example.invalid>
+Subject: [PATCH] qca-nss-dp: skip the FAL STP call on ipq50xx
+
+mk/feature.mk forces IN_STP=FALSE for the MP (ipq50xx) SSDK build, so
+fal_stp_port_state_set() is never compiled and qca-nss-dp fails modpost
+with an undefined symbol.
+
+Keep the bridge port STP setter for the other SoCs and stub it out on
+ipq50xx, where the Linux bridge handles STP.
+
+--- a/nss_dp_switchdev.c
++++ b/nss_dp_switchdev.c
+@@ -122,16 +122,27 @@ static void nss_dp_set_slow_proto_filter(struct nss_dp_dev *dp_priv, bool filter
+ 		}
+ 	}
+ }
+ 
+ /*
+  * nss_dp_stp_state_set()
+  *	Set bridge port STP state to the port of NSS data plane.
+  */
++#ifdef NSS_DP_IPQ50XX
++/*
++ * The MP (ipq50xx) SSDK build disables IN_STP in mk/feature.mk, so the FAL
++ * STP entry points are not compiled and fal_stp_port_state_set() is not
++ * exported. Leave STP to the Linux bridge on this SoC.
++ */
++static int nss_dp_stp_state_set(struct nss_dp_dev *dp_priv, u8 state)
++{
++	return -EOPNOTSUPP;
++}
++#else
+ static int nss_dp_stp_state_set(struct nss_dp_dev *dp_priv, u8 state)
+ {
+ 	sw_error_t err;
+ 	fal_stp_state_t stp_state;
+ 
+ 	switch (state) {
+ 	case BR_STATE_DISABLED:
+ 		stp_state = FAL_STP_DISABLED;
+@@ -178,16 +189,17 @@ static int nss_dp_stp_state_set(struct nss_dp_dev *dp_priv, u8 state)
+ 		else if (state == BR_STATE_FORWARDING)
+ 			nss_dp_set_slow_proto_filter(dp_priv, true);
+ 
+ 		return -EINVAL;
+ 	}
+ 
+ 	return 0;
+ }
++#endif /* NSS_DP_IPQ50XX */
+ 
+ #if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 5, 0))
+ /*
+  * nss_dp_attr_get()
+  *	Get port information to update switchdev attribute for NSS data plane.
+  */
+ static int nss_dp_attr_get(struct net_device *dev, struct switchdev_attr *attr)
+ {
+
