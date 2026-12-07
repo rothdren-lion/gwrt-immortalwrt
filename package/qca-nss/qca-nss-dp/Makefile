@@ -63,8 +63,14 @@ NSS_DP_INCLUDE_DIRS+= \
 
 NSS_DP_INCLUDES:=$(patsubst %,-I%,$(NSS_DP_INCLUDE_DIRS))
 
+# The vendor data path adds -Wall -Werror itself. Newer kernels enable
+# -Wmissing-prototypes and GCC 14 raises warnings the QSDK code never saw, so
+# relax the same set the other qca-nss packages already suppress.
 EXTRA_CFLAGS += \
-	-I$(STAGING_DIR)/usr/include/qca-ssdk
+	-I$(STAGING_DIR)/usr/include/qca-ssdk \
+	-Wno-missing-prototypes \
+	-Wno-missing-declarations \
+	-Wno-unused-variable
 
 NSS_DP_HAL_DIR:=$(PKG_BUILD_DIR)/hal
 

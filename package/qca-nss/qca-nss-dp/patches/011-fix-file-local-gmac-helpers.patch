@@ -1,0 +1,89 @@
+From: GWRT <gwrt@example.invalid>
+Subject: [PATCH] qca-nss-dp: make Synopsys GMAC helpers file-local
+
+The module is compiled with -Wall -Werror, and the kernel enables
+-Wmissing-prototypes by default, so the three GMAC Tx helpers and
+syn_get_mib_stats() break the build on 6.18. None of them is used outside
+their translation unit; make them static.
+
+--- a/hal/dp_ops/syn_gmac_dp/syn_dp_tx.c
++++ b/hal/dp_ops/syn_gmac_dp/syn_dp_tx.c
+@@ -114,17 +114,17 @@ static inline struct dma_desc_tx *syn_dp_tx_process_nr_frags(struct syn_dp_info_
+ 
+ 	return tx_desc;
+ }
+ 
+ /*
+  * syn_dp_tx_nr_frags()
+  *	TX routine for Synopsys GMAC SG packets with nr frags
+  */
+-int syn_dp_tx_nr_frags(struct syn_dp_info_tx *tx_info, struct sk_buff *skb)
++static int syn_dp_tx_nr_frags(struct syn_dp_info_tx *tx_info, struct sk_buff *skb)
+ {
+ 	dma_addr_t dma_addr;
+ 	unsigned int length = skb_headlen(skb);
+ 	struct dma_desc_tx *first_desc, *tx_desc;
+ 	unsigned int desc_needed = 0, total_len = 0;
+ 	unsigned int nr_frags = skb_shinfo(skb)->nr_frags;
+ 	uint32_t last_idx;
+ 
+@@ -207,17 +207,17 @@ int syn_dp_tx_nr_frags(struct syn_dp_info_tx *tx_info, struct sk_buff *skb)
+ 
+ 	return 0;
+ }
+ 
+ /*
+  * syn_dp_tx_frag_list()
+  *	TX routine for Synopsys GMAC SG packets with frag lists
+  */
+-int syn_dp_tx_frag_list(struct syn_dp_info_tx *tx_info, struct sk_buff *skb)
++static int syn_dp_tx_frag_list(struct syn_dp_info_tx *tx_info, struct sk_buff *skb)
+ {
+ 	dma_addr_t dma_addr;
+ 	struct sk_buff *iter_skb;
+ 	struct dma_desc_tx *first_desc, *tx_desc;
+ 	unsigned int length = skb_headlen(skb);
+ 	unsigned int desc_needed = 1, total_len = 0;
+ 	unsigned int nr_frags = skb_shinfo(skb)->nr_frags, fraglist_nr_frags = 0;
+ 	uint32_t last_idx;
+@@ -512,17 +512,17 @@ int syn_dp_tx_complete(struct syn_dp_info_tx *tx_info, int budget)
+ 
+ 	return budget - busy;
+ }
+ 
+ /*
+  * syn_dp_tx_sg()
+  *	Tx routine for Synopsys GMAC scatter gather packets
+  */
+-int syn_dp_tx_sg(struct syn_dp_info_tx *tx_info, struct sk_buff *skb)
++static int syn_dp_tx_sg(struct syn_dp_info_tx *tx_info, struct sk_buff *skb)
+ {
+ 	struct net_device *netdev = tx_info->netdev;
+ 	bool has_frag_list;
+ 	unsigned int nr_frags;
+ 
+ 	has_frag_list = skb_has_frag_list(skb);
+ 	nr_frags = skb_shinfo(skb)->nr_frags;
+ 
+--- a/hal/gmac_ops/syn/gmac/syn_if.c
++++ b/hal/gmac_ops/syn/gmac/syn_if.c
+@@ -450,17 +450,17 @@ static int32_t syn_set_max_frame_size(struct nss_gmac_hal_dev *nghd,
+ 
+ 	frame_sz = val + SYN_HAL_MTU_L2_OVERHEAD;
+ 	return fal_port_max_frame_size_set(0, nghd->mac_id, frame_sz);
+ }
+ 
+ /*
+  * syn_get_mib_stats()
+  */
+-int syn_get_mib_stats(struct nss_gmac_hal_dev *nghd, fal_mib_counter_t *stats)
++static int syn_get_mib_stats(struct nss_gmac_hal_dev *nghd, fal_mib_counter_t *stats)
+ {
+ 	if (fal_mib_counter_get(0, nghd->mac_id, stats) < 0) {
+ 		return -1;
+ 	}
+ 
+ 	return 0;
+ }
+ 
+
