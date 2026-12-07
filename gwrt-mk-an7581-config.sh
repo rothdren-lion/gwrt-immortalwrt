@@ -72,6 +72,10 @@ CONFIG_LINUX_6_18=y
 # honk（eBPF 透明代理）需要 /sys/kernel/btf/vmlinux，vmlinux-btf 从内核 BTF
 # 导出；不开这一项 honk 运行时 CO-RE 重定位会失败。
 CONFIG_KERNEL_DEBUG_INFO_BTF=y
+# KERNEL_DEBUG_INFO_BTF 依赖 !KERNEL_DEBUG_INFO_REDUCED，而 REDUCED 在
+# 非 BUILDBOT 的 airoha 上默认 y，不显式关闭会被 make defconfig 静默丢弃
+# （261206-01 实机 honk/daed 无 BTF 的根因，老线修复见 baee92f1）。
+# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
 CONFIG_PACKAGE_luci=y
 CONFIG_LUCI_LANG_zh_Hans=y
 EOF
