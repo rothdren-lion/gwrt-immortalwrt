@@ -12,15 +12,15 @@ Signed-off-by: ViKing <viking.yfy@qq.com>
 
 --- a/include/net/dsa.h
 +++ b/include/net/dsa.h
-@@ -62,3 +62,4 @@ struct tc_action;
-#define DSA_TAG_PROTO_RTL837X_8021AD_VALUE	34
-+#define DSA_TAG_PROTO_RTL9303_8021AD_VALUE	35
-
-enum dsa_tag_protocol {
-@@ -98,3 +99,4 @@ enum dsa_tag_protocol {
-	DSA_TAG_PROTO_RTL837X_8021AD	= DSA_TAG_PROTO_RTL837X_8021AD_VALUE,
+@@ -63,3 +64,4 @@ struct tc_action;
+ #define DSA_TAG_PROTO_RTL837X_8021AD_VALUE	35
++#define DSA_TAG_PROTO_RTL9303_8021AD_VALUE	36
+ 
+ enum dsa_tag_protocol {
+@@ -100,2 +101,3 @@ enum dsa_tag_protocol {
+ 	DSA_TAG_PROTO_RTL837X_8021AD	= DSA_TAG_PROTO_RTL837X_8021AD_VALUE,
 +	DSA_TAG_PROTO_RTL9303_8021AD	= DSA_TAG_PROTO_RTL9303_8021AD_VALUE,
-};
+ };
 --- a/net/dsa/Kconfig
 +++ b/net/dsa/Kconfig
 @@ -192,6 +192,12 @@ config NET_DSA_TAG_TRAILER

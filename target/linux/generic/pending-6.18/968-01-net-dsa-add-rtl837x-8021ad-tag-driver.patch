@@ -10,17 +10,18 @@ Signed-off-by: ViKing <viking.yfy@qq.com>
 ---
 --- a/include/net/dsa.h
 +++ b/include/net/dsa.h
-@@ -60,4 +60,5 @@ struct tc_action;
-#define DSA_TAG_PROTO_YT921X_VALUE		32
-#define DSA_TAG_PROTO_YT922X_VALUE		33
-+#define DSA_TAG_PROTO_RTL837X_8021AD_VALUE	34
-
-enum dsa_tag_protocol {
-@@ -95,3 +96,4 @@ enum dsa_tag_protocol {
-	DSA_TAG_PROTO_YT921X		= DSA_TAG_PROTO_YT921X_VALUE,
-	DSA_TAG_PROTO_YT922X		= DSA_TAG_PROTO_YT922X_VALUE,
+@@ -61,4 +61,5 @@ struct tc_action;
+ #define DSA_TAG_PROTO_YT922X_VALUE		33
+ #define DSA_TAG_PROTO_YT922X_4B_VALUE		34
++#define DSA_TAG_PROTO_RTL837X_8021AD_VALUE	35
+ 
+ enum dsa_tag_protocol {
+@@ -97,4 +98,5 @@ enum dsa_tag_protocol {
+ 	DSA_TAG_PROTO_YT921X		= DSA_TAG_PROTO_YT921X_VALUE,
+ 	DSA_TAG_PROTO_YT922X		= DSA_TAG_PROTO_YT922X_VALUE,
+ 	DSA_TAG_PROTO_YT922X_4B		= DSA_TAG_PROTO_YT922X_4B_VALUE,
 +	DSA_TAG_PROTO_RTL837X_8021AD	= DSA_TAG_PROTO_RTL837X_8021AD_VALUE,
-};
+ };
 --- a/net/dsa/Kconfig
 +++ b/net/dsa/Kconfig
 @@ -192,6 +192,12 @@ config NET_DSA_TAG_TRAILER
