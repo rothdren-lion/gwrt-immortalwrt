@@ -33,19 +33,12 @@ Signed-off-by: Markus Stockhausen <markus.stockhausen@gmx.de>
  	select PACKING
 --- a/include/net/dsa.h
 +++ b/include/net/dsa.h
-@@ -61,6 +61,7 @@
- #define DSA_TAG_PROTO_MXL862_8021Q_VALUE	31
- #define DSA_TAG_PROTO_RTL837X_8021AD_VALUE	34
- #define DSA_TAG_PROTO_RTL9303_8021AD_VALUE	35
-+#define DSA_TAG_PROTO_RTL_OTTO_VALUE		32
+@@ -64,3 +64,4 @@ struct tc_action;
+ #define DSA_TAG_PROTO_RTL9303_8021AD_VALUE	36
++#define DSA_TAG_PROTO_RTL_OTTO_VALUE		37
  
  enum dsa_tag_protocol {
- 	DSA_TAG_PROTO_NONE		= DSA_TAG_PROTO_NONE_VALUE,
-@@ -97,6 +98,7 @@
- 	DSA_TAG_PROTO_MXL862_8021Q	= DSA_TAG_PROTO_MXL862_8021Q_VALUE,
- 	DSA_TAG_PROTO_RTL837X_8021AD	= DSA_TAG_PROTO_RTL837X_8021AD_VALUE,
+@@ -101,2 +102,3 @@ enum dsa_tag_protocol {
  	DSA_TAG_PROTO_RTL9303_8021AD	= DSA_TAG_PROTO_RTL9303_8021AD_VALUE,
 +	DSA_TAG_PROTO_RTL_OTTO		= DSA_TAG_PROTO_RTL_OTTO_VALUE,
  };
- 
- struct dsa_switch;

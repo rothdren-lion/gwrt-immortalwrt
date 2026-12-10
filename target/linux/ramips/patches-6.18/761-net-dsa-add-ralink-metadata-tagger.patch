@@ -28,22 +28,15 @@ Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 
 --- a/include/net/dsa.h
 +++ b/include/net/dsa.h
-@@ -60,6 +60,7 @@ struct tc_action;
- #define DSA_TAG_PROTO_YT921X_VALUE		32
- #define DSA_TAG_PROTO_YT922X_VALUE		33
- #define DSA_TAG_PROTO_YT922X_4B_VALUE		34
-+#define DSA_TAG_PROTO_RALINK_VALUE		35
+@@ -64,3 +65,4 @@ struct tc_action;
+ #define DSA_TAG_PROTO_RTL9303_8021AD_VALUE	36
++#define DSA_TAG_PROTO_RALINK_VALUE		37
  
  enum dsa_tag_protocol {
- 	DSA_TAG_PROTO_NONE		= DSA_TAG_PROTO_NONE_VALUE,
-@@ -97,6 +98,7 @@ enum dsa_tag_protocol {
- 	DSA_TAG_PROTO_YT921X		= DSA_TAG_PROTO_YT921X_VALUE,
- 	DSA_TAG_PROTO_YT922X		= DSA_TAG_PROTO_YT922X_VALUE,
- 	DSA_TAG_PROTO_YT922X_4B		= DSA_TAG_PROTO_YT922X_4B_VALUE,
+@@ -101,2 +102,3 @@ enum dsa_tag_protocol {
+ 	DSA_TAG_PROTO_RTL9303_8021AD	= DSA_TAG_PROTO_RTL9303_8021AD_VALUE,
 +	DSA_TAG_PROTO_RALINK		= DSA_TAG_PROTO_RALINK_VALUE,
  };
- 
- struct dsa_switch;
 --- a/net/dsa/Kconfig
 +++ b/net/dsa/Kconfig
 @@ -151,6 +151,16 @@ config NET_DSA_TAG_QCA

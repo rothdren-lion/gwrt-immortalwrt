@@ -62,21 +62,14 @@ Signed-off-by: ViKing <viking.yfy@qq.com>
  #define QCA_HDR_XMIT_TYPE_NORMAL	0x0
 --- a/include/net/dsa.h
 +++ b/include/net/dsa.h
-@@ -58,6 +58,7 @@ struct tc_action;
- #define DSA_TAG_PROTO_MXL862_VALUE		30
- #define DSA_TAG_PROTO_MXL862_8021Q_VALUE	31
- #define DSA_TAG_PROTO_QCA_8021Q_VALUE		32
-+#define DSA_TAG_PROTO_QCA_4B_VALUE		33
- #define DSA_TAG_PROTO_RTL837X_8021AD_VALUE	34
- #define DSA_TAG_PROTO_RTL9303_8021AD_VALUE	35
+@@ -65,3 +65,4 @@ struct tc_action;
+ #define DSA_TAG_PROTO_QCA_8021Q_VALUE		37
++#define DSA_TAG_PROTO_QCA_4B_VALUE		38
  
-@@ -95,6 +96,7 @@ enum dsa_tag_protocol {
- 	DSA_TAG_PROTO_MXL862		= DSA_TAG_PROTO_MXL862_VALUE,
- 	DSA_TAG_PROTO_MXL862_8021Q	= DSA_TAG_PROTO_MXL862_8021Q_VALUE,
+ enum dsa_tag_protocol {
+@@ -103,2 +104,3 @@ enum dsa_tag_protocol {
  	DSA_TAG_PROTO_QCA_8021Q		= DSA_TAG_PROTO_QCA_8021Q_VALUE,
 +	DSA_TAG_PROTO_QCA_4B		= DSA_TAG_PROTO_QCA_4B_VALUE,
- 	DSA_TAG_PROTO_RTL837X_8021AD	= DSA_TAG_PROTO_RTL837X_8021AD_VALUE,
- 	DSA_TAG_PROTO_RTL9303_8021AD	= DSA_TAG_PROTO_RTL9303_8021AD_VALUE,
  };
 --- a/net/dsa/tag_qca.c
 +++ b/net/dsa/tag_qca.c
