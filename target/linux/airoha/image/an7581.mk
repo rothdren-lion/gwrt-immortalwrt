@@ -370,6 +370,7 @@ define Device/h3c_hm2004-du
 	 airoha-ponctl airoha-pond \
 	 kmod-mt7915e kmod-mt7916-firmware airoha-en7581-mt7916-npu-firmware \
 	 wpad-openssl \
+	 kmod-h3c-fmcs h3c-fmcs-firmware openwrt-fttr luci-app-fttr \
 	 fitblk nand-utils ubi-utils $(AIROHA_USB_STORAGE_PACKAGES)
 endef
 TARGET_DEVICES += h3c_hm2004-du

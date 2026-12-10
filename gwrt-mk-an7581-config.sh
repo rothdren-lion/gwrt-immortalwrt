@@ -31,6 +31,12 @@
 #   coremark/ttyd，本脚本不并入该 fragment；coremark 由本脚本显式加入，
 #   其余重包不装，避免顶破体积预算。
 #
+# 【FTTR 下行（仅 h3c_hm2004-du）】
+#   kmod-h3c-fmcs + h3c-fmcs-firmware + openwrt-fttr + luci-app-fttr 来自
+#   configs/an758x-feeds.conf 的 fttr / fttr_luci 两个固定 SHA feed，只在
+#   image/an7581.mk 的 h3c_hm2004-du DEVICE_PACKAGES 里引用（per-device
+#   rootfs），本脚本不需要也不应该 add_pkg 它们。
+#
 # 【不覆盖隔壁编译】
 #   本脚本只写自己的 .config（先备份现有 .config），不改动 feeds/ 与其它
 #   target；target/linux/airoha 的改动只影响 airoha 目标。
@@ -44,7 +50,10 @@ VER=${VER:-$(date +%y%m%d)-01}
 OUT=${OUT:-$TOP/configs/config.an7581-$VER}
 BAK="$TOP/.config.bak-$(date +%Y%m%d-%H%M%S)"
 
-DEVICE=${DEVICE:-nokia_xg-040g-md-ubi}
+# DEVICE 支持空格分隔的多设备列表，或 all（编全部 profile）。
+# 2026-12-10 起 h3c_hm2004-du 进入默认清单：下行 FTTR（FMCS Micro-OLT）
+# 四包只挂在它的 DEVICE_PACKAGES 里（image/an7581.mk），不进其它 rootfs。
+DEVICE=${DEVICE:-nokia_xg-040g-md-ubi h3c_hm2004-du}
 SUB=${SUB:-an7581}                 # an7581 / an7583
 WITH_OPENCLASH=${WITH_OPENCLASH:-0} # 1 = 带 OpenClash 面板
 WITH_SMB=${WITH_SMB:-0}             # 1 = 带 Samba4
@@ -67,7 +76,7 @@ CONFIG_TARGET_airoha=y
 CONFIG_TARGET_airoha_${SUB}=y
 CONFIG_TARGET_MULTI_PROFILE=y
 CONFIG_TARGET_PER_DEVICE_ROOTFS=y
-$( [ "$DEVICE" = all ] || echo "CONFIG_TARGET_DEVICE_airoha_${SUB}_DEVICE_${DEVICE}=y" )
+$( for d in $DEVICE; do [ "$d" = all ] || echo "CONFIG_TARGET_DEVICE_airoha_${SUB}_DEVICE_${d}=y"; done )
 CONFIG_LINUX_6_18=y
 # honk（eBPF 透明代理）需要 /sys/kernel/btf/vmlinux，vmlinux-btf 从内核 BTF
 # 导出；不开这一项 honk 运行时 CO-RE 重定位会失败。
