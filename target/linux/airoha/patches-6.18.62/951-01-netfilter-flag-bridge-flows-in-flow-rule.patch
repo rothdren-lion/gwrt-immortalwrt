@@ -1,0 +1,18 @@
+From: Homelab maintainers <homelab@localhost>
+Subject: [PATCH] netfilter: flag bridge fastpath flows in flow_rule
+
+Carry bridge provenance into hardware offload rules so drivers can
+preserve the IP TTL / IPv6 hop limit for bridged traffic. The field is
+zero-initialized by flow_rule_alloc(), so routed and TC behaviour is
+unchanged unless a bridge flowtable marks the rule.
+
+--- a/include/net/flow_offload.h
++++ b/include/net/flow_offload.h
+@@ -439,6 +439,8 @@
+ struct flow_rule {
+ 	struct flow_match	match;
++	/* A bridge fastpath must preserve the IP TTL and IPv6 hop limit. */
++	bool			is_bridge;
+ 	struct flow_action	action;
+ };
+ 
