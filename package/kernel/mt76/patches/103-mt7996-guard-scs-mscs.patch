@@ -1,0 +1,21 @@
+From: GWRT <gwrt@example.invalid>
+Subject: [PATCH] mt7996: guard SCS/MSCS wiphy features for older kernels
+
+The NL80211_EXT_FEATURE_SCS/MSCS flags only exist in kernels >= 6.18.6x
+(6.18.66 track). The 6.18.62 track (airoha) predates them.
+---
+--- a/mt7996/init.c
++++ b/mt7996/init.c
+@@ -530,8 +530,12 @@
+ 	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_MU_MIMO_AIR_SNIFFER);
+ 	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_SET_SCAN_DWELL);
+ 	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_PUNCT);
++#ifdef NL80211_EXT_FEATURE_SCS
+ 	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_SCS);
++#endif
++#ifdef NL80211_EXT_FEATURE_MSCS
+ 	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_MSCS);
++#endif
+ 
+ 	if (mt7996_eeprom_has_background_radar(dev) &&
+ 	    (!mdev->dev->of_node ||
