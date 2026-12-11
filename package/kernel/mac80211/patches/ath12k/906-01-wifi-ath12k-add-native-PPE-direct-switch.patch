@@ -28,10 +28,11 @@ Keep VP publication ordering, completion classification and safe teardown.
 ---
 --- a/drivers/net/wireless/ath/ath12k/Kconfig
 +++ b/drivers/net/wireless/ath/ath12k/Kconfig
-@@ -67,3 +67,11 @@ config ATH12K_THERMAL
-         depends on THERMAL
-         help
-           Enable ath12k thermal sensor support.
+@@ -66,4 +66,12 @@ config ATH12K_THERMAL
+ 	depends on ATH12K
+ 	depends on THERMAL
+ 	help
+ 	  Enable ath12k thermal sensors and throttling support.
 +
 +config ATH12K_PPE_DS_SUPPORT
 +	bool "Native Qualcomm PPE Direct Switch transport"
