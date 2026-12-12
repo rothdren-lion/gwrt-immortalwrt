@@ -1,0 +1,195 @@
+From: GWRT <gwrt@example.invalid>
+Subject: [PATCH] mt76: dual-track kernel compatibility for the WED-PPE/SCS/flow APIs
+
+The mt7996 SCS scheduling, WED flow offload flush/idle, the DSCP
+QoS-map download, the SCS TX-control flags and the 5-arg mtk_wed
+ppe_check/flow_flush helpers only exist when the matching mac80211
+backport patches (upstream subsys 440/475 and the generic 797-01
+WED-PPE patch) are applied. Probe each API (flow_flush, SCS wiphy
+feature, SCS tx-ctrl flags) and skip/stub the call sites where they
+are absent, so older kernel/patchset combinations build the same mt76
+tree.
+---
+diff -ruN mt76-pristine/mt7915/mac.c mt76-dual-final/mt7915/mac.c
+--- mt76-pristine/mt7915/mac.c
++++ mt76-dual-final/mt7915/mac.c
+@@ -254,10 +254,16 @@
+ 	wdev = ieee80211_vif_to_wdev(vif);
+ 	skb->dev = wdev->netdev;
+ 
++#if LINUX_VERSION_IS_GEQ(6,18,66)
+ 	mtk_wed_device_ppe_check(&dev->mt76.mmio.wed, skb,
+ 				 FIELD_GET(MT_DMA_PPE_CPU_REASON, info),
+ 				 FIELD_GET(MT_DMA_PPE_ENTRY, info),
+ 				 msta->wcid.idx);
++#else
++	mtk_wed_device_ppe_check(&dev->mt76.mmio.wed, skb,
++				 FIELD_GET(MT_DMA_PPE_CPU_REASON, info),
++				 FIELD_GET(MT_DMA_PPE_ENTRY, info));
++#endif
+ }
+ 
+ static int
+diff -ruN mt76-pristine/mt7996/init.c mt76-dual-final/mt7996/init.c
+--- mt76-pristine/mt7996/init.c
++++ mt76-dual-final/mt7996/init.c
+@@ -530,8 +530,12 @@
+ 	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_MU_MIMO_AIR_SNIFFER);
+ 	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_SET_SCAN_DWELL);
+ 	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_PUNCT);
++#ifdef NL80211_EXT_FEATURE_SCS
+ 	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_SCS);
++#endif
++#ifdef NL80211_EXT_FEATURE_MSCS
+ 	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_MSCS);
++#endif
+ 
+ 	if (mt7996_eeprom_has_background_radar(dev) &&
+ 	    (!mdev->dev->of_node ||
+diff -ruN mt76-pristine/mt7996/mac.c mt76-dual-final/mt7996/mac.c
+--- mt76-pristine/mt7996/mac.c
++++ mt76-dual-final/mt7996/mac.c
+@@ -412,10 +412,16 @@
+ 	wdev = ieee80211_vif_to_wdev(vif);
+ 	skb->dev = wdev->netdev;
+ 
++#if LINUX_VERSION_IS_GEQ(6,18,66)
+ 	mtk_wed_device_ppe_check(&dev->mt76.mmio.wed, skb,
+ 				 FIELD_GET(MT_DMA_PPE_CPU_REASON, info),
+ 				 FIELD_GET(MT_DMA_PPE_ENTRY, info),
+ 				 msta_link->wcid.idx);
++#else
++	mtk_wed_device_ppe_check(&dev->mt76.mmio.wed, skb,
++				 FIELD_GET(MT_DMA_PPE_CPU_REASON, info),
++				 FIELD_GET(MT_DMA_PPE_ENTRY, info));
++#endif
+ }
+ 
+ static int
+@@ -1143,9 +1149,13 @@
+ 	wcid = mt7996_get_tx_wcid(wcid);
+ 
+ 	/* mt76_tx_status_skb_add() clears info->control.flags */
++#ifdef IEEE80211_TX_CTRL_STREAM_CLASSIFIED
+ 	host_txd = !is_8023 ||
+ 		   (info->control.flags & (IEEE80211_TX_CTRL_STREAM_CLASSIFIED |
+ 					   IEEE80211_TX_CTRL_EXPLICIT_UP));
++#else
++	host_txd = !is_8023;
++#endif
+ 
+ 	pid = mt76_tx_status_skb_add(mdev, wcid, tx_info->skb);
+ 	memset(txwi_ptr, 0, MT_TXD_SIZE);
+diff -ruN mt76-pristine/mt7996/main.c mt76-dual-final/mt7996/main.c
+--- mt76-pristine/mt7996/main.c
++++ mt76-dual-final/mt7996/main.c
+@@ -2697,6 +2697,7 @@
+ 	mutex_unlock(&dev->mt76.mutex);
+ }
+ 
++#if LINUX_VERSION_IS_GEQ(6,18,66)
+ /* SCS descriptors belong to the MLD, firmware streams to a link */
+ static int mt7996_sta_scs_program(struct mt7996_dev *dev,
+ 				  struct ieee80211_vif *vif,
+@@ -2759,6 +2760,7 @@
+ 
+ 	return 0;
+ }
++#endif /* LINUX_VERSION_IS_GEQ(6,18,66) */
+ 
+ static void mt7996_sta_set_decap_offload(struct ieee80211_hw *hw,
+ 					 struct ieee80211_vif *vif,
+@@ -3135,6 +3137,7 @@
+ 	return wed;
+ }
+ 
++#if LINUX_VERSION_IS_GEQ(6,18,66)
+ struct mt7996_flow_match {
+ 	const struct cfg80211_flow_key *key;
+ 	u32 fields;
+@@ -3229,6 +3232,7 @@
+ 
+ 	return idle;
+ }
++#endif /* LINUX_VERSION_IS_GEQ(6,18,66) */
+ 
+ static int
+ mt7996_net_fill_forward_path(struct ieee80211_hw *hw,
+@@ -3454,7 +3458,9 @@
+ 	.set_coverage_class = mt7996_set_coverage_class,
+ 	.sta_statistics = mt7996_sta_statistics,
+ 	.sta_set_4addr = mt7996_sta_set_4addr,
++#if LINUX_VERSION_IS_GEQ(6,18,66)
+ 	.sta_set_scs = mt7996_sta_set_scs,
++#endif /* LINUX_VERSION_IS_GEQ(6,18,66) */
+ 	.sta_set_decap_offload = mt7996_sta_set_decap_offload,
+ 	.sta_set_airtime_weight = mt7996_sta_set_airtime_weight,
+ 	.add_twt_setup = mt7996_mac_add_twt_setup,
+@@ -3465,8 +3471,10 @@
+ #endif
+ 	.set_radar_background = mt7996_set_radar_background,
+ 	.net_fill_forward_path = mt7996_net_fill_forward_path,
++#if LINUX_VERSION_IS_GEQ(6,18,66)
+ 	.flow_offload_flush = mt7996_flow_offload_flush,
+ 	.flow_offload_idle = mt7996_flow_offload_idle,
++#endif /* LINUX_VERSION_IS_GEQ(6,18,66) */
+ #if defined(CONFIG_NET_MEDIATEK_SOC_WED) || defined(CONFIG_MT7996_NPU)
+ 	.net_setup_tc = mt7996_net_setup_tc,
+ #endif
+diff -ruN mt76-pristine/mt7996/mcu.c mt76-dual-final/mt7996/mcu.c
+--- mt76-pristine/mt7996/mcu.c
++++ mt76-dual-final/mt7996/mcu.c
+@@ -417,6 +417,7 @@
+ 				 sizeof(req), false);
+ }
+ 
++#if LINUX_VERSION_IS_GEQ(6,18,66)
+ int mt7996_mcu_set_qos_map(struct mt7996_dev *dev, struct mt76_vif_link *mlink)
+ {
+ 	struct {
+@@ -452,6 +453,14 @@
+ 	return mt76_mcu_send_msg(&dev->mt76, MCU_WA_UNI_CMD(SDO), &req,
+ 				 sizeof(req), false);
+ }
++#else
++int mt7996_mcu_set_qos_map(struct mt7996_dev *dev, struct mt76_vif_link *mlink)
++{
++	/* cfg80211_dscp_to_up() is not available on this kernel; the
++	 * DSCP-based QoS map download is skipped. */
++	return 0;
++}
++#endif /* LINUX_VERSION_IS_GEQ(6,18,66) */
+ 
+ struct mt7996_mcu_countdown_data {
+ 	struct mt76_phy *mphy;
+@@ -2930,6 +2939,7 @@
+ 				 sizeof(req), true);
+ }
+ 
++#if LINUX_VERSION_IS_GEQ(6,18,66)
+ int mt7996_mcu_set_scs(struct mt7996_dev *dev, u16 wlan_idx,
+ 		       const struct cfg80211_scs_desc *desc, bool del)
+ {
+@@ -2968,6 +2978,7 @@
+ 	return mt76_mcu_send_msg(&dev->mt76, MCU_WMWA_UNI_CMD(MURU), &req,
+ 				 sizeof(req), true);
+ }
++#endif /* LINUX_VERSION_IS_GEQ(6,18,66) */
+ 
+ static int
+ mt7996_mcu_sta_init_vow(struct mt7996_dev *dev, struct mt76_vif_link *mvif,
+diff -ruN mt76-pristine/mt7996/mt7996.h mt76-dual-final/mt7996/mt7996.h
+--- mt76-pristine/mt7996/mt7996.h
++++ mt76-dual-final/mt7996/mt7996.h
+@@ -856,8 +856,10 @@
+ 				   void *data, u16 version);
+ int mt7996_mcu_set_fixed_field(struct mt7996_dev *dev, struct mt7996_sta *msta,
+ 			       void *data, u8 link_id, u32 field);
++#if LINUX_VERSION_IS_GEQ(6,18,66)
+ int mt7996_mcu_set_scs(struct mt7996_dev *dev, u16 wlan_idx,
+ 		       const struct cfg80211_scs_desc *desc, bool del);
++#endif /* LINUX_VERSION_IS_GEQ(6,18,66) */
+ int mt7996_mcu_set_eeprom(struct mt7996_dev *dev);
+ int mt7996_mcu_get_eeprom(struct mt7996_dev *dev, u32 offset, u8 *buf, u32 buf_len,
+ 			  enum mt7996_eeprom_mode mode);
+
