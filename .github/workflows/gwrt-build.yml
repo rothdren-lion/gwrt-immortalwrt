@@ -272,8 +272,13 @@ jobs:
             bdy-g98-uefi) OUT=.config VER="$VER" BOOT=uefi sh gwrt-mk-bdy-g98-config.sh ;;
             mt7981) OUT=.config GWRT_NO_SELF_DEFCONFIG=1 VER="$VER" sh gwrt-mk-xingloo-ax3000-config.sh ;;
             mt7986) OUT=.config GWRT_NO_SELF_DEFCONFIG=1 VER="$VER" sh gwrt-mk-mt7986-config.sh ;;
-            an758x) OUT=.config VER="$VER" DEVICE=all WITH_OPENCLASH=0 WITH_SMB=1 sh gwrt-mk-an7581-config.sh ;;
-            an7583) OUT=.config VER="$VER" DEVICE=all SUB=an7583 WITH_OPENCLASH=0 WITH_SMB=1 sh gwrt-mk-an7581-config.sh ;;
+            # 2026-12-13：DEVICE 优先取 models 列表（gwrt-mk-an7581-config.sh 原生支持
+            # 多设备），让 per-device 包（FTTR/EN8811H/USB3 等 DEVICE_PACKAGES）在首次
+            # defconfig 就按最终设备集求值。实测 select-models 事后剔除+二次 defconfig
+            # 会丢 DEVICE_PACKAGES（261211-01 丢 kmod-phy-airoha-en8811h 等 11 包）。
+            # GWRT_MODELS 为空时回退 all（全量）。
+            an758x) OUT=.config VER="$VER" DEVICE="${GWRT_MODELS:-all}" WITH_OPENCLASH=0 WITH_SMB=1 sh gwrt-mk-an7581-config.sh ;;
+            an7583) OUT=.config VER="$VER" DEVICE="${GWRT_MODELS:-all}" SUB=an7583 WITH_OPENCLASH=0 WITH_SMB=1 sh gwrt-mk-an7581-config.sh ;;
             *) echo "unknown device preset: ${{ inputs.device }}"; exit 1 ;;
           esac
           if [ -n "$GWRT_MODELS" ]; then
