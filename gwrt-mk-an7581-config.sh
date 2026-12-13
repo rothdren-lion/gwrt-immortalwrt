@@ -151,6 +151,11 @@ for p in \
 	add_pkg "$p"
 done
 
+echo "[an7581] Harbor File 与 Web 终端:"
+for p in luci-app-harbor-file luci-app-ttyd ttyd; do
+	add_pkg "$p"
+done
+
 # Honk（daeuniverse，需 configs/an758x-feeds.conf 里的 daeuniverse feed）
 # 与 OpenAppFilter（feeds/packages/net/open-app-filter，luci-app-oaf 会带
 # appfilter + kmod-oaf + luci-compat）。
@@ -247,9 +252,7 @@ for p in \
 	kmod-wireguard \
 	kmod-tun \
 	kmod-nft-tproxy \
-	kmod-inet-diag \
-	luci-app-ttyd \
-	ttyd ; do
+	kmod-inet-diag ; do
 	unset_pkg "$p"
 done
 
@@ -289,8 +292,6 @@ OC_KEEP=""
 for p in \
 	openclash \
 	luci-app-openclash \
-	luci-app-ttyd \
-	ttyd \
 	kmod-tun \
 	kmod-nft-tproxy \
 	kmod-inet-diag \
