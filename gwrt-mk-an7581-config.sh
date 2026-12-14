@@ -33,7 +33,7 @@
 #
 # 【FTTR 下行（仅 h3c_hm2004-du）】
 #   kmod-h3c-fmcs + h3c-fmcs-firmware + openwrt-fttr + luci-app-fttr 来自
-#   configs/an758x-feeds.conf 的 fttr / fttr_luci 两个固定 SHA feed，只在
+#   configs/an758x-feeds.conf 的 fttr 固定 SHA feed + 内置 package/luci-app-fttr，只在
 #   image/an7581.mk 的 h3c_hm2004-du DEVICE_PACKAGES 里引用（per-device
 #   rootfs），本脚本不需要也不应该 add_pkg 它们。
 #
