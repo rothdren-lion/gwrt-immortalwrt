@@ -156,6 +156,21 @@ for p in luci-app-harbor-file luci-app-ttyd ttyd; do
 	add_pkg "$p"
 done
 
+# 跨品牌 EasyMesh（IEEE 1905.1）组网，移植自 ZWRT 的 zte-meshd。
+# 默认 /etc/config/zte_mesh 里 enabled=0，不开启时不改 wireless，
+# 与现有 wifiroam mesh 互斥（两者不能同时启用）。
+echo "[$SUB] 跨品牌 EasyMesh 组网（zte-meshd）:"
+for p in \
+	zte-meshd \
+	luci-app-zte-mesh \
+	rpcd-mod-ucode \
+	ucode-mod-fs \
+	ucode-mod-ubus \
+	ucode-mod-uci \
+	ucode-mod-uloop ; do
+	add_pkg "$p"
+done
+
 # Honk（daeuniverse，需 configs/an758x-feeds.conf 里的 daeuniverse feed）
 # 与 OpenAppFilter（feeds/packages/net/open-app-filter，luci-app-oaf 会带
 # appfilter + kmod-oaf + luci-compat）。
