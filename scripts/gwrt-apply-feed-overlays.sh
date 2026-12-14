@@ -5,7 +5,7 @@ top=${1:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}
 overlay="$top/gwrt-overlays/feeds"
 [ -d "$overlay" ] || { echo "GWRT feed overlays missing: $overlay" >&2; exit 1; }
 
-for package in packages/net/daed packages/net/aria2 packages/net/open-app-filter packages/lang/rust luci/applications/luci-app-daed luci/applications/luci-app-aria2 luci/applications/luci-app-nfs; do
+for package in packages/net/daed packages/net/aria2 packages/net/open-app-filter packages/lang/rust daeuniverse/honk luci/applications/luci-app-daed luci/applications/luci-app-aria2 luci/applications/luci-app-nfs; do
 	[ -f "$top/feeds/$package/Makefile" ] || {
 		echo "Feed package is missing: $package; run scripts/feeds update -a first" >&2
 		exit 1
