@@ -2,7 +2,7 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=LuCI 25.12 Unified Wi-Fi Mesh, Multi-OEM Direct Onboarding & FTTR Controller
-LUCI_DEPENDS:=+luci-base +rpcd-mod-ucode +zte-meshd
+LUCI_DEPENDS:=+rpcd-mod-ucode +zte-meshd
 LUCI_PKGARCH:=all
 
 PKG_NAME:=luci-app-zte-mesh

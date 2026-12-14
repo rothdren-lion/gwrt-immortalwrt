@@ -30,11 +30,22 @@ IEEE 1905.1 / Wi-Fi EasyMesh 控制器与代理合一的守护进程：
 
 ## GWRT 侧的改动
 
-1. 仅落位到本树，**未修改任何上游逻辑**。
+1. 落位到本树，除下面「GWRT 适配」一处内核头兼容外**未修改上游逻辑**。
 2. `/etc/config/zte_mesh` 保持上游默认 `enabled=0`：不开启时守护进程空转，不改
    `wireless` / `network` 配置，固件行为与未集成时一致。
-3. 打包进 MT7981 与 AN7581 两套配置生成器，默认关闭、菜单常驻：
+3. 打包进 MT7981（`gwrt-mk-xingloo-ax3000-config.sh`）与 AN7581
+   （`gwrt-mk-an7581-config.sh`）两套配置生成器，默认关闭、菜单常驻：
    「网络 → Wi-Fi Mesh 组网」。
+
+## GWRT 适配（2026-12-14）
+
+非 ZTE 平台（MT7981 / AN7581）的内核头没有 ZTE NPU 漫游 ioctl，原样编译会失败：
+
+- `src/zte_mesh_transport.c`：以符号存在性（`#ifndef ZTE_NPU_CTL_IOC_MESH_ROAM`）
+  判断是否使用本地 fallback 定义，而不是只看 `linux/zte_npu_ctl.h` 是否存在；
+  运行时把 `ENOTTY` / `ENOSYS` 视为「无硬件 NPU 漫游」，软件记录降级，不报错。
+- 编译验证：GWRT ZWRT 树（ZX279133 / aarch64）`zte-meshd-2.2.0-r3.apk` 实编通过，
+  122,761 字节；同一份源码用于 AN7581，仅工具链不同。
 
 ## 已知冲突
 

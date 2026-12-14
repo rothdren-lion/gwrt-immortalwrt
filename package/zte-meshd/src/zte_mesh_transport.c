@@ -31,8 +31,16 @@
 
 #if defined(__has_include) && __has_include(<linux/zte_npu_ctl.h>)
 #include <linux/zte_npu_ctl.h>
-#else
+#endif
+
+/* Older ZWRT kernels ship zte_npu_ctl.h without the mesh-roam ioctl:
+ * keep a local fallback so honk-free trees still build.  At runtime the
+ * kernel answers ENOTTY, which npu_roam_ioctl() treats as "no hardware
+ * NPU support" and the daemon falls back to software bookkeeping. */
+#ifndef ZTE_NPU_CTL_IOC_MESH_ROAM
+#ifndef ZTE_NPU_CTL_IOC_MAGIC
 #define ZTE_NPU_CTL_IOC_MAGIC		'N'
+#endif
 #define ZTE_NPU_MESH_ROAM_F_ALL_BACKHAUL	(1U << 0)
 
 struct zte_npu_mesh_roam_req {
@@ -1573,6 +1581,13 @@ static int npu_roam_ioctl(struct zte_npu_mesh_roam_req *rreq, bool *hw_npu)
 	*hw_npu = true;
 	if (ioctl(g_npu_fd, ZTE_NPU_CTL_IOC_MESH_ROAM, rreq) < 0) {
 		int err = errno;
+
+		/* Kernel knows zte_npu_ctl but not this command: no hardware
+		 * NPU roam offload, keep going in software. */
+		if (err == ENOTTY || err == ENOSYS) {
+			*hw_npu = false;
+			return 0;
+		}
 
 		if (err == ENODEV || err == EBADF) {
 			close(g_npu_fd);

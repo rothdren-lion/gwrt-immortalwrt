@@ -13,6 +13,7 @@
 页面：`网络 → Wi-Fi Mesh 组网`，下含
 `拓扑与总览`、`Wi-Fi 与组网设置`、`节点与 FTTR 管理`、`漫游、策略与多架构`。
 
-依赖：`luci-base`、`rpcd-mod-ucode`、`zte-meshd`。
+依赖：`rpcd-mod-ucode`、`zte-meshd`；`luci-base` 由 `luci.mk` 自带，不能再写进
+`LUCI_DEPENDS`（否则递归依赖，defconfig 会丢掉本包）。
 
 未做本地化改动；中文字符串随包发布。
