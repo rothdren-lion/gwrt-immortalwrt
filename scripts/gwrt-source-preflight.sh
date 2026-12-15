@@ -25,7 +25,8 @@ for package in (theme, Path('package/gwrt-theme/luci-theme-gwrt'),
     for selector in ('.gwrt-netspeed-head', '.gwrt-devpair', '.gwrt-wan-trend-popup', '.gwrt-home-menu-tabs'):
         assert selector in css, str(package) + ': missing dashboard CSS ' + selector
 roots = [theme, Path('gwrt-overlays'), Path('package/gwrt-agent'),
-         Path('package/gwrt-device-defaults'), Path('package/gwrt-mesh-apmode'), Path('package/gwrt-mesh-led')]
+         Path('package/gwrt-device-defaults'), Path('package/gwrt-mesh-apmode'), Path('package/gwrt-mesh-led'),
+         Path('package/gwrt-bandix-plus/bandix-plus/files')]
 counts = dict(js=0, shell=0, json=0)
 for root in roots:
     for path in root.rglob('*'):
@@ -57,6 +58,7 @@ sh scripts/tests/test-gwrt-aria2-mount.sh gwrt-overlays/feeds/packages/net/aria2
 sh scripts/tests/test-gwrt-aria2-uci-defaults.sh
 python3 scripts/tests/test-gwrt-select-models.py
 sh scripts/tests/test-zte-mesh-wps-gate.sh
+sh scripts/tests/test-bandix-plus-iface.sh
 node scripts/tests/test-zte-mesh-router-art.js
 sh scripts/tests/test-gwrt-socinfo.sh
 python3 scripts/tests/test-gwrt-collect-firmware.py
