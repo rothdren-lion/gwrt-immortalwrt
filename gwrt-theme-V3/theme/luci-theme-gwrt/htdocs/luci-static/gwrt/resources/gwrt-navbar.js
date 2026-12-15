@@ -125,6 +125,7 @@
         setItem('gwrtNavbarHealth', '未知', 'unknown', '路由状态探针暂时不可用');
         setItem('gwrtNavbarDns', '未知', 'unknown', 'DNS 状态暂时不可用');
         setItem('gwrtNavbarExternal', '未知', 'unknown', '对外网络状态暂时不可用');
+        setItem('gwrtNavbarPublicIp4', '—', 'unknown', 'WAN IPv4 暂时不可用');
         setItem('gwrtNavbarProcesses', '—', 'unknown', '进程状态暂时不可用');
         var missing = byId('gwrtNavbarTopProcess');
         if (missing) missing.textContent = '';
@@ -134,23 +135,22 @@
       if (data.uptime !== null && isFinite(Number(data.uptime))) { uptimeBase = { seconds: Number(data.uptime), at: Date.now() }; renderUptime(); }
       var dns = data.dns || {};
       var external = data.external || {};
+      var wanIpv4 = String(data.wan_ipv4 || '').trim();
+      var wanScope = String(data.wan_ipv4_scope || 'unknown');
       var dnsOk = typeof dns.ok === 'boolean' ? dns.ok : null;
       var externalOk = typeof external.ok === 'boolean' ? external.ok : null;
       setItem('gwrtNavbarDns', dnsOk === true ? '正常' : (dnsOk === false ? '故障' : '未知'), dnsOk === true ? 'ok' : (dnsOk === false ? 'bad' : 'unknown'), dnsOk === true ? '本机 DNS 查询正常' : (dnsOk === false ? '本机 DNS 查询失败' : '本机 DNS 状态未知'));
-      var publicIp = data.public_ip;
-      var ipNode = byId('gwrtPublicIp'), ipText = byId('gwrtPublicIpText');
-      if (ipNode && ipText) {
-        if (typeof publicIp === 'string' && publicIp) {
-          ipText.textContent = publicIp;
-          ipNode.setAttribute('data-state', 'ok');
-          ipNode.title = '当前出口公网 IP：' + publicIp;
-        } else {
-          ipText.textContent = '—';
-          ipNode.setAttribute('data-state', 'unknown');
-          ipNode.title = '出口公网 IP 暂时不可用（外网探测失败）';
-        }
-      }
       setItem('gwrtNavbarExternal', externalOk === true ? '通' : (externalOk === false ? '断' : '未知'), externalOk === true ? 'ok' : (externalOk === false ? 'bad' : 'unknown'), externalOk === true ? '对外网络可达（' + String(external.method || '探针') + '）' : (externalOk === false ? '对外网络探测失败' : '对外网络状态未知'));
+      var publicIpv4 = String(data.public_ipv4 || '').trim();
+      if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(publicIpv4)) {
+        setItem('gwrtNavbarPublicIp4', publicIpv4, 'ok', '出口公网 IPv4：' + publicIpv4 + (data.public_ipv4_source === 'external' ? ' · 外网探测' : ' · WAN 地址'));
+      } else if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(wanIpv4)) {
+        var ipState = wanScope === 'reserved' ? 'unknown' : 'warn';
+        var ipLabel = wanScope === 'reserved' ? '保留 IPv4' : '内网 IPv4';
+        setItem('gwrtNavbarPublicIp4', '暂无公网', ipState, ipLabel + '：' + wanIpv4 + '，未获取到公网出口地址');
+      } else {
+        setItem('gwrtNavbarPublicIp4', '未获取', 'unknown', 'WAN 没有可用 IPv4 地址');
+      }
 
       var processes = Number(data.process_count);
       var top = Array.isArray(data.top_processes) && data.top_processes.length ? data.top_processes[0] : null;

@@ -294,6 +294,19 @@ mesh_report() {
 	local dir apmode=0 rc
 	mkdir -p /tmp/gwrt-agent
 	dir=$(mktemp -d /tmp/gwrt-agent/mesh.XXXXXX) || return 1
+	# an7581 用 ZWRT EasyMesh (luci.zte_mesh / zte.meshd)；旧 wifiroam 仅作兼容回退。
+	if ubus -t 2 list luci.zte_mesh >/dev/null 2>&1; then
+		ubus -t 3 call luci.zte_mesh get_dashboard >"$dir/dash" 2>/dev/null
+		if [ -s "$dir/dash" ]; then
+			ucode "$JSON_HELPER" mesh-zte "@$dir/dash"
+			rc=$?
+			rm -rf "$dir"
+			return "$rc"
+		fi
+		rm -rf "$dir"
+		printf '{"available":false}'
+		return 0
+	fi
 	ubus -t 3 call wifiroam status >"$dir/status" 2>/dev/null
 	[ -s "$dir/status" ] || { rm -rf "$dir"; printf '{"available":false}'; return; }
 	[ -f /etc/gwrt-apmode.state ] && apmode=1
@@ -352,11 +365,8 @@ command_value() {
 	return 1
 }
 
-mesh_rpc() {
-	local result body="$2"
-	[ -n "$body" ] || body='{}'
-	result=$(ubus -t 5 call wifiroam "$1" "$body" 2>/dev/null) || return 1
-	[ "$(jsonfilter -s "$result" -e '@.ok' 2>/dev/null)" = true ]
+mesh_mac_id() {
+	printf '%s' "$1" | tr -d ':' | tr 'A-F' 'a-f'
 }
 
 valid_mac() {
@@ -366,28 +376,32 @@ valid_mac() {
 }
 
 mesh_member() {
-	local file joined
+	local id
+	id=$(mesh_mac_id "$1")
+	[ "${#id}" = 12 ] || return 1
+	ubus -t 3 call zte.mesh status 2>/dev/null |
+		jsonfilter -e '@.nodes[*].node_id' 2>/dev/null | grep -qx "$id"
+}
+
+mesh_discover_list() {
+	local file
 	mkdir -p /tmp/gwrt-agent
-	file=$(mktemp /tmp/gwrt-agent/member.XXXXXX) || return 1
-	ubus -t 3 call wifiroam topology >"$file" 2>/dev/null
-	joined=$(ucode "$JSON_HELPER" member "@$file" "$1")
+	file=$(mktemp /tmp/gwrt-agent/disc.XXXXXX) || return 1
+	ubus -t 3 call luci.zte_mesh get_dashboard >"$file" 2>/dev/null || {
+		rm -f "$file"
+		return 1
+	}
+	ucode "$JSON_HELPER" mesh-discover "@$file"
 	rm -f "$file"
-	[ "$joined" = 1 ]
 }
 
 mesh_pair_one() {
-	local mac="$1" n=0
+	local mac="$1" result
 	valid_mac "$mac" || return 1
 	mesh_member "$mac" && return 0
-	mesh_rpc pair "{\"mac\":\"$mac\"}" || return 1
-	# pair() only accepts the asynchronous request. Confirm the authenticated
-	# topology before reporting success to the app, just as the LuCI view does.
-	while [ "$n" -lt 23 ]; do
-		mesh_member "$mac" && return 0
-		sleep 2
-		n=$((n + 1))
-	done
-	return 1
+	result=$(ubus -t 5 call zte.mesh enroll_ext_ap \
+		"{\"mac\":\"$mac\",\"vendor\":\"\",\"model\":\"\",\"proto\":\"\"}" 2>/dev/null) || return 1
+	[ "$(jsonfilter -s "$result" -e '@.ok' 2>/dev/null)" = true ]
 }
 
 # Preserve the original agent's local command validation and binding protocol.
@@ -429,7 +443,7 @@ run_command() { # $1=json-command-object
 		else do_ack "$cid" failed; fi
 		return;;
 	esac
-	# mesh 控制默认开启（只操作 wifiroam）；危险命令仍要 remote_exec=1
+	# mesh 控制默认开启（只操作 zte-mesh EasyMesh）；危险命令仍要 remote_exec=1
 	if [ "$(cfg mesh_control)" != "0" ]; then
 		case "$action" in
 		mesh.pair)
@@ -439,7 +453,7 @@ run_command() { # $1=json-command-object
 				count=1
 				mesh_pair_one "$mac" || failed=1
 			else
-				for m in $(ubus -t 3 call wifiroam discover 2>/dev/null | jsonfilter -e '@.devices[*].mac' 2>/dev/null); do
+				for m in $(mesh_discover_list); do
 					count=$((count + 1))
 					mesh_pair_one "$m" || failed=1
 				done
@@ -451,16 +465,27 @@ run_command() { # $1=json-command-object
 			return ;;
 		mesh.unpair)
 			mac=$(command_value "$j" mac)
+			id=$(mesh_mac_id "$mac")
 			result=failed
-			if valid_mac "$mac" && mesh_rpc unpair "{\"mac\":\"$mac\"}"; then result=success; fi
+			if valid_mac "$mac" && [ "${#id}" = 12 ] &&
+				[ "$(ubus -t 5 call zte.mesh node_action \
+					"{\"target\":\"$id\",\"cmd\":\"remove_node\",\"onu_id\":-1}" 2>/dev/null |
+					jsonfilter -e '@.ok' 2>/dev/null)" = true ]; then
+				result=success
+			fi
+			log "mesh: unpair $mac $result"
 			do_ack "$cid" "$result"
 			return ;;
 		mesh.role)
 			nr=$(command_value "$j" role)
 			case "$nr" in
-			cap|unconfigured)
+			cap|sap|unconfigured)
 				result=failed
-				mesh_rpc set_role "{\"role\":\"$nr\"}" && result=success
+				role_val=controller
+				[ "$nr" = "sap" ] && role_val=agent
+				[ "$nr" = "unconfigured" ] && role_val=auto
+				uci -q set zte_mesh.global.role="$role_val" && uci -q commit zte_mesh &&
+					ubus -t 5 call zte.mesh reload >/dev/null 2>&1 && result=success
 				log "mesh: role -> $nr $result"
 				do_ack "$cid" "$result" ;;
 			*) do_ack "$cid" failed ;;
@@ -470,24 +495,18 @@ run_command() { # $1=json-command-object
 			en=$(command_value "$j" enabled)
 			case "$en" in 0|1) ;; *) do_ack "$cid" failed; return;; esac
 			result=failed
-			if [ "$en" = "0" ]; then
-				/usr/libexec/gwrt-mesh-apmode off >/dev/null 2>&1 && result=success
-			else
-				uci -q set gwrt.mesh_apmode.enabled=1 && uci -q commit gwrt &&
-					/etc/init.d/gwrt-mesh-apmode restart >/dev/null 2>&1 && result=success
-			fi
-			log "mesh: apmode=$en $result"
+			# EasyMesh 取代旧 gwrt-mesh-apmode：0/1 切换 zte_mesh.global.enabled。
+			uci -q set zte_mesh.global.enabled="$en" && uci -q commit zte_mesh &&
+				ubus -t 5 call zte.mesh reload >/dev/null 2>&1 && result=success
+			log "mesh: apmode(enabled)=$en $result"
 			do_ack "$cid" "$result"
 			return ;;
 		mesh.ssid_sync)
-			st=$(ubus -t 3 call wifiroam status 2>/dev/null)
 			result=failed
-			case "$(jsonfilter -s "$st" -e '@.role' 2>/dev/null)" in
-			cap)
-				json=$(jsonfilter -s "$st" -e '@.roam' 2>/dev/null)
-				[ -n "$json" ] && mesh_rpc set_roam "$json" && result=success ;;
-			sap) /etc/init.d/wifiroam restart >/dev/null 2>&1 && result=success ;;
-			esac
+			if [ "$(ubus -t 5 call zte.mesh sync_all 2>/dev/null |
+				jsonfilter -e '@.ok' 2>/dev/null)" = true ]; then
+				result=success
+			fi
 			log "mesh: ssid sync $result"
 			do_ack "$cid" "$result"
 			return ;;

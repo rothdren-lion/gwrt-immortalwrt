@@ -24,6 +24,69 @@ run_timeout() {
 uptime=$(awk '{printf "%d", $1; exit}' /proc/uptime 2>/dev/null || printf '0')
 sampled=$(date +%s 2>/dev/null || printf '0')
 
+# Read the active WAN IPv4 from netifd. This stays independent of proxy,
+# traffic, and DNS plugins. The scope prevents private or CGNAT values from
+# being presented as public addresses.
+wan_ipv4=''
+wan_ipv4_scope='unknown'
+wan_status=$(ubus -S call network.interface.wan status 2>/dev/null || true)
+if command -v jsonfilter >/dev/null 2>&1 && [ -n "$wan_status" ]; then
+	wan_ipv4=$(printf '%s\n' "$wan_status" | jsonfilter -q -e '@["ipv4-address"][0].address' 2>/dev/null || true)
+fi
+wan_ipv4=$(printf '%s' "$wan_ipv4" | tr -d '\r\n')
+ipv4_scope() {
+	printf '%s\n' "$1" | awk -F. '
+		NF != 4 { print "unknown"; exit }
+		{
+			for (i=1; i<=4; i++) if ($i !~ /^[0-9]+$/ || $i < 0 || $i > 255) { print "unknown"; exit }
+			if ($1 == 10 || ($1 == 172 && $2 >= 16 && $2 <= 31) || ($1 == 192 && $2 == 168) ||
+				($1 == 100 && $2 >= 64 && $2 <= 127)) print "private"
+			else if ($1 == 0 || $1 == 127 || $1 >= 224 || ($1 == 169 && $2 == 254) ||
+				($1 == 192 && $2 == 0 && ($3 == 0 || $3 == 2)) ||
+				($1 == 192 && $2 == 88 && $3 == 99) ||
+				($1 == 198 && ($2 == 18 || $2 == 19 || ($2 == 51 && $3 == 100))) ||
+				($1 == 203 && $2 == 0 && $3 == 113)) print "reserved"
+			else print "public"
+		}'
+}
+wan_ipv4_scope=$(ipv4_scope "$wan_ipv4")
+public_ipv4=''
+public_ipv4_source=''
+if [ "$wan_ipv4_scope" = public ]; then
+	public_ipv4=$wan_ipv4
+	public_ipv4_source=wan
+else
+	# Cache the fixed external probe for five minutes. Bind curl to the WAN
+	# device when supported, so the result describes this router's uplink.
+	cache=/tmp/gwrt-theme/public-ipv4
+	cached_at=0
+	cached_wan=''
+	cached_ip=''
+	if [ -f "$cache" ] && [ ! -L "$cache" ]; then
+		read -r cached_at cached_wan cached_ip < "$cache" || true
+	fi
+	case "$cached_at" in ''|*[!0-9]*) cached_at=0 ;; esac
+	if [ "$cached_wan" = "$wan_ipv4" ] && [ "$sampled" -ge "$cached_at" ] && [ $((sampled - cached_at)) -lt 300 ]; then
+		public_ipv4=$cached_ip
+	elif [ -x /usr/bin/curl ] && [ -n "$wan_ipv4" ]; then
+		wan_device=$(printf '%s\n' "$wan_status" | jsonfilter -q -e '@.l3_device' 2>/dev/null || true)
+	[ -n "$wan_device" ] || wan_device=$(printf '%s\n' "$wan_status" | jsonfilter -q -e '@.device' 2>/dev/null || true)
+		case "$wan_device" in ''|*[!a-zA-Z0-9_.:-]*) wan_device='' ;; esac
+		if [ -n "$wan_device" ]; then
+			public_ipv4=$(run_timeout 5 /usr/bin/curl -4 --noproxy '*' --interface "$wan_device" --connect-timeout 2 --max-time 4 --silent --fail https://ifconfig.me/ip 2>/dev/null || true)
+		fi
+		[ "$(ipv4_scope "$public_ipv4")" = public ] || public_ipv4=''
+		if [ -d /tmp/gwrt-theme ] && [ ! -L /tmp/gwrt-theme ]; then
+			printf '%s %s %s\n' "$sampled" "$wan_ipv4" "$public_ipv4" > "$cache.new.$$" && mv -f "$cache.new.$$" "$cache"
+		fi
+	fi
+	if [ "$(ipv4_scope "$public_ipv4")" = public ]; then
+		public_ipv4_source=external
+	else
+		public_ipv4=''
+	fi
+fi
+
 # A process directory count is available on every supported GWRT target.
 process_count=0
 for proc in /proc/[0-9]*; do
@@ -120,9 +183,8 @@ $top_lines
 EOF
 top_json="$top_json]"
 
-# Local resolver health. Judge nslookup by exit status and its failure text:
-# the "Server/Address" header is printed even for a failed lookup, so the old
-# address-line grep reported success while the resolver was broken.
+# Local resolver health. The answer must contain both a name and an address;
+# the server address alone is not considered a successful DNS answer.
 dns_target='example.com'
 dns_ok=null
 nslookup=''
@@ -130,10 +192,9 @@ for candidate in /usr/bin/nslookup /bin/nslookup /usr/sbin/nslookup; do
 	if [ -x "$candidate" ]; then nslookup="$candidate"; break; fi
 done
 if [ -n "$nslookup" ]; then
-	dns_rc=0
-	dns_output=$(run_timeout 5 "$nslookup" "$dns_target" 127.0.0.1 2>&1) || dns_rc=$?
-	if [ "$dns_rc" -eq 0 ] \
-		&& ! printf '%s\n' "$dns_output" | grep -Eiq "can't resolve|can't find|timed out|no servers|connection refused|SERVFAIL|NXDOMAIN"; then
+	dns_output=$(run_timeout 5 "$nslookup" "$dns_target" 127.0.0.1 2>/dev/null || true)
+	if printf '%s\n' "$dns_output" | grep -Eiq '(^|[[:space:]])Name[[:space:]]*:' \
+		&& printf '%s\n' "$dns_output" | grep -Eiq '(^|[[:space:]])Address[^:]*:[[:space:]]*[0-9a-f:.]+'; then
 		dns_ok=true
 	else
 		dns_ok=false
@@ -172,48 +233,7 @@ if [ "$external_method" != null ] && [ -n "$external_method" ]; then
 	external_method_json="\"$(json_escape "$external_method")\""
 fi
 
-# ---- 出口公网 IP（带缓存：成功 10 分钟，失败 2 分钟，避免每轮外连） ----
-public_ip=''
-ip_cache=/tmp/.gwrt-public-ip
-c_ip=''; c_ts=0
-if [ -r "$ip_cache" ]; then
-	read -r c_ip c_ts < "$ip_cache" 2>/dev/null || true
-	case "$c_ts" in ''|*[!0-9]*) c_ts=0 ;; esac
-fi
-ip_age=$((sampled - c_ts))
-if [ -n "$c_ip" ] && [ "$c_ts" -gt 0 ] && [ "$ip_age" -lt 120 ]; then
-	[ "$c_ip" = '-' ] || public_ip=$c_ip
-elif [ -n "$c_ip" ] && [ "$c_ts" -gt 0 ] && [ "$ip_age" -lt 600 ]; then
-	[ "$c_ip" = '-' ] || public_ip=$c_ip
-fi
-if [ -z "$public_ip" ] && { [ "$c_ip" != '-' ] || [ "$ip_age" -ge 120 ]; }; then
-	for ip_url in 'https://api.ipify.org' 'https://ipinfo.io/ip'; do
-		for fetcher in /usr/bin/curl /usr/bin/uclient-fetch /bin/uclient-fetch; do
-			[ -x "$fetcher" ] || continue
-			case "$fetcher" in
-				*curl) ip_out=$(run_timeout 4 "$fetcher" -s -m 3 --noproxy '*' "$ip_url" 2>/dev/null) ;;
-				*) ip_out=$(run_timeout 4 "$fetcher" -q -T 3 -O - "$ip_url" 2>/dev/null) ;;
-			esac
-			ip_out=$(printf '%s' "$ip_out" | tr -d ' \t\r\n')
-			case "$ip_out" in
-				''|*[!0-9a-fA-F:.]*) continue ;;
-			esac
-			if printf '%s' "$ip_out" | grep -Eq '^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$|^[0-9a-fA-F]{0,4}(:[0-9a-fA-F]{0,4}){2,7}$'; then
-				public_ip=$ip_out
-				break
-			fi
-		done
-		[ -n "$public_ip" ] && break
-	done
-	if [ -n "$public_ip" ]; then
-		printf '%s %s\n' "$public_ip" "$sampled" > "$ip_cache" 2>/dev/null || true
-	else
-		printf '%s %s\n' '-' "$sampled" > "$ip_cache" 2>/dev/null || true
-	fi
-fi
-public_ip_json=null
-[ -n "$public_ip" ] && public_ip_json="\"$(json_escape "$public_ip")\""
-
-printf '{"version":1,"sampled":%s,"uptime":%s,"process_count":%s,"load1":%s,"top_processes":%s,"dns":{"ok":%s,"target":"%s","method":"local"},"external":{"ok":%s,"target":"%s","method":%s},"public_ip":%s}\n' \
-	"$sampled" "$uptime" "$process_count" "$load1" "$top_json" "$dns_ok" "$(json_escape "$dns_target")" \
-	"$external_ok" "$(json_escape "$external_target")" "$external_method_json" "$public_ip_json"
+printf '{"version":1,"sampled":%s,"uptime":%s,"wan_ipv4":"%s","wan_ipv4_scope":"%s","public_ipv4":"%s","public_ipv4_source":"%s","process_count":%s,"load1":%s,"top_processes":%s,"dns":{"ok":%s,"target":"%s","method":"local"},"external":{"ok":%s,"target":"%s","method":%s}}\n' \
+	"$sampled" "$uptime" "$(json_escape "$wan_ipv4")" "$(json_escape "$wan_ipv4_scope")" "$(json_escape "$public_ipv4")" "$(json_escape "$public_ipv4_source")" \
+	"$process_count" "$load1" "$top_json" "$dns_ok" "$(json_escape "$dns_target")" \
+	"$external_ok" "$(json_escape "$external_target")" "$external_method_json"

@@ -157,8 +157,8 @@ for p in luci-app-harbor-file luci-app-ttyd ttyd; do
 done
 
 # 跨品牌 EasyMesh（IEEE 1905.1）组网，移植自 ZWRT 的 zte-meshd。
-# 默认 /etc/config/zte_mesh 里 enabled=0，不开启时不改 wireless，
-# 与现有 wifiroam mesh 互斥（两者不能同时启用）。
+# 旧 wifiroam 无线漫游已移除，由本组件作为唯一组网实现；
+# 默认 /etc/config/zte_mesh 里 enabled=0，不开启时不改 wireless。
 echo "[$SUB] 跨品牌 EasyMesh 组网（zte-meshd）:"
 for p in \
 	zte-meshd \
@@ -229,11 +229,9 @@ for p in \
 	add_pkg "$p"
 done
 
-echo "[$SUB] GWRT mesh 组网（所有机型必备）:"
+echo "[$SUB] GWRT 设备默认值与 agent:"
 for p in \
 	gwrt-device-defaults \
-	gwrt-mesh-led \
-	gwrt-mesh-apmode \
 	gwrt-agent ; do
 	add_pkg "$p"
 done
@@ -267,7 +265,14 @@ for p in \
 	kmod-wireguard \
 	kmod-tun \
 	kmod-nft-tproxy \
-	kmod-inet-diag ; do
+	kmod-inet-diag \
+	gwrt-mesh-apmode \
+	gwrt-mesh-led \
+	gwrt-wifiroam-v5 \
+	gwrt-wifiroam-v5-art \
+	wifiroam \
+	luci-app-wifiroam \
+	luci-i18n-wifiroam-zh-cn ; do
 	unset_pkg "$p"
 done
 

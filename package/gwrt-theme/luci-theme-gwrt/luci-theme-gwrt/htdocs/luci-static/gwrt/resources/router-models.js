@@ -1,4 +1,4 @@
-/* Product artwork and model catalog reused from wifiroam v5 res/modelart.js.
+/* Product artwork and model catalog bundled with the GWRT theme.
  * Exact board/model matches take precedence. Unknown models keep their SVG.
  */
 (function () {
@@ -35,8 +35,7 @@
   for (var i=0;i<values.length;i++) {
    var file=matchText(values[i]);
    if (file) {
-    var bundled=file==='京东云_AX6600无线宝.png'||file==='京东云_AX1800Pro.png';
-    return (bundled?'/luci-static/gwrt/img/routers/':'/luci-static/resources/wifiroam/router/')+encodeURIComponent(file);
+    return '/luci-static/gwrt/img/routers/'+encodeURIComponent(file);
    }
   }
   return '';

@@ -8,9 +8,12 @@ IMAGE="$ROOT/target/linux/airoha/image/an7581.mk"
 grep -q 'luci-app-harbor-file' "$CONFIG"
 grep -q 'luci-app-ttyd' "$CONFIG"
 grep -q 'ttyd' "$CONFIG"
-! sed -n '237,305p' "$CONFIG" | grep -Eq 'unset_pkg[[:space:]]+(luci-app-ttyd|ttyd)'
+! grep -Eq 'unset_pkg[[:space:]]+(luci-app-ttyd|ttyd)([[:space:]]|$)' "$CONFIG"
 
 grep -q 'kmod-h3c-fmcs h3c-fmcs-firmware openwrt-fttr luci-app-fttr' "$IMAGE"
+grep -q 'luci-i18n-fttr-zh-cn' "$IMAGE"
+grep -q 'luci-i18n-fttr-zh-cn' "$ROOT/scripts/gwrt-validate-build-config.py"
+grep -q 'option ssid' "$ROOT/package/zte-meshd/files/zte_mesh.config"
 grep -q 'kmod-phy-airoha-en8811h' "$IMAGE"
 grep -q 'kmod-libphy kmod-h3c-fmcs' "$IMAGE"
 grep -q 'h3c_hm2004-du' "$IMAGE"
@@ -19,6 +22,12 @@ WORKFLOW="$ROOT/.github/workflows/gwrt-an758x-build.yml"
 MODELS=$(sed -n "s/.*default: '\([^']*\)'.*/\1/p" "$WORKFLOW")
 COUNT=$(printf '%s\n' "$MODELS" | tr ' ' '\n' | grep -c .)
 [ "$COUNT" -eq 15 ]
+
+# 旧 wifiroam 无线漫游已被 ZWRT EasyMesh 取代
+if sed -n '/GWRT 设备默认值与 agent/,/done/p' "$CONFIG" | grep -Eq 'gwrt-mesh-(apmode|led)'; then
+	echo 'legacy gwrt mesh packages are still installed by the an7581 generator' >&2
+	exit 1
+fi
 
 for model in $MODELS; do
 	DEVICE_DTS=$(awk -v target="define Device/$model" '

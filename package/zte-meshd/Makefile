@@ -49,7 +49,7 @@ endef
 define Package/zte-meshd/install
 	$(INSTALL_DIR) $(1)/usr/sbin $(1)/usr/libexec/zte-mesh \
 		$(1)/usr/share/zte-mesh/backends $(1)/usr/share/zte-mesh/protocols \
-		$(1)/etc/config $(1)/etc/init.d \
+		$(1)/etc/config $(1)/etc/init.d $(1)/etc/uci-defaults \
 		$(1)/etc/hotplug.d/button $(1)/etc/rc.wps
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/zte-mesh-transport $(1)/usr/libexec/zte-mesh/zte-mesh-transport
 	$(INSTALL_BIN) ./files/zte-meshd.uc $(1)/usr/sbin/zte-meshd
@@ -65,6 +65,7 @@ define Package/zte-meshd/install
 	$(INSTALL_CONF) ./files/zte_mesh.config $(1)/etc/config/zte_mesh
 	chmod 0600 $(1)/etc/config/zte_mesh
 	$(INSTALL_BIN) ./files/zte-meshd.init $(1)/etc/init.d/zte-meshd
+	$(INSTALL_BIN) ./files/96_zte-mesh-defaults $(1)/etc/uci-defaults/96_zte-mesh-defaults
 	$(INSTALL_DATA) ./files/wps.button $(1)/etc/hotplug.d/button/10-zte-mesh-wps
 	$(INSTALL_BIN) ./files/10-zte-mesh.wps $(1)/etc/rc.wps/10-zte-mesh
 endef

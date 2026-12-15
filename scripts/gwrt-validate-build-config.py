@@ -281,7 +281,11 @@ if args.manifests:
         if args.preset in ('an758x', 'an7583'):
             required |= {'luci-app-harbor-file', 'luci-app-ttyd', 'ttyd',
                          'zte-meshd', 'luci-app-zte-mesh'}
-            fttr = {'kmod-h3c-fmcs', 'h3c-fmcs-firmware', 'openwrt-fttr', 'luci-app-fttr'}
+            # 旧 wifiroam 漫游由 ZWRT EasyMesh 取代，an7581 镜像不再携带。
+            forbidden |= {'wifiroam', 'luci-app-wifiroam', 'luci-i18n-wifiroam-zh-cn',
+                          'gwrt-wifiroam-v5', 'gwrt-mesh-apmode', 'gwrt-mesh-led'}
+            fttr = {'kmod-h3c-fmcs', 'h3c-fmcs-firmware', 'openwrt-fttr', 'luci-app-fttr',
+                    'luci-i18n-fttr-zh-cn'}
             if device == 'h3c_hm2004-du':
                 required |= fttr | {'kmod-phy-airoha-en8811h', 'airoha-en8811h-firmware',
                                     'kmod-libphy', 'kmod-usb3'}

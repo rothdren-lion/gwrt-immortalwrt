@@ -1125,7 +1125,7 @@ function load_config() {
 		blind_plug_wan: g.blind_plug_wan != '0',
 		oem_direct_pair: g.oem_direct_pair != '0',
 		wps_gate_1905: g.wps_gate_1905 != '0',
-		ssid: g.ssid || 'ZWRT',
+		ssid: g.ssid || 'gwrt-mesh',
 		key: g.key || '',
 		encryption: g.encryption || 'sae-mixed',
 		ssid_5g: g.ssid_5g || '',
@@ -3204,7 +3204,7 @@ function bootstrap_local_controller(prefer_role, is_tentative_auto) {
 	if (!uci.get('zte_mesh', 'global'))
 		uci.set('zte_mesh', 'global', 'mesh');
 
-	const cur_ssid = uci.get('zte_mesh', 'global', 'ssid') || 'ZWRT';
+	const cur_ssid = uci.get('zte_mesh', 'global', 'ssid') || 'gwrt-mesh';
 	const cur_key = uci.get('zte_mesh', 'global', 'key') || '';
 	if (cur_ssid == 'ZWRT' && !length(cur_key) && uci.load('wireless')) {
 		let best = null;

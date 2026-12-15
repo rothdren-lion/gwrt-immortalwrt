@@ -2,7 +2,7 @@
 # gwrt-agent 默认值
 #
 # 现在 gwrt-agent 默认开启：APP/云端需要它在线才能看状态、下发 mesh 命令
-#   · 遥测上报 + mesh 状态（role / peers / ssid / apmode / discover）
+#   · 遥测上报 + mesh 状态（ZWRT EasyMesh: role / peers / ssid / discover）
 #   · mesh.* 命令默认允许（mesh_control=1），危险命令仍需 remote_exec=1
 #
 # 不想上报/被控：

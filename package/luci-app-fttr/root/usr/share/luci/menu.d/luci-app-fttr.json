@@ -6,11 +6,13 @@
 			"type": "firstchild"
 		},
 		"depends": {
-			"acl": [ "luci-app-fttr" ]
+			"acl": [
+				"luci-app-fttr"
+			]
 		}
 	},
 	"admin/network/fttr/status": {
-		"title": "Status",
+		"title": "状态",
 		"order": 10,
 		"action": {
 			"type": "view",
@@ -18,7 +20,7 @@
 		}
 	},
 	"admin/network/fttr/topology": {
-		"title": "Topology",
+		"title": "拓扑",
 		"order": 15,
 		"action": {
 			"type": "view",
@@ -26,8 +28,12 @@
 		}
 	},
 	"admin/network/fttr/config": {
-		"depends": { "fs": { "/var/run/fttr-capabilities/config": "file" } },
-		"title": "Configuration",
+		"depends": {
+			"fs": {
+				"/var/run/fttr-capabilities/config": "file"
+			}
+		},
+		"title": "配置",
 		"order": 20,
 		"action": {
 			"type": "view",
@@ -35,20 +41,38 @@
 		}
 	},
 	"admin/network/fttr/sync": {
-		"depends": { "fs": { "/var/run/fttr-capabilities/sync": "file" } },
-		"title": "Synchronization",
+		"depends": {
+			"fs": {
+				"/var/run/fttr-capabilities/sync": "file"
+			}
+		},
+		"title": "同步",
 		"order": 25,
-		"action": { "type": "view", "path": "fttr/sync" }
+		"action": {
+			"type": "view",
+			"path": "fttr/sync"
+		}
 	},
 	"admin/network/fttr/hl202": {
-		"depends": { "fs": { "/var/run/fttr-capabilities/hl202": "file" } },
-		"title": "HL202 management",
+		"depends": {
+			"fs": {
+				"/var/run/fttr-capabilities/hl202": "file"
+			}
+		},
+		"title": "HL202 管理",
 		"order": 35,
-		"action": { "type": "view", "path": "fttr/hl202" }
+		"action": {
+			"type": "view",
+			"path": "fttr/hl202"
+		}
 	},
 	"admin/network/fttr/hardware": {
-		"depends": { "fs": { "/var/run/fttr-capabilities/hardware": "file" } },
-		"title": "Hardware status",
+		"depends": {
+			"fs": {
+				"/var/run/fttr-capabilities/hardware": "file"
+			}
+		},
+		"title": "硬件状态",
 		"order": 30,
 		"action": {
 			"type": "view",
@@ -56,14 +80,25 @@
 		}
 	},
 	"admin/network/fttr/npu": {
-		"depends": { "fs": { "/var/run/fttr-capabilities/npu": "file" } },
+		"depends": {
+			"fs": {
+				"/var/run/fttr-capabilities/npu": "file"
+			}
+		},
 		"title": "NPU",
 		"order": 31,
-		"action": { "type": "view", "path": "fttr/npu" }
+		"action": {
+			"type": "view",
+			"path": "fttr/npu"
+		}
 	},
 	"admin/network/fttr/calibration": {
-		"depends": { "fs": { "/var/run/fttr-capabilities/calibration": "file" } },
-		"title": "Optical calibration",
+		"depends": {
+			"fs": {
+				"/var/run/fttr-capabilities/calibration": "file"
+			}
+		},
+		"title": "光学校准",
 		"order": 32,
 		"action": {
 			"type": "view",
@@ -71,7 +106,7 @@
 		}
 	},
 	"admin/network/fttr/about": {
-		"title": "About",
+		"title": "关于",
 		"order": 90,
 		"action": {
 			"type": "view",

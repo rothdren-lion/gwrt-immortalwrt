@@ -1,5 +1,5 @@
 import * as fs from 'fs';
-import { select_sample, new_state, update_state, checkpoint_due, public_state, restore_state, persistent_state, empty_bytes } from 'gwrt.traffic';
+import { select_sample, new_state, update_state, checkpoint_due, public_state, restore_state, persistent_state } from 'gwrt.traffic';
 
 const runtime = '/tmp/gwrt-theme';
 const memory_file = runtime + '/traffic-state.json';
@@ -51,103 +51,57 @@ function bandix_snapshot() {
 	// Some rpcd installations do not register the Bandix object, even though
 	// its executable and local service are present. The fixed plugin command
 	// also reads Bandix's configured port; no browser input enters the command.
-	return read_command('if [ -x /usr/bin/timeout ]; then /usr/bin/timeout 5 /usr/libexec/rpcd/luci.bandix_plus call getSnapshot; elif [ -x /bin/timeout ]; then /bin/timeout 5 /usr/libexec/rpcd/luci.bandix_plus call getSnapshot; else /usr/libexec/rpcd/luci.bandix_plus call getSnapshot; fi 2>/dev/null');
-}
-let bandix_wan_checked = false, bandix_wan_ok = false;
-function bandix_wan_v6_from(snapshot) {
-	let ifaces = snapshot?.data?.interfaces;
-	if (type(ifaces) != 'array') return null;
-	for (let it in ifaces) {
-		if (it?.ifname != 'wan' && it?.zone != 'wan') continue;
-		let cum = it?.cumulative;
-		let up6 = cum?.up_v6_bytes, down6 = cum?.down_v6_bytes;
-		if (valid_num(up6) && valid_num(down6)) return { up6, down6 };
-	}
-	return null;
-}
-function bandix_wan_v6(now) {
-	if (!bandix_wan_checked) {
-		bandix_wan_checked = true;
-		let first = bandix_wan_v6_from(bandix_snapshot());
-		bandix_wan_ok = first != null;
-		return first;
-	}
-	return bandix_wan_ok ? bandix_wan_v6_from(bandix_snapshot()) : null;
-}
-function wan_netdev_name(network) {
-	for (let item in (network?.interface || []))
-		if (item.interface == 'wan') {
-			let name = item.device || item.l3_device || '';
-			if (type(name) != 'string') name = '';
-			name = trim(name);
-			if (name && name != 'lo') return name;
-		}
-	return 'wan';
+	let plugin = read_command('if [ -x /usr/bin/timeout ]; then /usr/bin/timeout 5 /usr/libexec/rpcd/luci.bandix_plus call getSnapshot; elif [ -x /bin/timeout ]; then /bin/timeout 5 /usr/libexec/rpcd/luci.bandix_plus call getSnapshot; else /usr/libexec/rpcd/luci.bandix_plus call getSnapshot; fi 2>/dev/null');
+	if (plugin?.ok == true && type(plugin?.data?.interfaces) == 'array') return plugin;
+	// Last resort: query Bandix's local HTTP API directly.
+	return read_command('/usr/bin/curl -s -m 5 http://127.0.0.1:8787/api/snapshot 2>/dev/null');
 }
 function valid_num(n) { return type(n) == 'int' || type(n) == 'double' ? n >= 0 : false; }
-function netdev_counters(ifname) {
-	let raw = fs.readfile('/proc/net/dev');
-	if (!raw) return null;
-	for (let line in split(raw, '\n')) {
-		let parts = [], fields = split(trim(line), ' ');
-		for (let field in fields)
-			if (field != '') push(parts, field);
-		if (length(parts) < 10 || parts[0] != ifname + ':') continue;
-		let rx = +parts[1], tx = +parts[9];
-		if (!valid_num(rx) || !valid_num(tx)) continue;
-		return { rx: rx, tx: tx };
+function safe_device_name(value) {
+	return type(value) == 'string' && match(value, /^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/) != null;
+}
+function kernel_sample(dev, now, uptime, boot) {
+	let path = '/sys/class/net/' + dev + '/statistics/';
+	let rx_text = trim(fs.readfile(path + 'rx_bytes') || '');
+	let tx_text = trim(fs.readfile(path + 'tx_bytes') || '');
+	if (!match(rx_text, /^[0-9]+$/) || !match(tx_text, /^[0-9]+$/)) return null;
+	let rx = +rx_text, tx = +tx_text;
+	if (!valid_num(rx) || !valid_num(tx)) return null;
+	return { now, uptime, boot, source: 'kernel:' + dev,
+		bytes: { up4: 0, down4: 0, up6: 0, down6: 0, upOther: tx, downOther: rx },
+		rates: {}, available: { ipv4: false, ipv6: false, total: true } };
+}
+function uplink_sample(snapshot, network, now, uptime, boot) {
+	let devices = [];
+	for (let item in (network?.interface || [])) {
+		if (item.interface != 'wan') continue;
+		for (let dev in [ item.l3_device, item.device ])
+			if (safe_device_name(dev) && index(devices, dev) < 0) push(devices, dev);
+	}
+	/* GWRT:PON */
+	// An unprovisioned ONT may expose only a physical PON port. Never
+	// substitute another port for an existing WAN, even when its counters fail.
+	if (!length(devices)) {
+		for (let dev in (fs.lsdir('/sys/class/net', /^pon[0-9]*$/) || []))
+			if (trim(fs.readfile('/sys/class/net/' + dev + '/carrier') || '') == '1')
+				push(devices, dev);
+	}
+	/* /GWRT:PON */
+	let sample = select_sample(snapshot, network, now, uptime, boot, devices);
+	if (sample) return sample;
+	for (let dev in devices) {
+		if (dev == 'br-lan' || dev == 'lo') continue;
+		sample = kernel_sample(dev, now, uptime, boot);
+		if (sample) return sample;
 	}
 	return null;
 }
-function sample_from_netdev(network, now, uptime, boot, prev) {
-	let ifname = wan_netdev_name(network);
-	let c = netdev_counters(ifname);
-	if (!c) return null;
-	let source = 'netdev:' + ifname;
-	let dt = prev && prev.source == source && prev.boot == boot && now > prev.now ? now - prev.now : 0;
-	// /proc/net/dev 只有协议合并计数：把 Bandix 看得见的 WAN IPv6 累计值
-	// 拆出来，剩余（含硬件卸载的 v4 流量）归到 IPv4/合计。没有 Bandix WAN
-	// 数据时 ipv6 不可用，界面只显示一条合计曲线。
-	let v6 = bandix_wan_v6(now), up6 = 0, down6 = 0, v6_reset = false;
-	if (v6) {
-		// Bandix 重启后 IPv6 累计值从 0 重新开始。若照旧直接相减，历史 IPv6
-		// 字节会被一次性记到 IPv4/合计上；这里把本轮视为基线重置，合并计数
-		// 全额算 IPv4，并跳过本轮 v6 速率（不产生负增量）。
-		v6_reset = !!(prev && prev.source == source && prev.boot == boot &&
-			(v6.up6 < prev.bytes.up6 || v6.down6 < prev.bytes.down6));
-		if (v6_reset) {
-			up6 = 0; down6 = 0;
-		} else {
-			up6 = v6.up6 <= c.tx ? v6.up6 : 0;
-			down6 = v6.down6 <= c.rx ? v6.down6 : 0;
-		}
-	}
-	let up = 0, down = 0, r_up6 = 0, r_down6 = 0;
-	if (dt > 0) {
-		up = c.tx - up6 >= prev.bytes.up4 ? (c.tx - up6 - prev.bytes.up4) / dt : 0;
-		down = c.rx - down6 >= prev.bytes.down4 ? (c.rx - down6 - prev.bytes.down4) / dt : 0;
-		if (v6 && !v6_reset && prev?.available?.ipv6 && up6 >= prev.bytes.up6 && down6 >= prev.bytes.down6) {
-			r_up6 = (up6 - prev.bytes.up6) / dt;
-			r_down6 = (down6 - prev.bytes.down6) / dt;
-		}
-	}
-	return { now, uptime, boot, source,
-		bytes: { up4: c.tx - up6, down4: c.rx - down6, up6, down6 },
-		rates: { up4: up, down4: down, up6: r_up6, down6: r_down6 },
-		available: { ipv4: true, ipv6: !!v6 }, v6_reset };
-}
-function probe(state) {
+function probe() {
+	let snapshot = bandix_snapshot();
 	let network = ubus_call('network.interface', 'dump');
 	let uptime = +split(fs.readfile('/proc/uptime') || '0', ' ')[0];
 	let boot = trim(fs.readfile('/proc/sys/kernel/random/boot_id') || '');
-	let now = time();
-	// Physical WAN counters stay complete when hardware flow offloading
-	// bypasses the Linux bridge and the eBPF-based Bandix monitor.
-	let sample = sample_from_netdev(network, now, uptime, boot, state?.last);
-	if (sample) return sample;
-
-	let snapshot = bandix_snapshot();
-	return select_sample(snapshot, network, now, uptime, boot);
+	return uplink_sample(snapshot, network, time(), uptime, boot);
 }
 
 if (action == 'read') {
@@ -163,31 +117,8 @@ let state = load_state(), stopping = false;
 signal('TERM', function() { stopping = true; });
 signal('INT', function() { stopping = true; });
 while (!stopping) {
-	let sample = probe(state), now = time();
-	// Switching to physical WAN counters: adopt their cumulative baseline once,
-	// so totals match the port counters instead of only counting traffic seen
-	// after the switch.
-	let adopt = sample && index(sample.source, 'netdev:') == 0 &&
-		(!state.last || state.last.source != sample.source);
-	if (adopt) {
-		state.totals = { up4: sample.bytes.up4, down4: sample.bytes.down4,
-			up6: sample.bytes.up6, down6: sample.bytes.down6 };
-		// 端口计数是开机以来的累计值，不能当成“今天”的增量。
-		state.today = empty_bytes();
-		state.last = sample;
-		state.sampled = now;
-		state.ok = true;
-		atomic_write(memory_file, state);
-	} else if (sample?.v6_reset) {
-		// IPv6 累计值复位：只重对齐基线，不把历史 IPv6 字节补记成 IPv4，
-		// 也不累加增量（代价是丢失本轮约 5 秒的流量）。
-		state.last = sample;
-		state.sampled = now;
-		state.ok = true;
-		atomic_write(memory_file, state);
-	} else {
-		update_state(state, sample, now);
-	}
+	let sample = probe(), now = time();
+	update_state(state, sample, now);
 	// Checkpoint timing follows the router, even when the traffic probe fails.
 	let uptime = +split(fs.readfile('/proc/uptime') || '0', ' ')[0];
 	let boot = trim(fs.readfile('/proc/sys/kernel/random/boot_id') || '');

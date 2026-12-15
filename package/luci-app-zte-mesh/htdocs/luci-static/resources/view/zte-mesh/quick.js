@@ -42,7 +42,7 @@ return view.extend({
 		var ssidLabel = E('label', {}, (cfg.smart_connect !== false) ? '主 Wi-Fi 名称 (SSID)' : '2.4G Wi-Fi 名称 (SSID)');
 		var keyLabel = E('label', {}, (cfg.smart_connect !== false) ? '主 Wi-Fi 密码' : '2.4G Wi-Fi 密码');
 		var encLabel = E('label', {}, (cfg.smart_connect !== false) ? '安全加密方式' : '2.4G 安全加密方式');
-		var ssidInput = E('input', { 'class': 'zmesh-input', 'type': 'text', 'maxlength': '32', 'value': cfg.ssid || 'ZWRT' });
+		var ssidInput = E('input', { 'class': 'zmesh-input', 'type': 'text', 'maxlength': '32', 'value': cfg.ssid || 'gwrt-mesh' });
 		var keyInput = E('input', { 'class': 'zmesh-input', 'type': 'password', 'value': cfg.key || '', 'placeholder': '8~63 位无线密码（开放模式可留空）' });
 		var showPwd = E('input', { 'type': 'checkbox', 'change': function() { keyInput.type = this.checked ? 'text' : 'password'; } });
 		var encSel = E('select', { 'class': 'zmesh-select' }, [
@@ -52,7 +52,7 @@ return view.extend({
 			E('option', { 'value': 'none', 'selected': cfg.encryption === 'none' ? 'selected' : null }, '开放不加密 (Open)')
 		]);
 
-		var default5gSsid = cfg.ssid_5g || ((cfg.ssid || 'ZWRT') + (cfg.essid_suffix || '-5G')).slice(0, 32);
+		var default5gSsid = cfg.ssid_5g || ((cfg.ssid || 'gwrt-mesh') + (cfg.essid_suffix || '-5G')).slice(0, 32);
 		var default5gKey = (cfg.key_5g !== undefined && cfg.key_5g !== null) ? cfg.key_5g : (cfg.key || '');
 		var default5gEnc = cfg.encryption_5g || cfg.encryption || 'sae-mixed';
 		var ssid5gInput = E('input', { 'class': 'zmesh-input', 'type': 'text', 'maxlength': '32', 'value': default5gSsid, 'placeholder': '自定义 5G Wi-Fi 名称 (1~32 字节)' });
@@ -116,7 +116,7 @@ return view.extend({
 			band5ghBox.style.display = (!unified && showTriband5gh) ? 'flex' : 'none';
 			if (!unified) {
 				if (!ssid5gInput.value.trim())
-					ssid5gInput.value = ((ssidInput.value.trim() || 'ZWRT') + '-5G').slice(0, 32);
+					ssid5gInput.value = ((ssidInput.value.trim() || 'gwrt-mesh') + '-5G').slice(0, 32);
 				if (!key5gInput.value && keyInput.value)
 					key5gInput.value = keyInput.value;
 				if (!key5ghInput.value && key5gInput.value)
@@ -177,7 +177,7 @@ return view.extend({
 				extraBssState.push({
 					enabled: true,
 					band: '2g',
-					ssid: (ssidInput.value || cfg.ssid || 'ZWRT') + '-IoT',
+					ssid: (ssidInput.value || cfg.ssid || 'gwrt-mesh') + '-IoT',
 					key: keyInput.value || cfg.key || '',
 					encryption: 'psk2',
 					hidden: false,
