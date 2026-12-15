@@ -497,12 +497,22 @@ return view.extend({
 								    ((nb.proto === 'lldp' || nb.proto === 'l2-generic') ? 'cyan' : 'accent');
 							var portInfo = (nb.rx_ifname && nb.rx_ifname !== 'br-lan') ? (' · ' + nb.rx_ifname) : '';
 							var canAdopt = (nb.proto !== 'rogue-lan' && nb.al_mac && nb.al_mac.indexOf(':') !== -1);
+							var artUrl = api.routerArtUrl(nb);
 							return E('tr', {}, [
 								E('td', {}, api.pill('muted', nb.vendor || 'IEEE-1905')),
 								E('td', {}, api.pill(pTone, pLabel + portInfo)),
 								E('td', {}, [
-									E('div', {}, nb.model || '-'),
-									nb.hint ? E('div', { 'style': 'font-size:11px;opacity:.78;margin-top:2px;' }, nb.hint) : ''
+									E('div', { 'style': 'display:flex;align-items:center;gap:8px;' }, [
+										artUrl ? E('img', {
+											'src': artUrl, 'alt': '', 'loading': 'lazy',
+											'onerror': function() { this.style.display = 'none'; },
+											'style': 'width:30px;height:30px;object-fit:contain;border:1px solid var(--zmesh-border);border-radius:6px;background:#fff;padding:2px;flex:none;'
+										}) : '',
+										E('div', {}, [
+											E('div', {}, nb.model || '-'),
+											nb.hint ? E('div', { 'style': 'font-size:11px;opacity:.78;margin-top:2px;' }, nb.hint) : ''
+										])
+									])
 								]),
 								E('td', { 'style': 'font-family:var(--zmesh-mono);' }, nb.al_mac || '-'),
 								E('td', { 'style': 'font-family:var(--zmesh-mono);' },

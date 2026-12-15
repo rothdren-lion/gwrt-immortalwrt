@@ -57,6 +57,7 @@ sh scripts/tests/test-gwrt-aria2-mount.sh gwrt-overlays/feeds/packages/net/aria2
 sh scripts/tests/test-gwrt-aria2-uci-defaults.sh
 python3 scripts/tests/test-gwrt-select-models.py
 sh scripts/tests/test-zte-mesh-wps-gate.sh
+node scripts/tests/test-zte-mesh-router-art.js
 sh scripts/tests/test-gwrt-socinfo.sh
 python3 scripts/tests/test-gwrt-collect-firmware.py
 node scripts/tests/test-gwrt-theme-security-ports.js

@@ -8,6 +8,54 @@ var XLINK_NS = 'http://www.w3.org/1999/xlink';
 var CSS_ID = 'zmesh-css-v4';
 var ouiPromise = null;
 
+/* 机型图片：使用主题自带的 /luci-static/gwrt/img/routers/（不再依赖 wifiroam 资源）。
+ * 数据与 gwrt-theme-V3/.../resources/router-models.js 保持一致。 */
+var ROUTER_ART_BASE = '/luci-static/gwrt/img/routers/';
+var ROUTER_ART_MODELS = {"ASUS RT AC66U":"华硕_RTAC66U.png","Buffalo WHR-G300N":"巴法络_WHR-G300N.png","D-Link DIR-842":"DLink_DIR-842.png","D-Link DIR-842 C1":"DLink_DIR-842.png","D-Link DIR-842 C2":"DLink_DIR-842.png","D-Link DIR-842 C3":"DLink_DIR-842.png","H3C Magic NX30 Pro (OpenWrt U-Boot layout)":"H3C_NX30Pro.png","HiWiFi HC5611":"极路由_HC5611.png","HiWiFi HC5661":"极路由_HC5661.png","HiWiFi HC5661A":"极路由_HC5661A.png","HiWiFi HC5761":"极路由_HC5761.png","HiWiFi HC5761A":"极路由_HC5761.png","HiWiFi HC5861":"极路由_HC5861.png","HiWiFi HC5861B":"极路由_HC5861B.png","JCG Q20":"JCG_Q20.png","JDCloud RE-CP-02":"京东云_AX1800鲁班悦享.png","JDCloud RE-CP-03":"京东云_AX6000百里.png","JDCloud RE-CS-02":"京东云_AX6600无线宝.png","JDCloud RE-CS-05":"京东云_AX6000百里.png","JDCloud RE-SS-01":"京东云_AX1800Pro.png","Linksys E5600":"领势_E5600.png","Linksys E7350":"Linksys_E7350.png","Linksys E8450":"领势_E8450.png","Linksys E8450 UBI":"领势_E8450.png","Linksys EA7500 v1":"领势_EA7500v1.png","Linksys EA7500 v3":"领势_EA7500v3.png","Linksys MR6350":"领势_MR6350.png","Linksys MR7350":"领势_MR7350.png","Linksys MX2000":"领势_MX2000.png","Linksys RE7000":"领势_RE7000.png","Linksys WRT1200AC":"领势_WRT1200AC.png","Linksys WRT1900AC v1":"领势_WRT1900ACv1.png","Linksys WRT1900AC v2":"领势_WRT1900ACv2.png","NETGEAR WNDR4300":"网件_WNDR4300.png","NETGEAR WNDR4300 v2":"网件_WNDR4300v2.png","NETGEAR WNDR4300SW":"网件_WNDR4300.png","NETGEAR WNDR4300TN":"网件_WNDR4300.png","NETGEAR r6120":"网件_r6120.png","Netcore N60":"磊科_N60.png","Netcore N60 Pro":"磊科_N60.png","Phicomm K2P":"斐讯_K2P.png","Phicomm K2T":"斐讯_K2T.png","Qihoo 360T7":"360_T7U联通版.png","Qihoo 360T7 (UBI)":"360_T7U联通版.png","Qihoo 360V6":"360_V6.png","Redmi AX5":"Redmi_AX5.png","Redmi AX5 JDCloud":"Redmi_AX5.png","Redmi AX6":"Redmi_AX6.png","Ruijie RG-EW1200G PRO v1.1":"锐捷_RG-EW1200GPROv1.1.png","Ruijie RG-EW1300G v1":"锐捷_RG-EW1300Gv1.png","Ruijie RG-X60":"锐捷_RG-X60.png","Ruijie RG-X60 Pro":"锐捷_RG-X60Pro.png","Super Gateway S20P":"储流箱_S20P.png","TP-Link TL-XDR6088":"TPLINK_XDR6088易展Turbo.png","Wavlink WL-WN575A3":"Wavlink_WL-WN575A3.png","Xiaomi AX1800":"小米_AX1800.png","Xiaomi AX3600 (OpenWrt expand layout)":"小米_AX3600.png","Xiaomi AX6000":"小米_AX6000.png","Xiaomi AX9000 (OpenWrt expand layout)":"小米_AX9000.png","Xiaomi BE6500":"小米_BE6500.png","Xiaomi BE7000":"小米_BE7000.png","Xiaomi BE7000 Pro":"小米_BE7000.png","Xiaomi Mi Router 4A Gigabit Edition":"小米_4A千兆版.png","Xiaomi Mi Router 4A Gigabit Edition v2":"小米_4A千兆版.png","Xiaomi Mi Router AX3000T (OpenWrt U-Boot layout)":"小米_AX3000T.png","Xiaomi Mi Router AX3000T (stock layout)":"小米_AX3000T.png","Xiaomi Redmi Router AX6000 (OpenWrt U-Boot layout)":"Redmi_AX6000.png","Xiaomi Redmi Router AX6000 (stock layout)":"Redmi_AX6000.png","Xiaomi Redmi Router AX6S":"Redmi_AX6S.png","JDCloud RE-CS-02 GWRT2":"京东云_AX6600无线宝.png","jdcloud,re-cs-02-gwrt2":"京东云_AX6600无线宝.png","jdcloud,re-cs-02":"京东云_AX6600无线宝.png","CS-02":"京东云_AX6600无线宝.png","CS-02-GWRT2":"京东云_AX6600无线宝.png","jdc-ax6600 cs-02":"京东云_AX6600无线宝.png","jdcloud,re-ss-01":"京东云_AX1800Pro.png","jdcloud,re-cp-02":"京东云_AX1800鲁班悦享.png","jdcloud,re-cp-03":"京东云_AX6000百里.png","jdcloud,re-cs-05":"京东云_AX6000百里.png","jdcloud,re-cs-06":"京东云_RE-CS-06.png","JDCloud RE-CS-06":"京东云_RE-CS-06.png","qihoo,360t7":"360_T7U联通版.png","qihoo,360t7-ubi":"360_T7U联通版.png","h3c,magic-nx30-pro":"H3C_NX30Pro.png","xiaomi,mi-router-ax3000t":"小米_AX3000T.png","xiaomi,mi-router-ax3000t-ubootmod":"小米_AX3000T.png","Xiaomi Mi Router 4A 100M Edition":"小米_4A千兆版.png","Xiaomi Mi Router 4A 100M International Edition":"小米_4A千兆版.png","Xiaomi Mi Router 4A 100M International Edition V2":"小米_4A千兆版.png","Xiaomi Redmi AX5400":"Redmi_AX5.png","ipTIME AX3000M":"小米_AX3000.png","ipTIME AX3000SM":"小米_AX3000.png","Phicomm K3":"斐讯_K3.png","斐讯 K3":"斐讯_K3.png","Huawei Q6":"华为_凌霄Q6网线版.png","Huawei Q6 Mesh":"华为_凌霄Q6网线版.png","华为凌霄Q6网线版":"华为_凌霄Q6网线版.png","Huawei AX3":"华为_AX3.png","华为 AX3":"华为_AX3.png","Oray X4":"蒲公英_X4.png","蒲公英 X4":"蒲公英_X4.png","HONOR Router 4":"荣耀_路由4.png","荣耀路由4":"荣耀_路由4.png"};
+var ROUTER_ART_TOKENS = [["ruijie","rg-ew1200gprov1","锐捷_RG-EW1200GPROv1.1.png"],["ruijie","rg-ew1300gv1","锐捷_RG-EW1300Gv1.png"],["asus","rt-ax86upro","华硕_RT-AX86UPro.png"],["linksys","wrt1900acv1","领势_WRT1900ACv1.png"],["linksys","wrt1900acv2","领势_WRT1900ACv2.png"],["wavlink","wl-wn575a3","Wavlink_WL-WN575A3.png"],["zte","ax5400pro+","中兴_AX5400Pro+.png"],["mercury","mac1200rv2","水星_MAC1200Rv2.0.png"],["netgear","wndr4300v2","网件_WNDR4300v2.png"],["jdcloud","ax1800pro","京东云_AX1800Pro.png"],["asus","gt-ax6000","华硕_GT-AX6000.png"],["xiaomi","be6500pro","小米_BE6500Pro.png"],["buffalo","whr-g300n","巴法络_WHR-G300N.png"],["ruijie","rg-x60pro","锐捷_RG-X60Pro.png"],["linksys","wrt1200ac","领势_WRT1200AC.png"],["mikrotik","l009uigs","MikroTik_L009UiGS.png"],["jdcloud","re-cs-06","京东云_RE-CS-06.png"],["asus","rt-ac51u","华硕_RT-AC51U.png"],["asus","rt-ac68u","华硕_RT-AC68U.png"],["asus","rt-ax88u","华硕_RT-AX88U.png"],["asus","rt-be88u","华硕_RT-BE88U.png"],["netgear","wndr4300","网件_WNDR4300.png"],["linksys","ea7500v1","领势_EA7500v1.png"],["linksys","ea7500v3","领势_EA7500v3.png"],["d-link","dir-842","DLink_DIR-842.png"],["dlink","dir-842","DLink_DIR-842.png"],["h3c","nx30pro","H3C_NX30Pro.png"],["tp-link","wdr5620","TPLINK_WDR5620千兆版.png"],["tplink","wdr5620","TPLINK_WDR5620千兆版.png"],["tp-link","xdr3010","TPLINK_XDR3010易展版.png"],["tplink","xdr3010","TPLINK_XDR3010易展版.png"],["tp-link","xdr5430","TPLINK_XDR5430易展版.png"],["tplink","xdr5430","TPLINK_XDR5430易展版.png"],["tp-link","xdr5480","TPLINK_XDR5480易展Turbo.png"],["tplink","xdr5480","TPLINK_XDR5480易展Turbo.png"],["tp-link","xdr6088","TPLINK_XDR6088易展Turbo.png"],["tplink","xdr6088","TPLINK_XDR6088易展Turbo.png"],["asus","rtac66u","华硕_RTAC66U.png"],["xiaomi","ax3000t","小米_AX3000T.png"],["hiwifi","hc5661a","极路由_HC5661A.png"],["hiwifi","hc5861b","极路由_HC5861B.png"],["gl.inet","be3600","GLiNet_BE3600.png"],["glinet","be3600","GLiNet_BE3600.png"],["linksys","mx4200","Linksys_MX4200.png"],["redmi","ax3000","Redmi_AX3000.png"],["redmi","ax6000","Redmi_AX6000.png"],["zte","ax3000","中兴_AX3000巡天版.png"],["zte","be5100","中兴_巡天BE5100.png"],["jdcloud","ax1800","京东云_AX1800鲁班悦享.png"],["jdcloud","ax3000","京东云_AX3000后裔.png"],["jdcloud","ax6000","京东云_AX6000百里.png"],["jdcloud","ax6600","京东云_AX6600无线宝.png"],["huawei","ax2pro","华为_AX2Pro.png"],["huawei","ax3pro","华为_AX3Pro.png"],["huawei","be3pro","华为_BE3Pro.png"],["asus","ax5400","华硕_TUF_AX5400.png"],["xiaomi","ax1800","小米_AX1800.png"],["xiaomi","ax3000","小米_AX3000.png"],["xiaomi","ax3600","小米_AX3600.png"],["xiaomi","ax6000","小米_AX6000.png"],["xiaomi","ax9000","小米_AX9000.png"],["xiaomi","be6500","小米_BE6500.png"],["xiaomi","be7000","小米_BE7000.png"],["hiwifi","hc5611","极路由_HC5611.png"],["hiwifi","hc5661","极路由_HC5661.png"],["hiwifi","hc5761","极路由_HC5761.png"],["hiwifi","hc5861","极路由_HC5861.png"],["mercury","ax3000","水星_奇峰AX3000.png"],["netgear","r7000p","网件_R7000P.png"],["tenda","ax3000","腾达_云霄AX3000.png"],["ruijie","rg-x60","锐捷_RG-X60.png"],["ruijie","x32pro","锐捷_星耀X32PRO.png"],["linksys","mr6350","领势_MR6350.png"],["linksys","mr7350","领势_MR7350.png"],["linksys","mx2000","领势_MX2000.png"],["linksys","re7000","领势_RE7000.png"],["linksys","e7350","Linksys_E7350.png"],["asus","rtn12","华硕_RTN12.png"],["netgear","r7000","网件_R7000.png"],["netgear","r7800","网件_R7800.png"],["netgear","rax50","网件_RAX50.png"],["netgear","xr500","网件_XR500.png"],["netgear","r6120","网件_r6120.png"],["honor","x4pro","荣耀_X4Pro.png"],["oray","x5pro","蒲公英_X5Pro.png"],["linksys","e5600","领势_E5600.png"],["linksys","e8450","领势_E8450.png"],["h3c","nx54","H3C_NX54.png"],["redmi","ax6s","Redmi_AX6S.png"],["super","s20p","储流箱_S20P.png"],["mercury","x18g","水星_X18G.png"],["tenda","ac11","腾达_AC11.png"],["tenda","ax12","腾达_AX12.png"],["ruijie","x30e","锐捷_雪豹X30E.png"],["huawei","ax3","华为_AX3.png"],["huawei","q6网线版","华为_凌霄Q6网线版.png"],["huawei","凌霄q6","华为_凌霄Q6网线版.png"],["phicomm","k3","斐讯_K3.png"],["oray","x4","蒲公英_X4.png"],["honor","router4","荣耀_路由4.png"],["honor","路由4","荣耀_路由4.png"]];
+var ROUTER_ART_BRANDS = {jdcloud:['jdcloud','jdc','京东云','无线宝'],xiaomi:['xiaomi','小米'],redmi:['redmi','红米'],
+  huawei:['huawei','华为'],honor:['honor','荣耀'],asus:['asus','华硕'],netgear:['netgear','网件'],
+  hiwifi:['hiwifi','极路由'],ruijie:['ruijie','锐捷'],tenda:['tenda','腾达'],zte:['zte','中兴'],
+  'tp-link':['tplink','普联'],tplink:['tplink','普联'],mercury:['mercury','水星'],phicomm:['phicomm','斐讯'],oray:['oray','蒲公英']};
+function routerArtNormalize(value) {
+	return String(value || '').toLowerCase().replace(/（/g,'(').replace(/）/g,')')
+		.replace(/\((?:openwrt|stock|ubi)[^)]*\)/g,'').replace(/[^a-z0-9+\u3400-\u9fff]/g,'');
+}
+var ROUTER_ART_EXACT = {};
+Object.keys(ROUTER_ART_MODELS).forEach(function(key) {
+	ROUTER_ART_EXACT[routerArtNormalize(key)] = ROUTER_ART_MODELS[key];
+});
+function resolveRouterArtUrl(n) {
+	if (!n || typeof n !== 'object')
+		return '';
+	var values = [
+		n.board_name, n.model, n.oem_name, n.vendor,
+		(n.vendor && n.model) ? (n.vendor + ' ' + n.model) : '',
+		(n.oem_name && n.model) ? (n.oem_name + ' ' + n.model) : '',
+		n.board && n.board.board_name, n.board && n.board.model,
+		n.hostname, n.name, n.alias
+	];
+	for (var i = 0; i < values.length; i++) {
+		var text = routerArtNormalize(values[i]);
+		if (!text)
+			continue;
+		if (ROUTER_ART_EXACT[text])
+			return ROUTER_ART_BASE + encodeURIComponent(ROUTER_ART_EXACT[text]);
+		for (var j = 0; j < ROUTER_ART_TOKENS.length; j++) {
+			var entry = ROUTER_ART_TOKENS[j];
+			var brand = ROUTER_ART_BRANDS[entry[0]] || [ routerArtNormalize(entry[0]) ];
+			var model = routerArtNormalize(entry[1]);
+			if (!brand.some(function(b) { return text.indexOf(b) >= 0; }))
+				continue;
+			var at = text.indexOf(model);
+			if (at >= 0 && (at + model.length === text.length ||
+				/^(?:openwrt|stock|uboot|ubi|layout|gwrt|v[0-9])/.test(text.slice(at + model.length))))
+				return ROUTER_ART_BASE + encodeURIComponent(entry[2]);
+		}
+	}
+	return '';
+}
+
 var FALLBACK_ROUTER_SVG = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
 	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
 	'<rect x="2.5" y="13" width="19" height="7" rx="2"/>' +
@@ -101,25 +149,34 @@ function normalizeResolvedSvgSrc(src) {
 }
 
 function resolveRouterInitialIcon(n, isZteNode) {
-	if (isZteNode)
-		return { src: meshIconUrl('zte.svg'), fallback: FALLBACK_ZTE_SVG };
-	var hay = String((n.proto || '') + ' ' + (n.vendor || '') + ' ' + (n.oem_name || '') + ' ' + (n.model || '')).toLowerCase();
-	var vendorMap = [
-		[ /tp-?link|tplink|tl-|archer|deco/, 'tplink.svg' ],
-		[ /xiaomi|miwifi|redmi/, 'xiaomi.svg' ],
-		[ /huawei/, 'huawei.svg' ],
-		[ /honor/, 'honor.svg' ],
-		[ /asus|zenwifi/, 'asus.svg' ],
-		[ /netgear/, 'netgear.svg' ],
-		[ /linksys/, 'linksys.svg' ],
-		[ /ubiquiti|unifi/, 'ubiquiti.svg' ],
-		[ /nokia/, 'nokia.svg' ]
-	];
-	for (var i = 0; i < vendorMap.length; i++) {
-		if (vendorMap[i][0].test(hay))
-			return { src: ouiIconUrl(vendorMap[i][1]), fallback: FALLBACK_ROUTER_SVG };
+	var icon;
+	if (isZteNode) {
+		icon = { src: meshIconUrl('zte.svg'), fallback: FALLBACK_ZTE_SVG };
+	} else {
+		var hay = String((n.proto || '') + ' ' + (n.vendor || '') + ' ' + (n.oem_name || '') + ' ' + (n.model || '')).toLowerCase();
+		var vendorMap = [
+			[ /tp-?link|tplink|tl-|archer|deco/, 'tplink.svg' ],
+			[ /xiaomi|miwifi|redmi/, 'xiaomi.svg' ],
+			[ /huawei/, 'huawei.svg' ],
+			[ /honor/, 'honor.svg' ],
+			[ /asus|zenwifi/, 'asus.svg' ],
+			[ /netgear/, 'netgear.svg' ],
+			[ /linksys/, 'linksys.svg' ],
+			[ /ubiquiti|unifi/, 'ubiquiti.svg' ],
+			[ /nokia/, 'nokia.svg' ]
+		];
+		icon = { src: meshIconUrl('router.svg'), fallback: FALLBACK_ROUTER_SVG };
+		for (var i = 0; i < vendorMap.length; i++) {
+			if (vendorMap[i][0].test(hay)) {
+				icon = { src: ouiIconUrl(vendorMap[i][1]), fallback: FALLBACK_ROUTER_SVG };
+				break;
+			}
+		}
 	}
-	return { src: meshIconUrl('router.svg'), fallback: FALLBACK_ROUTER_SVG };
+	var art = resolveRouterArtUrl(n);
+	if (art)
+		return { src: art, fallback: icon.fallback || FALLBACK_ROUTER_SVG, product: true };
+	return icon;
 }
 
 function resolveSvgViaOUI(oui, entry) {
@@ -723,7 +780,8 @@ function renderMeshTopologySvg(nodes, onSelectNode) {
 			var isZteNode = (n.proto === 'zte-1905' || (n.vendor && /zte/i.test(n.vendor)) || (n.model && /zte|sr1010|sr7015|g7615|f7615|g7715/i.test(n.model)));
 			var initRouter = resolveRouterInitialIcon(n, isZteNode);
 			setSvgImageHref(iconImg, initRouter.src, initRouter.fallback);
-			pendingIcons.push({ el: iconImg, mac: n.al_mac || n.br_mac || '', opts: { isRouter: true }, isZte: isZteNode, fallback: initRouter.fallback });
+			if (!initRouter.product)
+				pendingIcons.push({ el: iconImg, mac: n.al_mac || n.br_mac || '', opts: { isRouter: true }, isZte: isZteNode, fallback: initRouter.fallback });
 
 			var txLeft = item.x + 58;
 			var children = [
@@ -910,5 +968,6 @@ return baseclass.extend({
 	backhaulLabel: backhaulLabel,
 	formatHostUrl: formatHostUrl,
 	formatControllerUrl: formatControllerUrl,
+	routerArtUrl: resolveRouterArtUrl,
 	renderMeshTopologySvg: renderMeshTopologySvg
 });

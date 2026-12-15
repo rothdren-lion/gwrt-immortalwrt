@@ -305,9 +305,17 @@ return view.extend({
 				}
 			}
 
+			var artUrl = api.routerArtUrl(n);
 			return E('div', { 'class': 'zmesh-node-card' }, [
 				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;' }, [
-					E('strong', { 'style': 'font-size:14.5px;' }, dispName),
+					E('div', { 'style': 'display:flex;align-items:center;gap:8px;min-width:0;' }, [
+						artUrl ? E('img', {
+							'src': artUrl, 'alt': '', 'loading': 'lazy',
+							'onerror': function() { this.style.display = 'none'; },
+							'style': 'width:36px;height:36px;object-fit:contain;border:1px solid var(--zmesh-border);border-radius:8px;background:#fff;padding:2px;flex:none;'
+						}) : '',
+						E('strong', { 'style': 'font-size:14.5px;' }, dispName)
+					]),
 					E('div', { 'style': 'display:flex;gap:5px;flex-wrap:wrap;' }, badges)
 				]),
 				E('div', { 'class': 'zmesh-sub' },
