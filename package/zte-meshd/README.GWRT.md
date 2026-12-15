@@ -31,9 +31,15 @@ IEEE 1905.1 / Wi-Fi EasyMesh 控制器与代理合一的守护进程：
 ## GWRT 侧的改动
 
 1. 落位到本树，除下面「GWRT 适配」一处内核头兼容外**未修改上游逻辑**。
-2. `/etc/config/zte_mesh` 保持上游默认 `enabled=0`：不开启时守护进程空转，不改
-   `wireless` / `network` 配置，固件行为与未集成时一致。
-3. 打包进 MT7981（`gwrt-mk-xingloo-ax3000-config.sh`）与 AN7581
+2. `/etc/config/zte_mesh` 保持上游默认 `enabled=0`：`transport` + `controller`
+   进程仍常驻（上游设计，切换开关不必等启动），但 `enabled=0` 时只做清理，不下发
+   无线/网络配置。首次启动会补写 `mesh_token` / `mesh_key` 到 `/etc/config/zte_mesh`。
+3. WPS 键仍然归 GWRT：`/etc/rc.wps/10-zte-mesh` 和 WPS 按键热插拔脚本只在
+   `zte_mesh.global.enabled=1` 时接手，否则返回非 0 让 `/etc/rc.wps/50-gwrt-mesh`
+   继续执行。少了这层判断时，守护进程常驻导致 ubus 对象一直存在，`enabled=0`
+   下也会吞掉 GWRT 一键配对，按键还会进入 ZWRT `agent_onboard` 把 LAN 临时切成
+   DHCP（回归测试 `scripts/tests/test-zte-mesh-wps-gate.sh`）。
+4. 打包进 MT7981（`gwrt-mk-xingloo-ax3000-config.sh`）与 AN7581
    （`gwrt-mk-an7581-config.sh`）两套配置生成器，默认关闭、菜单常驻：
    「网络 → Wi-Fi Mesh 组网」。
 
