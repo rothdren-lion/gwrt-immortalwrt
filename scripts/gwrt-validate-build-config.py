@@ -24,6 +24,15 @@ if args.models:
     if wanted != set(devices):
         errors.append('resolved profiles differ from the requested models: ' + ', '.join(sorted(set(devices) ^ wanted)))
 
+# These presets put their per-board drivers/firmware into DEVICE_PACKAGES, so
+# the image is only correct when the per-device rootfs is active. A global
+# defconfig/selection step once dropped it silently (261214-06: HM2004-DU
+# shipped without FTTR/EN8811H/USB3 while every image shared one rootfs).
+if args.preset in {'an758x', 'an7583', 'mt7981', 'mt7986', 'tyfza1'} \
+        and values.get('TARGET_PER_DEVICE_ROOTFS') != 'y':
+    errors.append('CONFIG_TARGET_PER_DEVICE_ROOTFS must be y for ' + args.preset
+                  + ' (otherwise every DEVICE_PACKAGES entry is dropped)')
+
 def fail(message):
     errors.append(message)
 
