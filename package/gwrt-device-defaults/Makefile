@@ -15,7 +15,20 @@ define Package/gwrt-device-defaults
   SECTION:=base
   CATEGORY:=Base system
   TITLE:=GWRT cross-platform first-boot defaults
-  DEPENDS:=+jshn +gwrt-wifi-defaults +gwrt-emmc-storage +ucode-mod-struct
+  DEPENDS:=+jshn +gwrt-wifi-defaults +gwrt-emmc-storage +ucode-mod-struct \
+	+kmod-usb-net \
+	+kmod-usb-net-rndis \
+	+kmod-usb-net-cdc-ether \
+	+kmod-usb-net-cdc-eem \
+	+kmod-usb-net-cdc-ncm \
+	+kmod-usb-net-cdc-mbim \
+	+kmod-usb-net-ipheth \
+	+kmod-usb-net-rtl8152 \
+	+kmod-usb-net-asix \
+	+kmod-usb-net-asix-ax88179 \
+	+kmod-usb-net-aqc111 \
+	+kmod-usb-net-smsc95xx \
+	+kmod-usb-net-dm9601-ether
   PKGARCH:=all
 endef
 

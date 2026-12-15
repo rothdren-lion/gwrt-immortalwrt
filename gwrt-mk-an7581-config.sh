@@ -224,6 +224,19 @@ for p in \
 	luci-app-opkg \
 	luci-app-attendedsysupgrade \
 	usbutils \
+	kmod-usb-net \
+	kmod-usb-net-rndis \
+	kmod-usb-net-cdc-ether \
+	kmod-usb-net-cdc-eem \
+	kmod-usb-net-cdc-ncm \
+	kmod-usb-net-cdc-mbim \
+	kmod-usb-net-ipheth \
+	kmod-usb-net-rtl8152 \
+	kmod-usb-net-asix \
+	kmod-usb-net-asix-ax88179 \
+	kmod-usb-net-aqc111 \
+	kmod-usb-net-smsc95xx \
+	kmod-usb-net-dm9601-ether \
 	blockd \
 	block-mount ; do
 	add_pkg "$p"
