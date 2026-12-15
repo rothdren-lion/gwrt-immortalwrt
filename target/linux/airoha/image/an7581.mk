@@ -148,7 +148,7 @@ define Device/gemtek_xg2010g
 	fit gzip $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-static-with-rootfs | \
 	append-metadata
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-	kmod-phy-airoha-en8811h kmod-phy-realtek rtl826x-firmware \
+	kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-phy-realtek rtl826x-firmware \
 	kmod-airoha-en7572 kmod-airoha-xpon airoha-ponctl airoha-pond \
 	fitblk nand-utils ubi-utils
 endef
@@ -301,7 +301,7 @@ define Device/znxt_zn515xg-d
   DEVICE_MODEL := ZN515XG-D
   DEVICE_DTS := an7581-znxt-zn515xg-d
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-    kmod-usb3 kmod-usb-ledtrig-usbport kmod-phy-airoha-en8811h \
+    kmod-usb3 kmod-usb-ledtrig-usbport kmod-phy-airoha-en8811h airoha-en8811h-firmware \
     kmod-airoha-en7572 kmod-airoha-xpon airoha-ponctl airoha-pond \
     kmod-mt7915e kmod-mt7916-firmware airoha-en7581-mt7916-npu-firmware \
     wpad-openssl \
@@ -315,7 +315,7 @@ define Device/znxt_zn504xg-d
   DEVICE_MODEL := ZN504XG-D
   DEVICE_DTS := an7581-znxt-zn504xg-d
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-    kmod-phy-airoha-en8811h kmod-airoha-en7572 kmod-airoha-xpon \
+    kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-airoha-en7572 kmod-airoha-xpon \
     airoha-ponctl airoha-pond nand-utils ubi-utils
   DEVICE_PACKAGES += fitblk
 endef
@@ -341,7 +341,7 @@ define Device/unionman_ung00a
 	fit gzip $$(KDIR)/image-$$(DEVICE_DTS).dtb external-static-with-rootfs | \
 	append-metadata
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-	 kmod-phy-airoha-en8811h kmod-airoha-en7572 kmod-airoha-xpon \
+	 kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-airoha-en7572 kmod-airoha-xpon \
 	 airoha-ponctl airoha-pond fitblk nand-utils ubi-utils
 endef
 TARGET_DEVICES += unionman_ung00a
@@ -366,7 +366,7 @@ define Device/h3c_hm2004-du
 	append-metadata
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
 	 kmod-usb3 kmod-usb-ledtrig-usbport \
-	 kmod-phy-airoha-en8811h kmod-airoha-en7572 kmod-airoha-xpon \
+	 kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-airoha-en7572 kmod-airoha-xpon \
 	 airoha-ponctl airoha-pond \
 	 kmod-mt7915e kmod-mt7916-firmware airoha-en7581-mt7916-npu-firmware \
 	 wpad-openssl \
@@ -384,7 +384,7 @@ define Device/nokia_xg-040g-md-common
   PAGESIZE := 2048
   UBINIZE_OPTS := -E 5
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-    kmod-phy-airoha-en8811h kmod-regulator-userspace-consumer \
+    kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-regulator-userspace-consumer \
     kmod-usb-ledtrig-usbport kmod-usb3 kmod-airoha-en7572 \
     kmod-airoha-xpon airoha-ponctl airoha-pond \
     $(AIROHA_USB_STORAGE_PACKAGES)
