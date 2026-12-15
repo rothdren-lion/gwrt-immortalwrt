@@ -276,6 +276,17 @@ if args.manifests:
     for device in devices:
         matching = [m for m in manifests if m.name.endswith('-' + device + '.manifest')]
         required, forbidden = requirements(device)
+        # AN7581/AN7583 images mix per-board drivers, USB3 and the FTTR stack via
+        # DEVICE_PACKAGES; check the built manifest, not only the .config.
+        if args.preset in ('an758x', 'an7583'):
+            required |= {'luci-app-harbor-file', 'luci-app-ttyd', 'ttyd',
+                         'zte-meshd', 'luci-app-zte-mesh'}
+            fttr = {'kmod-h3c-fmcs', 'h3c-fmcs-firmware', 'openwrt-fttr', 'luci-app-fttr'}
+            if device == 'h3c_hm2004-du':
+                required |= fttr | {'kmod-phy-airoha-en8811h', 'airoha-en8811h-firmware',
+                                    'kmod-libphy', 'kmod-usb3'}
+            else:
+                forbidden |= fttr
         # Reject radio packages even if a config forgot to select them.
         if device in ('jdcloud_re-cs-07', 'jdcloud_re-cs-08', 'clx_s20m'):
             forbidden |= {p for p in packages if p.startswith(('kmod-ath11k', 'ath11k-firmware-', 'kmod-ath12k', 'ath12k-firmware-', 'kmod-mt79'))}
