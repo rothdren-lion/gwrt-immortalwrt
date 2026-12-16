@@ -1,0 +1,60 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Minimal fake-hwclock for boards without a battery-backed RTC.
+# Stores the last known wall clock in /etc/gwrt/fake-hwclock and restores it
+# only when the hardware clock comes up behind the saved time.
+PATH="/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+FAKE_FILE="${GWRT_FAKE_HWCLOCK_FILE:-/etc/gwrt/fake-hwclock}"
+MIN_EPOCH=946684800 # 2000-01-01T00:00:00Z
+
+have_rtc() {
+	[ -e "${GWRT_FAKE_HWCLOCK_RTC:-/dev/rtc0}" ]
+}
+
+do_load() {
+	local saved cur
+	if have_rtc; then return 0; fi
+	[ -r "$FAKE_FILE" ] || return 0
+	saved=$(head -n 1 "$FAKE_FILE" 2>/dev/null | tr -cd '0-9')
+	case "$saved" in ''|*[!0-9]*) return 0 ;; esac
+	[ "${#saved}" -ge 9 ] && [ "$saved" -ge "$MIN_EPOCH" ] || return 0
+	cur=$(date +%s 2>/dev/null) || return 0
+	case "$cur" in ''|*[!0-9]*) return 0 ;; esac
+	if [ "$cur" -lt "$saved" ]; then
+		if date -s "@$saved" >/dev/null 2>&1; then
+			logger -t gwrt-fake-hwclock "restored clock from $FAKE_FILE: $(date)" 2>/dev/null || true
+		fi
+	fi
+	return 0
+}
+
+do_save() {
+	local now tmp dir
+	if have_rtc; then return 0; fi
+	now=$(date +%s 2>/dev/null) || return 0
+	case "$now" in ''|*[!0-9]*) return 0 ;; esac
+	[ "${#now}" -ge 9 ] && [ "$now" -ge "$MIN_EPOCH" ] || return 0
+	dir=${FAKE_FILE%/*}
+	mkdir -p "$dir" 2>/dev/null || return 0
+	tmp="${FAKE_FILE}.tmp.$$"
+	if printf '%s\n' "$now" >"$tmp" 2>/dev/null; then
+		mv -f "$tmp" "$FAKE_FILE" 2>/dev/null || rm -f "$tmp"
+	fi
+	return 0
+}
+
+case "${1:-load}" in
+load) do_load ;;
+save) do_save ;;
+schedule)
+	while :; do
+		do_save
+		sleep 1800
+	done
+	;;
+*)
+	echo "Usage: gwrt-fake-hwclock {load|save|schedule}" >&2
+	exit 2
+	;;
+esac

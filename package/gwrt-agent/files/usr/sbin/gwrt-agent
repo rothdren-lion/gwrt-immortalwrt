@@ -1,5 +1,5 @@
 #!/bin/sh
-# GWRT-Agent — v1712-r9 shell reporting / mesh control adapter
+# GWRT-Agent — v1712-r10 shell reporting / mesh control adapter
 #
 # 背景: 原 1712 预编译二进制与 op.gwrt.uk 服务端契约错配, 导致上报全失败:
 #   1. 认证: 原版用 X-GWRT-Token: <local_token>  -> 服务端要 Authorization: Bearer <pair_token>
@@ -20,7 +20,7 @@ CFG="/etc/config/gwrt-agent"
 # UA 保持 r8：服务端是否校验 UA 未经验证，不随 shim 版本号一起改。
 UA="gwrt-agent/1712-r8"
 JSON_HELPER="/usr/share/gwrt-agent/json.uc"
-STATE_DIR="/tmp/gwrt-agent"
+STATE_DIR="${GWRT_AGENT_STATE_DIR:-/tmp/gwrt-agent}"
 
 log() { logger -t gwrt-agent "$@"; }
 
@@ -139,13 +139,19 @@ auth_delay() {
 # $1 = short log-safe reason (redacted: no tokens, only path/status)
 auth_fail() {
 	auth_read
+	local old_level="$AUTH_LEVEL" old_reason="$AUTH_REASON"
 	local level=$((AUTH_LEVEL + 1)) delay reason="$1"
+	# Cap the escalation level and stop emitting the same rejected-binding
+	# line every hour; LuCI surfaces auth=rejected while retries stay hourly.
+	[ "$level" -gt 6 ] && level=6
 	case "$level" in
 	1) delay=60;; 2) delay=300;; 3) delay=900;; 4) delay=1800;; *) delay=3600;;
 	esac
 	[ -n "$reason" ] || reason="$AUTH_REASON"
 	transport_state auth "$(printf '%s\n%s\n%s' "$(( $(date +%s) + delay ))" "$level" "$reason")"
-	log "cloud rejected device credentials ($reason); auto re-register in ${delay}s (attempt $level). If this repeats the server has no binding for this device"
+	if [ "$level" -ne "$old_level" ] || [ "$reason" != "$old_reason" ]; then
+		log "cloud rejected device credentials ($reason); auto re-register in ${delay}s (attempt $level). Re-bind the device in the GWRT app/cloud; see LuCI 'GWRT 云端绑定' for guidance"
+	fi
 }
 
 auth_ok() {
@@ -610,7 +616,7 @@ do_pair() {
 
 do_status() {
 	local left
-	echo "gwrt-agent v1712-r9 (shim)"
+	echo "gwrt-agent v1712-r10 (shim)"
 	echo "device_id=$(did)"
 	if [ -f "$AUTH_STATE" ]; then
 		auth_read
@@ -625,6 +631,81 @@ do_status() {
 	echo "transport=$(cat "$STATE_DIR/connection" 2>/dev/null)"
 	echo "lan_ifname=$(cfg lan_ifname)"
 	echo "firmware=$(. /etc/openwrt_release 2>/dev/null; echo "$DISTRIB_DESCRIPTION")"
+}
+
+
+# Machine-readable status for the LuCI pairing guidance page and the navbar
+# indicator. Deliberately omits pair_token/local_token.
+do_status_json() {
+	local auth=ok auth_reason="" auth_level=0 retry_in=0 transport firmware pair_supported=false pair_present=false
+	auth_read
+	if [ -f "$AUTH_STATE" ]; then
+		auth=rejected
+		retry_in=$((AUTH_UNTIL - $(date +%s)))
+		[ "$retry_in" -lt 0 ] && retry_in=0
+		auth_level="$AUTH_LEVEL"
+		auth_reason="$AUTH_REASON"
+	else
+		auth_level=0
+		retry_in=0
+	fi
+	transport=$(cat "$STATE_DIR/connection" 2>/dev/null)
+	firmware=$(. /etc/openwrt_release 2>/dev/null; echo "$DISTRIB_DESCRIPTION")
+	[ -x "$ORIG" ] && pair_supported=true
+	[ -n "$(cfg pair_token)" ] && pair_present=true
+	printf '{"ok":true,"version":"1712-r10","device_id":"%s","endpoint":"%s","endpoint_ipv6":"%s","transport":"%s","lan_ifname":"%s","firmware":"%s","auth":"%s","auth_reason":"%s","auth_level":%s,"auth_retry_in":%s,"pair_supported":%s,"pair_token_present":%s}\n' \
+		"$(jstr "$(did)")" "$(jstr "$(endpoint)")" "$(jstr "$(ipv6_endpoint 2>/dev/null)")" \
+		"$(jstr "$transport")" "$(jstr "$(cfg lan_ifname)")" "$(jstr "$firmware")" \
+		"$auth" "$(jstr "$auth_reason")" "${auth_level:-0}" "${retry_in:-0}" \
+		"$pair_supported" "$pair_present"
+}
+
+do_recheck() {
+	local old="" failed=1
+	[ -f "$AUTH_STATE" ] && old=$(cat "$AUTH_STATE" 2>/dev/null)
+	rm -f "$AUTH_STATE"
+	if do_register >/dev/null 2>&1; then
+		failed=0
+	fi
+	# Transport failure must not silently erase a known rejected binding;
+	# a successful registration leaves the state cleared.
+	if [ "$failed" = 1 ] && [ ! -f "$AUTH_STATE" ] && [ -n "$old" ]; then
+		printf '%s\n' "$old" >"$AUTH_STATE"
+	fi
+	do_status_json
+}
+
+do_pair_guide() {
+	local state reason
+	state=ok
+	reason=""
+	if [ -f "$AUTH_STATE" ]; then
+		auth_read
+		state=rejected
+		reason="$AUTH_REASON"
+	fi
+	echo "GWRT 云端绑定引导"
+	echo "=================="
+	echo "设备码 device_id: $(did)"
+	if [ "$state" = rejected ]; then
+		echo "当前状态: 需要重新绑定 (auth=rejected${reason:+ reason=$reason})"
+		echo "原因: 云端拒绝了本机凭据（设备与云端绑定已失效），自动重试只会继续 401。"
+	else
+		echo "当前状态: 已绑定/凭据有效"
+	fi
+	echo
+	echo "重新绑定步骤："
+	echo "1. 打开 GWRT App / 云端控制台，选择添加设备或重新绑定本设备。"
+	echo "2. 在路由器上执行以下命令生成/显示绑定码或二维码："
+	echo "     gwrt-agent pair --qr"
+	echo "   或只显示绑定信息："
+	echo "     gwrt-agent pair"
+	echo "3. 在 App 中扫描二维码或输入显示的设备码/绑定码完成绑定。"
+	echo "4. 返回本页点击“刷新状态”或“立即重试注册”，或执行："
+	echo "     gwrt-agent status"
+	echo
+	echo "说明：本地没有云端账户权限，无法在路由器上恢复已被云端删除的绑定；"
+	echo "需要先在云端重新绑定/重新 pair。"
 }
 
 # 2026-10-21 安全修复（一机一码）：固件内置的 device_id/pair_token/local_token 是共享的
@@ -706,7 +787,7 @@ ensure_device_id() {
 }
 
 daemon() {
-	log "daemon start (shim v1712-r9, endpoint=$(endpoint), ipv6=$(ipv6_endpoint))"
+	log "daemon start (shim v1712-r10, endpoint=$(endpoint), ipv6=$(ipv6_endpoint))"
 	ensure_device_id
 	local iv next_report=0 started current delay rsp fails=0 ok wait
 	iv=$(interval_of "")
@@ -763,10 +844,13 @@ case "${1:-daemon}" in
 	mesh) mesh_report;;
 	cmd) shift; command_json="$1"; [ -n "$command_json" ] || command_json='{}'; run_command "$command_json";;
 	status) do_status;;
-	version|ver) echo "gwrt-agent 1712-r9";;
+	status-json) do_status_json;;
+	pair-guide) do_pair_guide;;
+	recheck) do_recheck;;
+	version|ver) echo "gwrt-agent 1712-r10";;
 	cgi) [ -x "$ORIG" ] && exec "$ORIG" cgi || { echo "Status: 500"; echo; echo '{"ok":false,"error":"orig missing"}'; };;
 	help|-h|--help)
-		echo "用法: gwrt-agent [daemon|once|pair|register|dump|mesh|cmd|status|version|cgi|help]";;
+		echo "用法: gwrt-agent [daemon|once|pair|register|dump|mesh|cmd|status|status-json|pair-guide|recheck|version|cgi|help]";;
 	*) # 未知参数转发原二进制, 保证兼容
 		[ -x "$ORIG" ] && exec "$ORIG" "$@" || { echo "gwrt-agent: unknown command '$1'" >&2; exit 1; };;
 esac

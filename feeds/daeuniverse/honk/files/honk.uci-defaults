@@ -4,6 +4,14 @@
 # first boot of a firmware image that contains the package (pkgname empty).
 # Never on the build host, where /etc/init.d would be the host's.
 if [ -z "$IPKG_INSTROOT" ]; then
+	# Keep the admin API off WAN/USB-WAN on upgraded installations. Replace
+	# only the old packaged wildcard defaults; explicit user addresses remain
+	# covered by the firewall WAN management-port guard.
+	if [ -f /etc/honk/config.dae ] && grep -Eq "0\.0\.0\.0:(9527|9090)" /etc/honk/config.dae; then
+		[ -f /etc/honk/config.dae.pre-loopback ] || cp -p /etc/honk/config.dae /etc/honk/config.dae.pre-loopback
+		sed -i "s/0\.0\.0\.0:9527/127.0.0.1:9527/g; s/0\.0\.0\.0:9090/127.0.0.1:9090/g" /etc/honk/config.dae
+	fi
+
 	# An option already set is the user's choice, also one that sysupgrade kept
 	if [ -z "$(uci -q get honk.config.enabled)" ]; then
 		if [ -f /tmp/honk-autostart ]; then

@@ -1,0 +1,163 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Prevent dnsmasq startup failures caused by duplicate singleton keywords
+# between the UCI-generated configuration and /etc/dnsmasq.conf.
+#
+# Usage:
+#   gwrt-dnsmasq-conf-guard check-candidate <candidate.conf>
+#   gwrt-dnsmasq-conf-guard check-startup <generated.conf> [extra.conf]
+#
+# Exit 0: no duplicate singleton keyword
+# Exit 1: conflict detected (details are printed to stderr)
+# Exit 2: usage or missing input
+
+set -u
+PATH="/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+UCI_BIN="${GWRT_DNSMASQ_UCI:-uci}"
+
+# Keywords dnsmasq explicitly allows multiple times.
+REPEATABLE=" address server local domain rev-server rebind-domain-ok \
+bogusnxdomain addn-hosts host-record cname alias srv-host mx-host txt-record ptr-record \
+naptr-record caa-record dns-rr ds ipset nftset dhcp-host dhcp-option dhcp-option-force \
+dhcp-boot dhcp-mac dhcp-match dhcp-vendorclass dhcp-userclass dhcp-circuitid dhcp-remoteid \
+dhcp-subscrid dhcp-name-match dhcp-ignore dhcp-ignore-names dhcp-range dhcp-relay tag-if \
+interface except-interface listen-address notinterface conf-file conf-dir servers-file \
+log-queries "
+
+is_repeatable() {
+	case " $REPEATABLE " in
+	*" $1 "*) return 0 ;;
+	esac
+	return 1
+}
+
+extract_file() {
+	local file="$1" label="$2"
+	[ -f "$file" ] || return 0
+	awk -v label="$label" '
+		{
+			line = $0
+			sub(/^[ \t]+/, "", line)
+			if (line == "" || substr(line, 1, 1) == "#")
+				next
+			sub(/^--/, "", line)
+			if (line !~ /^[^= \t]+/)
+				next
+			split(line, parts, /[= \t]+/)
+			key = tolower(parts[1])
+			gsub(/_/, "-", key)
+			rest = line
+			sub(/^[^= \t]+[= \t]*/, "", rest)
+			printf "%s\t%d\t%s\t%s\n", label, FNR, key, rest
+		}
+	' "$file"
+}
+
+# Emit keywords that dnsmasq.init will generate from /etc/config/dhcp.
+# Used by check-candidate on first boot before /var/etc exists.
+derive_uci_conf() {
+	local opt kw val pair
+	for pair in \
+		logfacility:log-facility cachesize:cache-size dnsforwardmax:dns-forward-max \
+		port:port ednspacket_max:edns-packet-max dhcpleasemax:dhcp-lease-max \
+		queryport:query-port minport:min-port maxport:max-port \
+		local_ttl:local-ttl max_ttl:max-ttl min_cache_ttl:min-cache-ttl max_cache_ttl:max-cache-ttl \
+		resolvfile:resolv-file leasefile:dhcp-leasefile serversfile:servers-file \
+		tftp_root:tftp-root domain:domain local:local; do
+		opt=${pair%%:*}
+		kw=${pair#*:}
+		val=$("$UCI_BIN" -q get "dhcp.@dnsmasq[0].$opt" 2>/dev/null) || continue
+		[ -n "$val" ] || continue
+		printf 'uci-dhcp\t1\t%s\t%s\n' "$kw" "$val"
+	done
+	for pair in \
+		domainneeded:domain-needed boguspriv:bogus-priv filterwin2k:filterwin2k \
+		localise_queries:localise-queries expandhosts:expand-hosts \
+		nonegcache:no-negcache strictorder:strict-order noresolv:no-resolv \
+		nohosts:no-hosts readethers:read-ethers authoritative:dhcp-authoritative \
+		logqueries:log-queries logdhcp:log-dhcp quietdhcp:quiet-dhcp \
+		rebind_protection:stop-dns-rebind dnssec:dnssec proxy_dnssec:proxy-dnssec \
+		nonwildcard:bind-dynamic localservice:local-service allservers:all-servers \
+		noping:no-ping rapidcommit:dhcp-rapid-commit filter_aaaa:filter-AAAA filter_a:filter-A; do
+		opt=${pair%%:*}
+		kw=${pair#*:}
+		val=$("$UCI_BIN" -q get "dhcp.@dnsmasq[0].$opt" 2>/dev/null) || continue
+		case "$val" in
+		''|0|false|off|no) continue ;;
+		esac
+		printf 'uci-dhcp\t1\t%s\t%s\n' "$kw" "$val"
+	done
+}
+
+detect_conflicts() {
+	# Input is TSV: source, line, keyword, value.
+	awk -F '\t' '
+		BEGIN {
+			# Repeatable keywords must match the shell list above.
+			split("address server local domain rev-server rebind-domain-ok \
+bogusnxdomain addn-hosts host-record cname alias srv-host mx-host txt-record ptr-record \
+naptr-record caa-record dns-rr ds ipset nftset dhcp-host dhcp-option dhcp-option-force \
+dhcp-boot dhcp-mac dhcp-match dhcp-vendorclass dhcp-userclass dhcp-circuitid dhcp-remoteid \
+dhcp-subscrid dhcp-name-match dhcp-ignore dhcp-ignore-names dhcp-range dhcp-relay tag-if \
+interface except-interface listen-address notinterface conf-file conf-dir servers-file \
+log-queries", allowed, " ")
+			for (i in allowed) repeatable[allowed[i]] = 1
+			bad = 0
+		}
+		NF >= 3 {
+			src = $1; ln = $2; key = $3; val = $4
+			if (key in repeatable)
+				next
+			seen[key]++
+			if (seen[key] == 1) {
+				where[key] = src ":" ln " (" key "=" val ")"
+			} else if (seen[key] == 2) {
+				printf "duplicate dnsmasq keyword %s: %s and %s:%s (%s=%s)\n", key, where[key], src, ln, key, val > "/dev/stderr"
+				bad = 1
+			} else {
+				printf "duplicate dnsmasq keyword %s: %s:%s (%s=%s)\n", key, src, ln, key, val > "/dev/stderr"
+				bad = 1
+			}
+		}
+		END { exit bad ? 1 : 0 }
+	'
+}
+
+TMP=""
+cleanup() { [ -n "$TMP" ] && rm -f "$TMP"; }
+trap cleanup EXIT INT TERM
+
+mode="${1:-}"
+case "$mode" in
+check-startup)
+	gen="${2:-}"
+	extra="${3:-/etc/dnsmasq.conf}"
+	[ -n "$gen" ] && [ -f "$gen" ] || { echo "gwrt-dnsmasq-conf-guard: generated config missing" >&2; exit 2; }
+	TMP=$(mktemp /tmp/gwrt-dnsmasq-guard.XXXXXX) || exit 2
+	extract_file "$gen" "$gen" >>"$TMP"
+	[ -f "$extra" ] && extract_file "$extra" "$extra" >>"$TMP"
+	detect_conflicts <"$TMP"
+	;;
+check-candidate)
+	cand="${2:-}"
+	[ -n "$cand" ] && [ -f "$cand" ] || { echo "gwrt-dnsmasq-conf-guard: candidate config missing" >&2; exit 2; }
+	TMP=$(mktemp /tmp/gwrt-dnsmasq-guard.XXXXXX) || exit 2
+	found=0
+	for f in /var/etc/dnsmasq.conf.*; do
+		[ -f "$f" ] || continue
+		found=1
+		extract_file "$f" "$f" >>"$TMP"
+	done
+	if [ "$found" = 0 ]; then
+		derive_uci_conf >>"$TMP"
+	fi
+	extract_file "$cand" "$cand" >>"$TMP"
+	detect_conflicts <"$TMP"
+	;;
+*)
+	echo "Usage: gwrt-dnsmasq-conf-guard check-startup <generated.conf> [extra.conf]" >&2
+	echo "       gwrt-dnsmasq-conf-guard check-candidate <candidate.conf>" >&2
+	exit 2
+	;;
+esac

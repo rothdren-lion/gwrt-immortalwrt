@@ -10,11 +10,18 @@ const lock_path = runtime + '/dns-urls.lock';
 const window_seconds = 900;        // keep domains seen within 15 minutes
 const max_domains_per_device = 80; // bound the payload the theme parses
 const max_devices = 64;
-const rotate_bytes = 2 * 1024 * 1024;
 const flush_ms = 5000;
 
 let devices = {};
 let offset = 0;
+let total_lines = 0;
+
+let max_bytes = int(ARGV[1] ?? '1048576');
+if (!max_bytes || max_bytes < 4096) max_bytes = 1048576;
+if (max_bytes > 16777216) max_bytes = 16777216;
+let max_lines = int(ARGV[2] ?? '5000');
+if (!max_lines || max_lines < 100) max_lines = 5000;
+if (max_lines > 100000) max_lines = 100000;
 
 function atomic_write(path, value) {
 	let tmp = path + '.new', text = sprintf('%J\n', value);
@@ -102,18 +109,26 @@ signal('INT', function() { stopping = true; });
 
 while (!stopping) {
 	let text = fs.readfile(log_path) || '';
-	if (length(text) < offset) offset = 0;      // file was rotated underneath us
+	if (length(text) < offset) {
+		// file was rotated or truncated underneath us
+		offset = 0;
+		total_lines = 0;
+	}
 	if (length(text) > offset) {
-		ingest(substr(text, offset), time());
+		let chunk = substr(text, offset);
+		let newlines = length(split(chunk, '\n')) - 1;
+		if (newlines > 0) total_lines += newlines;
+		ingest(chunk, time());
 		offset = length(text);
 	}
 	let now = time();
 	prune(now);
 	atomic_write(out_path, snapshot(now));
-	if (length(text) > rotate_bytes) {
+	if (offset > 0 && (length(text) >= max_bytes || total_lines >= max_lines)) {
 		// dnsmasq keeps the log open in append mode, so truncation resumes at 0.
 		fs.writefile(log_path, '');
 		offset = 0;
+		total_lines = 0;
 	}
 	if (!stopping) sleep(flush_ms);
 }

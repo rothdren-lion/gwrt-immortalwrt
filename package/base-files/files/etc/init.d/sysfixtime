@@ -9,6 +9,7 @@ HWCLOCK=/sbin/hwclock
 
 boot() {
 	hwclock_load
+	[ -x /usr/libexec/gwrt-fake-hwclock ] && /usr/libexec/gwrt-fake-hwclock load
 	local maxtime="$(find_max_time)"
 	local curtime="$(date +%s)"
 	if [ $curtime -lt $maxtime ]; then
@@ -22,6 +23,7 @@ start() {
 }
 
 stop() {
+	[ -x /usr/libexec/gwrt-fake-hwclock ] && /usr/libexec/gwrt-fake-hwclock save
 	hwclock_save
 }
 

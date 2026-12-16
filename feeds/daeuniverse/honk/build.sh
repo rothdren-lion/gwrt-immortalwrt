@@ -20,6 +20,18 @@
 # the prebuilt bpf-linker. The environment is prepared by the workflow.
 set -eu
 
+# GWRT: the OpenWrt build puts $(STAGING_DIR)/host/bin first in PATH, and that
+# is where the feeds/packages/lang/rust host toolchain installs. honk needs the
+# rustup managed toolchains from the workflow instead: honk-core pins
+# rust-toolchain.toml 1.99.1 (its aya 0.16 dependencies refuse anything older
+# than 1.98) and build.rs runs `cargo +<nightly>` for the eBPF object, which
+# only a rustup shim understands. Prefer the rustup cargo when it is present;
+# other builds (no rustup) keep using the toolchain already on PATH.
+if [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/cargo" ]; then
+  PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+  export PATH
+fi
+
 cd "${HONK_SRC:?HONK_SRC is not set}"
 
 version="${HONK_VERSION:?HONK_VERSION is not set}"

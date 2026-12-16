@@ -61,3 +61,8 @@ config device
 	option mac 'ec:d6:8a:0b:d3:e4'
 	option name 'Ubuntu'
 
+
+config gwrt 'dns_log'
+	option enabled '0'
+	option max_bytes '1048576'
+	option max_lines '5000'
