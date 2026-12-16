@@ -1,0 +1,4 @@
+#!/bin/sh
+# Save the NTP-corrected clock to the fake-hwclock file.
+[ -x /usr/libexec/gwrt-fake-hwclock ] && /usr/libexec/gwrt-fake-hwclock save >/dev/null 2>&1 || true
+exit 0

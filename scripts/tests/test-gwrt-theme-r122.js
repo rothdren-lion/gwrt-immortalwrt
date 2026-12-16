@@ -15,6 +15,7 @@ const headerLogin = read('root/usr/share/ucode/luci/template/themes/gwrt/header_
 const footer = read('root/usr/share/ucode/luci/template/themes/gwrt/footer.ut');
 const footerLogin = read('root/usr/share/ucode/luci/template/themes/gwrt/footer_login.ut');
 const socinfo = read('root/usr/libexec/gwrt-socinfo');
+const release = read('Makefile').match(/^PKG_RELEASE:=(\d+)$/m)[1];
 
 for (const id of [
   'gwrtWanTrend', 'gwrtWan4Down', 'gwrtWan4Up',
@@ -52,10 +53,11 @@ assert.match(css, /\.gwrt-wan-line-ipv4\{stroke:#22b8cf\}/);
 assert.match(css, /\.gwrt-wan-line-ipv6\{stroke:#a78bfa\}/);
 assert.match(header, /id="gwrtNavbarUptime"/);
 for (const asset of [header, headerLogin]) {
-  assert.match(asset, /20261120r127/, 'dashboard CSS must invalidate the r126 cache');
+  assert.match(asset, new RegExp('cascade\\.css\\?v=\\d{8}r' + release), 'dashboard CSS uses the current release cache');
 }
-assert.match(footer, /gwrt-navbar\.js\?v=20261118r124/, 'navbar monitor must invalidate its r123 cache');
-assert.match(footerLogin, /gwrt\.js\?v=20261118r123/, 'login page invalidates its updated runtime asset');
+for (const [page, file] of [[footer, 'gwrt-navbar'], [footer, 'gwrt'], [footerLogin, 'gwrt'], [header, 'menu-i18n'], [template, 'router-models']]) {
+  assert.match(page, new RegExp(file + '\\.js\\?v=\\d{8}r' + release + '"'), file + ' uses current theme cache version');
+}
 
 assert.match(socinfo, /machine_file=.*device/);
 assert.match(socinfo, /compatible_file=.*device/);
@@ -103,7 +105,7 @@ function sandbox() {
   const nodes = new Map();
   function node() { return { textContent: '', innerHTML: '', title: '', clientWidth: 340, clientHeight: 55, appendChild() {}, querySelector() { return null; } }; }
   const document = { getElementById(id) { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id); }, createElement: node, createTextNode(text) { return { textContent: text }; } };
-  const context = { Date, document, window: {}, localStorage: { getItem: k => values.get(k), setItem: (k,v) => values.set(k,v) }, F: n => n + ' B', fmtSpeed: n => n + ' B/s', S: (id,t) => { document.getElementById(id).textContent = t; } };
+  const context = { Date, document, window: {}, localStorage: { getItem: k => values.get(k), setItem: (k,v) => values.set(k,v) }, F: n => n + ' B', fmtSpeed: n => n + ' B/s', renderTrafficTablesFull() {}, S: (id,t) => { document.getElementById(id).textContent = t; } };
   vm.runInNewContext(template.slice(uiStart, uiEnd), context);
   return { context, nodes };
 }
@@ -126,6 +128,19 @@ assert.equal(ui.nodes.get('gwrtWan4Total').textContent, '100 B', 'page reload pr
 assert.match(ui.nodes.get('gwrtWanTrend').innerHTML, /data-family="ipv6"/, 'page reload preserves shared curve');
 ui.context.updateWanTraffic(null);
 assert.equal(ui.nodes.get('gwrtWan6Total').textContent, '200 B', 'transient startup failure keeps cache');
+const portOnly = {
+  ...data, version: 4, source: 'kernel:pon', families: { ipv4: { available: false }, ipv6: { available: false } },
+  unclassified: { available: true, up: 42, down: 75, total: 117 }, history: [{t: Date.now(), total: {up: 42, down: 75}}]
+};
+ui.context.updateWanTraffic({stdout:JSON.stringify(portOnly)});
+assert.equal(ui.nodes.get('gwrtWanMainLabel').textContent, '合计');
+assert.equal(ui.nodes.get('gwrtWan6Row').hidden, true);
+assert.equal(ui.nodes.get('gwrtWan4Down').textContent, '75 B/s');
+assert.equal(ui.nodes.get('gwrtWan4Total').textContent, '117 B');
+assert.match(ui.nodes.get('gwrtWanTrend').innerHTML, /data-family="total" d="\s*M/);
+ui.context.updateWanTraffic({stdout:JSON.stringify(data)});
+assert.equal(ui.nodes.get('gwrtWanMainLabel').textContent, 'IPv4');
+assert.equal(ui.nodes.get('gwrtWan6Row').hidden, false);
 const js = template.slice(template.indexOf('<script>')+8,template.lastIndexOf('</script>'));
 new vm.Script(js);
 console.log(`PASS GWRT theme r122/r123 (${theme}): storage used/total, shared dual-stack graph, cache/reload/failure, NSS parser, SoC and compact layout`);

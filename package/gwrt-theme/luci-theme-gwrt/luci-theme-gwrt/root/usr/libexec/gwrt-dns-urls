@@ -6,4 +6,4 @@ case "$1" in
 	read|daemon) ;;
 	*) exit 1 ;;
 esac
-exec /usr/bin/ucode /usr/share/gwrt/dns-urls.uc "$1"
+exec /usr/bin/ucode /usr/share/gwrt/dns-urls.uc "$@"

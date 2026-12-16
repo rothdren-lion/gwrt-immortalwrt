@@ -7,6 +7,25 @@
 
 {% import { access } from 'fs'; %}
 {% import { cursor } from 'uci'; %}
+{# GWRT:PON #}
+{%
+	let _pon_tools = [];
+	if (access('/usr/libexec/rpcd/luci.zte-pon', 'x')) push(_pon_tools, 'zte-rpc');
+	else if (access('/usr/sbin/zte-pon-mgr')) push(_pon_tools, 'zte-mgr');
+	if (access('/usr/sbin/ponctl')) push(_pon_tools, 'ctl');
+	if (access('/usr/share/rpcd/ucode/luci.pon-info')) push(_pon_tools, 'info');
+	if (access('/usr/share/rpcd/ucode/luci.tyfza1-pon')) push(_pon_tools, 'tyfza1-rpc');
+	if (access('/usr/libexec/pon-wan-apply', 'x') && access('/etc/config/pon_wan', 'r') &&
+	    (!access('/etc/config/ont_mode') || cursor().get('ont_mode', 'settings', 'mode') != 'router'))
+		push(_pon_tools, 'wan');
+	if (access('/usr/share/luci/menu.d/luci-app-zte-pon.json')) {
+		if (access('/www/luci-static/resources/view/zte-pon/config.js')) push(_pon_tools, 'zte');
+		if (access('/www/luci-static/resources/view/zte-pon/status.js')) push(_pon_tools, 'zte-wan');
+	}
+	if (access('/usr/share/luci/menu.d/luci-app-tyfza1-pon.json')) push(_pon_tools, 'tyfza1');
+	if (access('/usr/share/luci/menu.d/luci-app-pon.json')) push(_pon_tools, 'airoha');
+%}
+{# /GWRT:PON #}
 {% let _hasPodman = access('/usr/bin/podman'); %}
 {% let _hasDocker = access('/usr/bin/docker'); %}
 {% let _ttydPort = cursor().get_first('ttyd', 'ttyd', 'port') ?? '7681'; %}
@@ -18,12 +37,11 @@
 
 <h2 name="content" id="gwrt-overview-title">{{ _('Status') }}</h2>
 
-<div id="gwrt-dashboard-container" class="gwrt-dashboard active" data-ttyd-port="{{ _ttydPort }}">
+<div id="gwrt-dashboard-container" class="gwrt-dashboard active" data-ttyd-port="{{ _ttydPort }}"{# GWRT:PON #} data-pon-tools="{{ join(' ', _pon_tools) }}"{# /GWRT:PON #}>
 	<div class="gwrt-sec" id="gwrtSecOverview">
 		<div class="gwrt-sec-head" id="gwrtSecOverviewHead" role="button" tabindex="0" aria-expanded="false" aria-controls="gwrtHomeMenus">
 			<svg class="gwrt-sec-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
 			<span class="gwrt-st-wrap"><span class="gwrt-sec-st" data-i18n="概述">概述</span><span class="gwrt-sec-chev" aria-hidden="true"></span></span>
-			<span class="gwrt-sec-sd" data-i18n="概述副标题">设备状态总览</span>
 			<div class="gwrt-search" id="gwrtSearch">
 				<span class="gwrt-search-ico"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
 				<input type="text" id="gwrtSearchInput" placeholder="搜索…" autocomplete="off">
@@ -42,17 +60,51 @@
 			<div class="stat-row gwrt-ota-row"><span class="stat-row-label" data-i18n="固件">固件</span><span class="stat-row-val" id="gwrtFirmware">-</span><button type="button" class="gwrt-ota-btn gwrt-ota-busy" id="gwrtOtaBtn" disabled>检查中</button></div>
 		</div>
 
-		<div class="stat-card gwrt-menu-card-link" data-gwrt="cpu_temp" data-gwrt-menu-target="overview" aria-label="处理器状态，按回车打开概述菜单" tabindex="0">
-			<div class="stat-card-label" id="gwrtAccelCardTitle" data-i18n="CPU · 温度">CPU · 温度</div>
-			<div class="stat-row stat-meter-row"><span class="stat-row-label">CPU</span><div class="mini-bar usage-bar"><div class="mini-bar-fill" id="gwrtCpuBar" style="width:0"></div></div><span class="stat-row-val" id="gwrtCpu">-</span></div>
-			<div class="stat-row stat-meter-row" id="gwrtAccelRow" style="display:none"><span class="stat-row-label" id="gwrtAccelLabel">NSS</span><div class="mini-bar usage-bar"><div class="mini-bar-fill" id="gwrtAccelBar" style="width:0"></div></div><span class="stat-row-val" id="gwrtNss">-</span></div>
-			<div class="dev-summary-row gwrt-nss-traffic-row" id="gwrtNssTrafficRow" style="display:none"><span class="dev-summary-label">RX</span><span class="dev-summary-num left"><strong id="gwrtNssRx">-</strong></span><span class="dev-summary-sep">|</span><span class="dev-summary-num right"><strong id="gwrtNssTx">-</strong></span><span class="dev-summary-label">TX</span></div>
-			<div class="stat-row stat-meter-row" id="gwrtPpeRow" style="display:none"><span class="stat-row-label" data-i18n="PPE">PPE</span><div class="mini-bar usage-bar"><div class="mini-bar-fill" id="gwrtPpeBar" style="width:0"></div></div><span class="stat-row-val" id="gwrtPpe">-</span></div>
-			<div class="stat-row stat-meter-row" id="gwrtNpuRow" style="display:none"><span class="stat-row-label" data-i18n="NPU">NPU</span><div class="mini-bar usage-bar"><div class="mini-bar-fill" id="gwrtNpuBar" style="width:0"></div></div><span class="stat-row-val" id="gwrtNpu">-</span></div>
-			<div class="stat-row stat-meter-row"><span class="stat-row-label">SoC</span><div class="mini-bar usage-bar"><div class="mini-bar-fill" id="gwrtTempBar" style="width:0"></div></div><span class="stat-row-val" id="gwrtTemp">-</span></div>
-			<div class="stat-row stat-meter-row"><span class="stat-row-label">WiFi</span><div class="mini-bar usage-bar"><div class="mini-bar-fill" id="gwrtWifiTempBar" style="width:0"></div></div><span class="stat-row-val" id="gwrtWifiTemp">-</span></div>
+		<div class="stat-card gwrt-menu-card-link gwrt-accel-card" data-gwrt="cpu_temp" data-gwrt-menu-target="overview" aria-label="处理器与硬件加速状态，按回车打开概述菜单" tabindex="0">
+			<div class="gwrt-accel-head">
+				<span class="stat-card-label" id="gwrtAccelCardTitle" data-i18n="加速">加速</span>
+				<span class="gwrt-accel-engines" id="gwrtAccelEngines" hidden></span>
+			</div>
+			<div class="gwrt-accel-grid" id="gwrtAccelGrid">
+				<div class="gwrt-accel-tile" id="gwrtPpeTile" hidden>
+					<div class="gwrt-accel-k">PPE<em id="gwrtPpeEngines"></em></div>
+					<div class="gwrt-accel-v"><b id="gwrtPpe">-</b><u>条</u></div>
+					<div class="gwrt-accel-sub" id="gwrtPpeSub"></div>
+					<div class="gwrt-accel-bar"><i id="gwrtPpeBar" style="width:0"></i></div>
+				</div>
+				<div class="gwrt-accel-tile" id="gwrtNpuTile" hidden>
+					<div class="gwrt-accel-k">NPU<em id="gwrtNpuFw"></em></div>
+					<div class="gwrt-accel-v"><b id="gwrtNpu">-</b><u id="gwrtNpuUnit">核</u></div>
+					<div class="gwrt-accel-sub" id="gwrtNpuSub"></div>
+					<div class="gwrt-accel-bar"><i id="gwrtNpuBar" style="width:0"></i></div>
+				</div>
+				<div class="gwrt-accel-tile" id="gwrtNssTile" hidden>
+					<div class="gwrt-accel-k">NSS<em id="gwrtNssCores"></em></div>
+					<div class="gwrt-accel-v"><b id="gwrtNss">-</b><u id="gwrtNssUnit">GHz</u></div>
+					<div class="gwrt-accel-sub" id="gwrtNssSub"></div>
+					<div class="gwrt-accel-bar"><i id="gwrtAccelBar" style="width:0"></i></div>
+				</div>
+				<div class="gwrt-accel-tile" id="gwrtNssTrafficTile" hidden>
+					<div class="gwrt-accel-k">NSS 流量</div>
+					<div class="gwrt-accel-v"><b id="gwrtNssRx">-</b><u>↓</u></div>
+					<div class="gwrt-accel-sub">↑ <b id="gwrtNssTx">-</b></div>
+				</div>
+				<div class="gwrt-accel-tile" id="gwrtCpuTile">
+					<div class="gwrt-accel-k">CPU<em id="gwrtCpuCores"></em></div>
+					<div class="gwrt-accel-v"><b id="gwrtCpuFreq">-</b><u id="gwrtCpuFreqUnit"></u></div>
+					<div class="gwrt-accel-sub">负载 <b id="gwrtCpu">-</b><span id="gwrtCpuLoad"></span></div>
+					<div class="gwrt-accel-bar"><i id="gwrtCpuBar" style="width:0"></i></div>
+				</div>
+				<div class="gwrt-accel-tile" id="gwrtTempTile">
+					<div class="gwrt-accel-k">温度<em id="gwrtTempSubLabel">SoC</em></div>
+					<div class="gwrt-accel-v"><b id="gwrtTemp">-</b><u>°C</u></div>
+					<div class="gwrt-accel-sub"><span id="gwrtWifiTempWrap" hidden>WiFi <b id="gwrtWifiTemp">-</b></span></div>
+					<div class="gwrt-accel-bar"><i id="gwrtTempBar" style="width:0"></i></div>
+				</div>
+			</div>
+			<div class="stat-row stat-meter-row" id="gwrtNatRow"><span class="stat-row-label">Full Cone</span><span class="stat-row-val" id="gwrtNat1">检测中</span></div>
+			<div class="gwrt-accel-note" id="gwrtAccelNote" hidden>软件转发 · 未检测到 PPE / NSS / NPU</div>
 				<div class="dev-summary-row"><span class="dev-summary-label" data-i18n="SoC">SoC</span><span class="dev-summary-num left"><strong id="gwrtSocModel">-</strong></span><span class="dev-summary-sep">|</span><span class="dev-summary-num right"><strong id="gwrtCoremark" class="gwrt-coremark-run" role="button" tabindex="0" title="点击运行 CoreMark" aria-label="运行 CoreMark 跑分">-</strong></span><span class="dev-summary-label" title="CoreMark">CM</span></div>
-			<div class="stat-row"><span class="stat-row-label" data-i18n="频率">频率</span><span class="stat-row-val" id="gwrtCpuFreq">-</span></div>
 		</div>
 
 		<div class="stat-card gwrt-menu-card-link" data-gwrt="memstore" data-gwrt-menu-target="store" aria-label="运行存储，按回车打开存储菜单" tabindex="0">
@@ -61,26 +113,33 @@
 			<div class="stat-row"><span class="stat-row-label">SWAP</span><div class="mini-bar"><div class="mini-bar-fill" id="gwrtSwapBar" style="width:0;background:var(--accent-warning)"></div></div><span class="stat-row-val" id="gwrtSwapVal">-</span></div>
 			<div class="stat-row"><span class="stat-row-label">ROOTFS</span><div class="mini-bar"><div class="mini-bar-fill" id="gwrtRootfsBar" style="width:0;background:var(--accent-success)"></div></div><span class="stat-row-val" id="gwrtRootfsVal">-</span></div>
 			<div class="stat-row"><span class="stat-row-label">DISK</span><div class="mini-bar"><div class="mini-bar-fill" id="gwrtDiskBar" style="width:0;background:var(--accent-secondary)"></div></div><span class="stat-row-val" id="gwrtDiskVal">-</span></div>
+			{% if (access('/usr/libexec/route-tool-storage-info')): %}
+			<div class="stat-row gwrt-chip-row" id="gwrtChipRow" hidden>
+				<span class="stat-row-label">颗粒</span>
+				<span class="stat-chip-val" id="gwrtChipText">-</span>
+				<span class="stat-chip-sub" id="gwrtChipSub"></span>
+			</div>
+			{% endif %}
 		</div>
 
 		<div class="stat-card gwrt-menu-card-link" data-gwrt="active_apps" data-gwrt-menu-target="service" aria-label="活跃应用，按回车打开服务菜单" tabindex="0">
 			<div class="stat-card-label" data-i18n="活跃 App">活跃 App</div>
 			<div class="stat-card-value" id="gwrtAppCount">0</div>
-			<div class="stat-card-sub" data-i18n="apps active">apps active</div>
 			<hr class="stat-card-sep">
 			<div class="app-icon-grid" id="gwrtAppGrid"></div>
 		</div>
 
-		<div class="stat-card gwrt-click-card" data-gwrt="netspeed" id="gwrtEqosCard" title="点击进入 EQoS 控速">
+		<div class="stat-card" data-gwrt="netspeed">
 			<div class="gwrt-netspeed-head">
 				<div class="stat-card-label">WAN <span id="gwrtWanProto">-</span><span id="gwrtWanSampleState" class="gwrt-wan-sample-state" aria-live="polite">采样中</span><span class="gwrt-netspeed-runtime" title="当前 WAN 接口连接时长">已连接 <span id="gwrtWanUptime">-</span></span></div>
 				<div class="gwrt-netspeed-meta"><span class="gwrt-netspeed-address"><span class="gwrt-netspeed-address-label">IPv4</span><span id="gwrtWanAddr">-</span></span><span class="gwrt-netspeed-address"><span class="gwrt-netspeed-address-label">IPv6</span><span id="gwrtWan6Addr" class="gwrt-wan-ipv6">-</span></span></div>
 			</div>
 			<div class="gwrt-wan-traffic" aria-label="WAN IPv4 与 IPv6 流量">
-				<div class="gwrt-wan-traffic-row gwrt-wan-ipv4"><strong>IPv4</strong><span>↑ <b id="gwrtWan4Up">-</b></span><span>↓ <b id="gwrtWan4Down">-</b></span><span class="gwrt-wan-total">总 <b id="gwrtWan4Total">-</b></span></div>
-				<div class="gwrt-wan-traffic-row gwrt-wan-ipv6"><strong>IPv6</strong><span>↑ <b id="gwrtWan6Up">-</b></span><span>↓ <b id="gwrtWan6Down">-</b></span><span class="gwrt-wan-total">总 <b id="gwrtWan6Total">-</b></span></div>
-				<div class="gwrt-wan-trend" id="gwrtWanTrend" aria-label="IPv4 和 IPv6 上下行合计速率曲线"></div>
+				<div class="gwrt-wan-traffic-row gwrt-wan-ipv4"><strong id="gwrtWanMainLabel">IPv4</strong><span>↑ <b id="gwrtWan4Up">-</b></span><span>↓ <b id="gwrtWan4Down">-</b></span><span class="gwrt-wan-total">总 <b id="gwrtWan4Total">-</b></span></div>
+				<div class="gwrt-wan-traffic-row gwrt-wan-ipv6" id="gwrtWan6Row"><strong>IPv6</strong><span>↑ <b id="gwrtWan6Up">-</b></span><span>↓ <b id="gwrtWan6Down">-</b></span><span class="gwrt-wan-total">总 <b id="gwrtWan6Total">-</b></span></div>
+				<div class="gwrt-wan-trend" id="gwrtWanTrend" aria-label="WAN 实时流量曲线"></div>
 			</div>
+
 		</div>
 
 		<div class="stat-card gwrt-menu-card-link" data-gwrt="devices" data-gwrt-menu-target="net" aria-label="连接设备，按回车打开网络菜单" tabindex="0">
@@ -96,7 +155,7 @@
 			</div>
 			<div class="top-dev-list icon-wall gwrt-devpair-icons" id="gwrtTopDevices"></div>
 		</div>
-		</div>
+	</div>
 
     <div class="gwrt-home-menu-shell" id="gwrtHomeMenus" hidden>
       <div class="gwrt-home-menu-content">
@@ -143,8 +202,38 @@
 
 
 	<div class="gwrt-net-section gwrt-net-leases">
-		<h3 class="gwrt-net-title gwrt-fold-title gwrt-leases-title"><span data-i18n="接入设备">接入设备</span><button type="button" class="gwrt-fold-btn" id="gwrtLeasesFoldBtn" aria-expanded="true">收起</button></h3>
-		<div id="gwrtLeasesWrap"><div id="gwrtDhcpLeases"></div></div>
+		<h3 class="gwrt-net-title gwrt-fold-title gwrt-leases-title"><span data-i18n="接入设备">接入设备</span><button type="button" class="gwrt-fold-btn" id="gwrtLeasesFoldBtn" aria-expanded="true" aria-controls="gwrtLeasesWrap">收起</button></h3>
+		<div id="gwrtLeasesWrap">
+			<div class="gwrt-dhcp-toolbar">
+				<fieldset class="gwrt-dhcp-period">
+					<legend class="gwrt-dhcp-sr">设备流量周期</legend>
+					<input type="radio" name="gwrtDevicePeriod" id="gwrtDevicePeriodToday" value="today" checked>
+					<label for="gwrtDevicePeriodToday">当日</label>
+					<input type="radio" name="gwrtDevicePeriod" id="gwrtDevicePeriodRecent" value="recent">
+					<label for="gwrtDevicePeriodRecent" title="包含当日在内的最近 7 日">7日</label>
+				</fieldset>
+				<div class="gwrt-dhcp-sort-compact" role="group" aria-label="接入设备排序">
+					<button type="button" commandfor="gwrtDeviceTrafficTable" command="--sort" data-gwrt-device-sort="traffic">按流量<span aria-hidden="true" class="gwrt-dhcp-sort-arrow"></span></button>
+					<button type="button" commandfor="gwrtDeviceTrafficTable" command="--sort" data-gwrt-device-sort="sessions">按会话<span aria-hidden="true" class="gwrt-dhcp-sort-arrow"></span></button>
+				</div>
+			</div>
+			<div id="gwrtDeviceSortStatus" class="gwrt-dhcp-sr" role="status"></div>
+			<table id="gwrtDeviceTrafficTable" class="gwrt-dhcp-table" role="table">
+				<caption class="gwrt-dhcp-sr">接入设备流量与会话</caption>
+				<thead role="rowgroup">
+					<tr role="row">
+						<th scope="col">设备</th><th scope="col">IP 地址</th><th scope="col">接入 / 信号</th>
+						<th scope="col">速率 ↓ / ↑</th><th scope="col">累计 ↓ / ↑</th><th scope="col">在线时长</th>
+						<th scope="col" data-gwrt-sort-column="traffic" data-type="number"><button type="button" commandfor="gwrtDeviceTrafficTable" command="--sort" data-gwrt-device-sort="traffic" aria-description="可排序"><span data-gwrt-traffic-label>当日流量</span><span aria-hidden="true" class="gwrt-dhcp-sort-arrow"></span></button></th>
+						<th scope="col" data-gwrt-sort-column="sessions" data-type="number"><button type="button" commandfor="gwrtDeviceTrafficTable" command="--sort" data-gwrt-device-sort="sessions" aria-description="可排序">会话<span aria-hidden="true" class="gwrt-dhcp-sort-arrow"></span></button></th>
+						<th scope="col">操作</th>
+					</tr>
+				</thead>
+				<tbody role="rowgroup" id="gwrtDhcpLeases">
+					<tr role="row" class="gwrt-dhcp-empty"><td role="cell" colspan="9">读取中…</td></tr>
+				</tbody>
+			</table>
+		</div>
 	</div>
 	<div class="gwrt-net-section">
 		<h3 class="gwrt-net-title" data-i18n="网络拓扑">网络拓扑</h3>
@@ -153,7 +242,7 @@
 	</div>
 </div>
 
-<script src="/luci-static/gwrt/resources/router-models.js?v=20261119r126"></script>
+<script src="/luci-static/gwrt/resources/router-models.js?v=20261216r140"></script>
 <script>
 (function(){
 function S(id,t){var e=document.getElementById(id);if(e)e.textContent=t;}
@@ -178,7 +267,7 @@ function rpc(obj,method,params){
 }
 var rpcDLoadPending=null;
 function rpcD(obj,method,params){
-  var p=new Promise(function(resolve){rpc(obj,method,params).then(resolve);});
+  var p=rpc(obj,method,params);
   if(rpcDLoadPending)rpcDLoadPending.push(p);
   return p;
 }
@@ -238,6 +327,9 @@ function rpcCached(key,ttl,obj,method,params){
   c=c||{};rpcCache[key]=c;
   c.pending=rpcD(obj,method,params).then(function(value){
     c.value=value;c.time=Date.now();c.pending=null;return value;
+  },function(err){
+    c.pending=null;
+    throw err;
   });
   return c.pending;
 }
@@ -562,10 +654,6 @@ function refreshEqosCard(){
     el.textContent=on?'EQoS 开 · ↓ '+dl+' / ↑ '+up:'EQoS 关';
     el.className=on?'is-on':'is-off';
   }).catch(function(){gwrtEqosLimitedIps={};if(window._gwrtDevs)renderActiveDevice(window._gwrtDevs);if(el)el.textContent='EQoS -';});
-}
-function setupEqosControls(){
-  var card=document.getElementById('gwrtEqosCard')||document.querySelector('.stat-card[data-gwrt="netspeed"]');
-  if(card)card.onclick=function(e){if(e.target&&e.target.closest&&e.target.closest('a,button,input,select,textarea'))return;e.preventDefault();showEqosSettings();};
 }
 function eqosDeviceState(ip){
   return rpcD('uci','get',{config:'eqos'}).then(function(r){
@@ -1455,7 +1543,6 @@ function gwrtHostHint(hm,mac,ip){return (hm&&hm.mac&&hm.mac[normMac(mac||'')])||
 function cleanIpv6(s){var v=String(s||'').trim(),zone=v.indexOf('%');if(zone>=0)v=v.slice(0,zone);v=v.replace(/\/\d+$/,'');if(!v||v==='::'||/^::1$/.test(v)||/^(0:){0,7}0$/.test(v))return '';return v.indexOf(':')>=0?v:'';}
 /* 只返回全局/可展示的 IPv6，不再回退到链路本地 fe80::（避免列表出现无意义地址） */
 function firstIpv6(){for(var i=0;i<arguments.length;i++){var values=Array.isArray(arguments[i])?arguments[i]:[arguments[i]];for(var j=0;j<values.length;j++){var v=cleanIpv6(values[j]);if(!v)continue;if(/^fe80:/i.test(v)||/^::$/.test(v))continue;return v;}}return '';}
-function shortMac(s){var m=normMac(s);return m?m.split(':').slice(0,3).join(':')+'..'+m.split(':').slice(-2).join(':'):String(s||'-');}
 window.gwrtEditDeviceName=gwrtEditDeviceName;
 
 var OUI_BRAND_COLORS={acer:'#83b81a',amazon:'#ff9900',android:'#3ddc84',apple:'#a2aaad',asus:'#00539b',broadcom:'#cc092f',dell:'#007db8',framework:'#6b7280',freebsd:'#ab2b28',fujitsu:'#e60012',gigabyte:'#005daa',google:'#4285f4',honor:'#0f6cff',hp:'#0096d6',huawei:'#cf0a2c',intel:'#0071c5',lenovo:'#e2231a',lg:'#a50034',linksys:'#1e4e9c',linux:'#c9d1d9',mediatek:'#ff6a00',microsoft:'#00a4ef',midea:'#00a9e0',motorola:'#0091dc',msi:'#ff0000',netgear:'#00822c',nokia:'#124191',nvidia:'#76b900',oneplus:'#eb0028',oppo:'#1ba784',panasonic:'#0055a4',qnap:'#660099',radxa:'#74bc1f',raspberrypi:'#a22846',samsung:'#1428a0',sharp:'#e60012',sony:'#6b7280',synology:'#00a1e9',tcl:'#e60012',toshiba:'#e60012',tplink:'#4acbd6',ubuntu:'#e95420',ubiquiti:'#0559c9',vivo:'#415fff',vmware:'#6b7280',xiaomi:'#ff6900',fnos:'#2568ed'};
@@ -1881,15 +1968,18 @@ function renderDeviceSummary(devs){
   online.forEach(function(d){if(devViaKind(d)==='wifi')wifi++;else lan++;});
   el.innerHTML='<span class="gwrt-devpair-metric"><span class="gwrt-devpair-txt">LAN</span><b class="gwrt-devpair-num">'+lan+'</b></span><span class="gwrt-devpair-metric"><b class="gwrt-devpair-num">'+wifi+'</b><span class="gwrt-devpair-txt">WiFi</span></span>';
 }
+function deviceSessionCount(device){
+  var counts=window._gwrtConnCountMap||{};
+  return (Number(counts[String(device.ip||'')])||0)+(Number(counts['mac:'+normMac(device.mac)])||0);
+}
 function renderTopDevices(devs){
   var el=document.getElementById('gwrtTopDevices');
   if(!el)return;
   var shown=(devs||[]).filter(function(d){return d&&d.online;});
   el.className='top-dev-list icon-wall gwrt-devpair-icons';
   if(!shown.length){el.innerHTML='';return;}
-  function connectionCount(d){return Number((window._gwrtConnCountMap||{})[String(d.ip||'')])||0;}
   shown.sort(function(a,b){
-    return (Number(b.rate)||0)-(Number(a.rate)||0)||connectionCount(b)-connectionCount(a)||String(a.name||a.mac).localeCompare(String(b.name||b.mac));
+    return (Number(b.rate)||0)-(Number(a.rate)||0)||deviceSessionCount(b)-deviceSessionCount(a)||String(a.name||a.mac).localeCompare(String(b.name||b.mac));
   });
   /* 过滤模式：来自活跃 App 图块的设备徽标点击（只显示这台设备 + 清除按钮） */
   var filter=window._gwrtDevFilter;
@@ -1914,11 +2004,7 @@ function renderTopDevices(devs){
   var total=shown.length,maxIcons=total>slots?slots-1:total,rest=Math.max(0,total-maxIcons);
   el.innerHTML=shown.slice(0,maxIcons).map(function(d){
     var name=d.name||d.ip||d.mac||'unknown', kind=devViaKind(d)||'unknown';
-    var connCount=0;
-    try{
-      var ct=(window._gwrtConnCountMap||{})[String(d.ip||'')];
-      if(ct!==undefined)connCount=Number(ct)||0;
-    }catch(e){}
+    var connCount=deviceSessionCount(d);
     return '<span class="top-dev-icon '+kind+'" data-gwrt-dev-mac="'+esc(normMac(d.mac))+'" data-gwrt-dev-count="'+connCount+'" title="'+esc(name)+(connCount?' · '+connCount+' 连接':'')+'">'+devLogo(d.name,gwrtDeviceAliasLookupKey(d))+(connCount?'<em class="top-dev-count">'+(connCount>99?'99+':connCount)+'</em>':'')+'</span>';
   }).join('')+(rest?'<span class="top-dev-more" title="还有 '+rest+' 台在线设备">+'+rest+'</span>':'');
 }
@@ -1990,59 +2076,57 @@ function updateWan6Address(ifs){
     if(addr)S('gwrtWan6Addr',addr);
   });
 }
-function ppeUplinkIf(){
-  var ports=(window._gwrtPorts||[]),states=(window._gwrtPortStates||{});
-  var configured=window._gwrtWanDevice||'';
-  if(configured&&states[configured]&&states[configured].__rpcError===undefined)return configured;
-  for(var i=0;i<ports.length;i++){
-    var p=ports[i]||{},dev=p.device||p.ifname||p.name||'';
-    if(!dev||p.role!=='wan')continue;
-    var st=states[dev];
-    if(st&&st.__rpcError===undefined)return dev;
-  }
-  return '';
+function compactNum(n){
+  var v=Number(n)||0;
+  if(v>=1000000)return (v/1000000).toFixed(v%1000000?1:0)+'M';
+  if(v>=1000)return (v/1000).toFixed(v%1000?1:0)+'K';
+  return String(v);
 }
-function renderPpe(enabled){
-  var row=document.getElementById('gwrtPpeRow');
-  if(!row)return;
-  if(!enabled){
-    row.style.display='none';window._gwrtPpePrev=null;return;
-  }
-  /* Capability detection is independent of link state.  Keep the PPE row
-   * visible when WAN is unplugged and show a dash until counters are usable. */
-  row.style.display='';
-  var ifn=window._gwrtPpeIf||ppeUplinkIf();
-  if(!ifn){
-    window._gwrtPpePrev=null;
-    if(typeof setUsageBar==='function')setUsageBar('gwrtPpeBar',0);
-    S('gwrtPpe','-');return;
-  }
-  window._gwrtPpeIf=ifn;
-  rpcD('network.device','status',{name:ifn}).then(function(r){
-    var d=(r&&r.result&&r.result[1])||r||{},st=d.statistics||{};
-    if(d.__rpcError!==undefined||(!d.up&&!d.carrier)){
-      window._gwrtPpePrev=null;
-      if(typeof setUsageBar==='function')setUsageBar('gwrtPpeBar',0);
-      S('gwrtPpe','-');return;
+/* 硬件加速瓦片：PPE / NPU 的条目与绑定关系来自 gwrt-ppe-stats。
+ * 无数据时保留瓦片并显示 "-"，不输出任何文字状态。 */
+function renderAccelEngines(caps,detected){
+  var d=detected||{},nums=(caps&&typeof caps==='object')?caps:{};
+  var ppeTile=document.getElementById('gwrtPpeTile'),npuTile=document.getElementById('gwrtNpuTile');
+  if(ppeTile)ppeTile.hidden=!d.ppe;
+  if(npuTile)npuTile.hidden=!d.npu;
+  if(!d.ppe&&!d.npu)return;
+  rpcD('file','exec',{command:'/usr/libexec/gwrt-ppe-stats',params:[]}).then(function(ps){
+    var st=null;
+    try{st=JSON.parse(String((ps&&ps.stdout)||''));}catch(e){st=null;}
+    var ok=!!(st&&st.available);
+    var used=ok?Number(st.used||0):0,cap=ok?Number(st.capacity||0):0;
+    var eng=ok?Number(st.num_ppe||0):0,bound=ok?Number(st.bound||0):0;
+    var pct=cap>0?Math.min(100,Math.round(used/cap*100)):0;
+    if(d.ppe){
+      S('gwrtPpe',ok?String(used):'-');
+      S('gwrtPpeEngines',eng>0?(eng+' 颗 · 表 '+compactNum(cap)):'');
+      var ppeSub=[];
+      if(ok&&cap>0)ppeSub.push('占用 '+((pct<10&&used>0)?(Math.round(used/cap*1000)/10).toFixed(1):pct)+'%');
+      if(d.npu&&bound>0)ppeSub.push('NPU 接管 '+bound);
+      S('gwrtPpeSub',ppeSub.join(' · '));
+      setUsageBar('gwrtPpeBar',pct);
     }
-    var rx=Number(st.rx_bytes||0),tx=Number(st.tx_bytes||0);
-    var sp=parseInt(String(d.speed||'').replace(/F$/,''),10)||0;   /* Mbps */
-    var bps=sp>0?sp*1000000/8:0;                                   /* 字节/秒 */
-    var now=Date.now(),prev=window._gwrtPpePrev,el=prev?(now-prev.t)/1000:0;
-    row.style.display='';
-    if(prev&&el>0.2&&el<30){
-      var rr=rx>=prev.rx?(rx-prev.rx)/el:null,trr=tx>=prev.tx?(tx-prev.tx)/el:null;
-      var peak=Math.max(rr||0,trr||0);
-      var pct=bps>0?Math.min(100,Math.round(peak/bps*100)):0;
-      setUsageBar('gwrtPpeBar',bps>0?pct:0);
-      S('gwrtPpe',(bps>0?pct+'%':'-'));
-    }else{
-      if(typeof setUsageBar==='function')setUsageBar('gwrtPpeBar',0);
-      var cap=sp>0?((sp>=1000?((sp/1000).toFixed(sp%1000?1:0)):'0')+'G'):(sp+'M');
-      S('gwrtPpe',sp>0?cap:'-');
-
+    if(d.npu){
+      var cores=Number(nums.npu_cores||0),fw=nums.npu_fw||'';
+      var unitEl=document.getElementById('gwrtNpuUnit');
+      if(cores>0){S('gwrtNpu',String(cores));if(unitEl)unitEl.textContent='核';}
+      else if(ok){S('gwrtNpu',String(bound));if(unitEl)unitEl.textContent='条';}
+      else {S('gwrtNpu','-');if(unitEl)unitEl.textContent='';}
+      S('gwrtNpuFw',fw?('fw '+fw):'');
+      var npuSub=[];
+      if(eng>0)npuSub.push('绑 '+eng+' PPE');
+      if(ok)npuSub.push('共 '+used+' 条');
+      S('gwrtNpuSub',npuSub.join(' · '));
+      var npuBar=document.getElementById('gwrtNpuBar');
+      if(npuBar){
+        var bindPct=used>0?Math.min(100,Math.round(bound/Math.max(used,1)*100)):0;
+        npuBar.style.width=bindPct+'%';
+        npuBar.className=bindPct>0?'gwrt-accel-bind':'';
+      }
     }
-    window._gwrtPpePrev={t:now,rx:rx,tx:tx};
+  }).catch(function(){
+    if(d.ppe){S('gwrtPpe','-');S('gwrtPpeSub','');setUsageBar('gwrtPpeBar',0);}
+    if(d.npu){S('gwrtNpu','-');S('gwrtNpuSub','');}
   });
 }
 function nssStatValue(text,family,name){
@@ -2143,21 +2227,32 @@ function renderConnectionStats(data){
   var tcp=Number(g.tcp),udp=Number(g.udp),total=Number(g.total);
   if(!isFinite(tcp)||!isFinite(udp)||!isFinite(total)||tcp<0||udp<0||total<tcp+udp)return false;
   var counts={};
-  (data.d||[]).forEach(function(d){var ip=d.ip4||d.ip;if(ip)counts[ip]=Number(d.total)||0;});
+  (data.d||[]).forEach(function(d){
+    var ip=d.ip4||d.ip,total=Number(d.total)||0;
+    if(ip)counts[ip]=total;
+    if(ip&&ip.indexOf(':')>=0&&d.mac){var key='mac:'+normMac(d.mac);counts[key]=(counts[key]||0)+total;}
+  });
   window._gwrtConnCountMap=counts;
+  var merged=window._gwrtDevs||[];
+  window._gwrtConnDevices=(data.d||[]).map(function(d){
+    var ip=d.ip4||d.ip||'',hit=null;
+    for(var i=0;i<merged.length;i++)if(merged[i]&&(merged[i].ip4===ip||merged[i].ip===ip)){hit=merged[i];break;}
+    return {name:(hit&&hit.name)||connRankName(d),ip:ip,tcp:Number(d.tcp||0),udp:Number(d.udp||0),total:Number(d.total||0)};
+  }).filter(function(d){return d.ip&&d.total>=0;});
   S('gwrtConns',String(total));
   S('gwrtTcp',String(tcp));
   S('gwrtUdp',String(udp));
   renderConnRank(data.d||[]);
   connTrendSvg(total);
   if(window._gwrtDevs)renderTopDevices(window._gwrtDevs);
+  if(window._gwrtDhcpArgs){var args=window._gwrtDhcpArgs;renderDhcp(args.leases,args.bdev,args.bOnline,args.oafUsers,args.hostHints);}
   return true;
 }
 function refreshConnectionStats(result){
   try{if(result&&Number(result.code)===0&&renderConnectionStats(JSON.parse(result.stdout||'')))return;}catch(e){}
   /* rpcd file.read 对 proc 文件只读一个缓冲区，不能用它统计完整连接表。 */
   rpcD('luci','getConntrackList').then(function(cl){
-    if(!cl||!Array.isArray(cl.result)){S('gwrtConns','-');S('gwrtTcp','-');S('gwrtUdp','-');window._gwrtConnCountMap={};return;}
+    if(!cl||!Array.isArray(cl.result)){S('gwrtConns','-');S('gwrtTcp','-');S('gwrtUdp','-');window._gwrtConnCountMap={};if(window._gwrtDhcpArgs){var args=window._gwrtDhcpArgs;renderDhcp(args.leases,args.bdev,args.bOnline,args.oafUsers,args.hostHints);}return;}
     var entries=cl.result,tcp=0,udp=0,devs={};
     entries.forEach(function(e){
       var isTcp=/^tcp$/i.test(e.layer4||e.protocol||''),isUdp=/^udp$/i.test(e.layer4||e.protocol||'');
@@ -2169,6 +2264,12 @@ function refreshConnectionStats(result){
     });
     renderConnectionStats({g:{total:entries.length,tcp:tcp,udp:udp},d:Object.keys(devs).map(function(k){return devs[k];})});
   });
+}
+var gwrtDeviceSort={key:'traffic',dir:-1};
+function gwrtTrafficBytes(bytes){
+  return ['up4','down4','up6','down6','upOther','downOther'].reduce(function(total,key){
+    return total+(Number(bytes[key])||0);
+  },0);
 }
 function portSpeed(s){
   s=String(s||'').toUpperCase();
@@ -2280,25 +2381,41 @@ function networkDevicePresent(state){
 }
 function ethPortEntries(ports,states,wanDevices){
   var list=Array.isArray(ports)?ports:((ports&&ports.result)||[]);
-  if(!list.length)list=Object.keys(states||{}).filter(function(name){
-    return /^(wan|lan\d+|pon\d+)$/i.test(name);
-  }).sort(function(a,b){
-    if(/^(wan|pon\d+)$/i.test(a))return -1;
-    if(/^(wan|pon\d+)$/i.test(b))return 1;
-    return a.localeCompare(b,undefined,{numeric:true});
-  }).map(function(name){
-    return {role:/^(wan|pon\d+)$/i.test(name)?'wan':'lan',device:name};
-  });
+  if(!list.length){
+    var names=Object.keys(states||{}).filter(function(name){
+      /* GWRT:PON */
+      if(/^pon\d*$/i.test(name))return true;
+      /* /GWRT:PON */
+      return /^(wan|lan\d+)$/i.test(name);
+    });
+    list=names.sort(function(a,b){
+      return Number(/^lan/i.test(a))-Number(/^lan/i.test(b))||a.localeCompare(b,undefined,{numeric:true});
+    }).map(function(name){return {device:name};});
+  }
   var wans=wanDevices||(typeof window!=='undefined'&&window._gwrtWanDevices)||{};
   return list.map(function(p){
     var name=p.device||p.name||p.ifname;
     if(!name)return null;
-    var isPon=/^pon\d+$/i.test(name),wanSec=wans[name]||null;
-    var declaredRole=String(p.role||'').toLowerCase();
-    var role=wanSec||isPon||declaredRole==='wan'||((!declaredRole||declaredRole==='unknown')&&/^wan\d*$/i.test(name))?'wan':'lan';
-    var label=isPon?'PON':(role==='wan'?'WAN':String(name).toUpperCase());
-    return {name:name,label:label,baseLabel:label,role:role,pon:isPon,wanSection:wanSec||undefined};
+    var wanSec=wans[name]||null,declaredRole=String(p.role||'').toLowerCase();
+    var role=wanSec||declaredRole==='wan'||((!declaredRole||declaredRole==='unknown')&&/^wan\d*$/i.test(name))?'wan':'lan';
+    var port={name:name,wanSection:wanSec||undefined};
+    gwrtSetPortRole(port,role);
+    /* GWRT:PON */
+    if(port.pon)port.role='wan';
+    /* /GWRT:PON */
+    port.baseLabel=port.label;
+    return port;
   }).filter(Boolean);
+}
+function gwrtSetPortRole(port,role){
+  port.role=role;
+  port.label=role==='wan'?'WAN':port.name.toUpperCase();
+  /* GWRT:PON */
+  if(/^pon\d*$/i.test(port.name)){
+    port.pon=true;
+    port.label='PON';
+  }
+  /* /GWRT:PON */
 }
 function gwrtNetDeviceName(value){
   value=String(value||'').trim();
@@ -2312,13 +2429,11 @@ function gwrtEnsurePort(ports,name,role){
   if(!gwrtPortDeviceAllowed(name))return null;
   var existing=ports.filter(function(p){return p&&p.name===name;})[0];
   if(existing){
-    if(role==='wan'){
-      existing.role='wan';existing.label=existing.pon?'PON':'WAN';
-    }
+    if(role==='wan')gwrtSetPortRole(existing,role);
     return existing;
   }
-  var isPon=/^pon\d+$/i.test(name);
-  var port={name:name,device:name,ifname:name,role:role,pon:isPon,label:isPon?'PON':(role==='wan'?'WAN':name.toUpperCase())};
+  var port={name:name,device:name,ifname:name};
+  gwrtSetPortRole(port,role);
   ports.push(port);
   return port;
 }
@@ -2336,11 +2451,8 @@ function gwrtApplyWanPort(ports,name){
   if(!target)return;
   (ports||[]).forEach(function(port){
     if(!port||port===target||port.role!=='wan')return;
-    port.role='lan';
-    port.label=port.pon?'PON':String(port.name||'LAN').toUpperCase();
+    gwrtSetPortRole(port,'lan');
   });
-  target.role='wan';
-  target.label=target.pon?'PON':'WAN';
 }
 function bridgeExternalMemberNames(bridge,ports){
   var members=bridge&&Array.isArray(bridge['bridge-members'])?bridge['bridge-members']:[];
@@ -2404,51 +2516,23 @@ function wifiPortEntries(radios){
     };
   }).filter(function(p){return !!p.name;});
 }
-/* 只显示已认证的组网 AP；发现列表和普通 WiFi 客户端不能充当 Mesh 节点。 */
+/* 组网（ZWRT EasyMesh / zte-meshd）：把 luci.zte_mesh get_dashboard 映射为主题拓扑。 */
 function gwrtMeshNodeKey(n){return normMac(n&&n.id||n&&n.mac||'')||String(n&&n.id||n&&n.mac||'');}
-var gwrtMeshPending={},gwrtMeshRefreshInFlight=null;
-function gwrtMeshDiscoveries(){
-  var st=window._gwrtMeshStatus||{},discovery=window._gwrtMeshDiscovery||{},seen={},members={};
-  gwrtMeshPeers(window._gwrtMeshTopology).forEach(function(n){members[gwrtMeshNodeKey(n)]=1;});
-  var self=gwrtMeshNodeKey({mac:st.mac}),devices=[];
-  if(st.role!=='cap')return devices;
-  (Array.isArray(discovery.devices)?discovery.devices:[]).forEach(function(d){
-    var key=gwrtMeshNodeKey(d);
-    if(!/^(?:[0-9a-f]{12}|[0-9a-f]{2}(?::[0-9a-f]{2}){5})$/i.test(key)||key===self||members[key]||seen[key])return;
-    seen[key]=1;devices.push(d);
-  });
-  Object.keys(gwrtMeshPending).forEach(function(key){
-    if(!seen[key]&&!members[key])devices.push(gwrtMeshPending[key].device);
-  });
-  return devices;
+function gwrtMeshRole(role){
+  role=String(role||'');
+  if(role==='controller'||role==='master'||role==='main')return 'cap';
+  if(role==='agent'||role==='slave')return 'sap';
+  return '';
 }
-function gwrtMeshPair(mac){
-  var key=gwrtMeshNodeKey({mac:mac}),device=gwrtMeshDiscoveries().filter(function(d){return gwrtMeshNodeKey(d)===key;})[0];
-  if(!device||gwrtMeshPending[key])return Promise.resolve();
-  gwrtMeshPending[key]={device:device,deadline:Date.now()+45000};
-  renderMeshSummary();
-  return rpc('wifiroam','pair',{mac:device.mac}).then(function(r){
-    if(!r||r.__rpcError!==undefined||r.ok!==true){
-      var errors={not_cap:'请在主 AP 上添加',not_found:'设备已离线，请等待重新发现',no_ip:'设备尚未获得 IP 地址',socket:'无法连接设备'};
-      throw new Error(errors[r&&r.error]||'配对请求未成功，请检查设备连接');
-    }
-    return renderMeshInfo(true);
-  }).catch(function(e){
-    delete gwrtMeshPending[key];
-    gwrtToast('添加 AP 失败：'+(e&&e.message||e),'error');renderMeshSummary();
-  });
-}
-function gwrtMeshPeers(t){
-  if(!t||!Array.isArray(t.nodes)||!/^(cap|sap)$/.test(String(t.role||'')))return [];
-  var self=gwrtMeshNodeKey({id:t.self});
-  return t.nodes.filter(function(n){
-    return n&&n.type==='ap'&&gwrtMeshNodeKey(n)!==self&&/^(cap|sap)$/.test(String(n.role||''))
-      &&(n.authed===true||n.authed===1)&&n.online!==false;
-  });
+function gwrtMeshLinkKind(type){
+  type=String(type||'').toLowerCase();
+  if(!type||type==='unknown')return 'unknown';
+  if(/^(wired|ethernet|lan)$/.test(type))return 'wired';
+  return 'wireless';
 }
 function gwrtMeshLinkType(up){
-  var type=String(up&&up.type||'').toLowerCase();
-  return /^(wifi|wireless|wlan)$/.test(type)?'wireless':(/^(wired|ethernet|lan)$/.test(type)?'wired':'unknown');
+  var type=gwrtMeshLinkKind(up&&up.type);
+  return type==='unknown'?'unknown':type;
 }
 function gwrtMeshUplinkMetric(up,kind){
   if(kind!=='wireless'||!up)return '';
@@ -2459,16 +2543,111 @@ function gwrtMeshUplinkMetric(up,kind){
   if(signal<0)parts.push('信号 '+Math.round(signal)+' dBm');
   return parts.join(' · ');
 }
+var gwrtMeshPending={},gwrtMeshRefreshInFlight=null;
+function gwrtMeshMacColon(v){
+  var h=String(v||'').toLowerCase().replace(/[^0-9a-f]/g,'');
+  if(h.length!==12)return '';
+  return h.slice(0,2)+':'+h.slice(2,4)+':'+h.slice(4,6)+':'+h.slice(6,8)+':'+h.slice(8,10)+':'+h.slice(10,12);
+}
+function gwrtMeshDashboardTopology(d){
+  if(!d||d.__rpcError!==undefined||!Array.isArray(d.nodes))return null;
+  var role=gwrtMeshRole(d.role);
+  if(!role)return null;
+  function macKey(v){var s=normMac(v||'');return /^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$/.test(s)?s:'';}
+  var reports=[],selfId=macKey(d.local_node_id);
+  (d.nodes||[]).forEach(function(n){
+    if(!n||n.type!=='report')return;
+    var id=macKey(n.node_id||n.al_mac||n.br_mac||n.mac||'');
+    if(!id)return;
+    reports.push([id,n]);
+    if(!selfId)selfId=id;
+  });
+  if(!selfId)return null;
+  var nodes=[],selfReport=null;
+  reports.forEach(function(item){
+    var id=item[0],n=item[1];
+    if(id===selfId){selfReport=n;return;}
+    var r=gwrtMeshRole(n.role);
+    if(!r)return;
+    var kind=gwrtMeshLinkKind(n.backhaul_type),parent=macKey(n.parent_node_id||'');
+    if(!parent||parent===id)parent=selfId;
+    nodes.push({type:'ap',id:id,node_id:id,mac:n.br_mac||n.al_mac||n.mac||gwrtMeshMacColon(id),ip:n.ip||'',
+      name:n.custom_alias||n.alias||n.hostname||n.model||'GWRT AP',custom_name:n.custom_alias||'',
+      hostname:n.hostname||'',model:n.model||'',board_name:n.board_name||'',role:r,authed:true,
+      online:n.online!==false&&n.tx_status!=='offline',parent:parent,
+      uplink:{type:kind==='wired'?'wired':(kind==='wireless'?'wireless':'unknown'),
+        tx_rate_mbps:Number(n.link_tx_mbps||0),rx_rate_mbps:Number(n.link_rx_mbps||0),
+        rssi:Number(n.link_rssi_dbm),ssid:n.backhaul_ssid||'',local_port:n.backhaul_port||''}});
+    (n.clients||[]).forEach(function(c){
+      if(!c||!c.mac)return;
+      var cmac=macKey(c.mac);
+      if(!cmac)return;
+      nodes.push({type:'client',parent:id,mac:cmac,id:cmac,
+        name:c.hostname||cmac,hostname:c.hostname||'',ip:c.ip||'',model:'',
+        conn:{type:gwrtMeshLinkKind(c.conn_type)==='wired'?'wired':'wireless',rssi:Number(c.signal)}});
+    });
+  });
+  if(selfReport){
+    var s=selfReport,skind=gwrtMeshLinkKind(s.backhaul_type);
+    nodes.push({type:'ap',id:selfId,node_id:selfId,mac:s.br_mac||gwrtMeshMacColon(selfId),ip:s.ip||'',
+      name:s.custom_alias||s.alias||s.hostname||s.model||'GWRT',custom_name:s.custom_alias||'',
+      hostname:s.hostname||'',model:s.model||'',board_name:s.board_name||'',role:role,authed:true,online:true,parent:'',
+      uplink:{type:skind==='wired'?'wired':(skind==='wireless'?'wireless':'unknown'),
+        tx_rate_mbps:Number(s.link_tx_mbps||0),rx_rate_mbps:Number(s.link_rx_mbps||0),
+        rssi:Number(s.link_rssi_dbm),ssid:s.backhaul_ssid||'',local_port:s.backhaul_port||''}});
+  }
+  return {self:selfId,role:role,nodes:nodes};
+}
+function gwrtMeshPeers(t){
+  if(!t||!Array.isArray(t.nodes)||!/^(cap|sap)$/.test(String(t.role||'')))return [];
+  var self=gwrtMeshNodeKey({id:t.self});
+  return t.nodes.filter(function(n){
+    return n&&n.type==='ap'&&gwrtMeshNodeKey(n)!==self&&/^(cap|sap)$/.test(String(n.role||''))
+      &&(n.authed===true||n.authed===1)&&n.online!==false;
+  });
+}
+function gwrtMeshDiscoveries(){
+  var d=window._gwrtMeshDash||{},topo=window._gwrtMeshTopology||{};
+  if(gwrtMeshRole(d.role)!=='cap')return [];
+  var self=gwrtMeshNodeKey({id:d.local_node_id}),seen={},out=[];
+  gwrtMeshPeers(topo).forEach(function(n){seen[gwrtMeshNodeKey(n)]=1;});
+  (Array.isArray(d.discovered_neighbors)?d.discovered_neighbors:[]).forEach(function(nb){
+    var mac=gwrtMeshMacColon(nb.al_mac||nb.mac||''),key=mac;
+    if(!key||key===self||seen[key])return;
+    seen[key]=1;
+    out.push({mac:mac,al_mac:mac,ip:nb.ip||'',name:nb.model||nb.vendor||mac,model:nb.model||'',
+      vendor:nb.vendor||'',proto:nb.proto||''});
+  });
+  Object.keys(gwrtMeshPending).forEach(function(key){
+    if(!seen[key])out.push(gwrtMeshPending[key].device);
+  });
+  return out;
+}
+function gwrtMeshEnroll(mac){
+  var key=gwrtMeshNodeKey({mac:mac}),device=gwrtMeshDiscoveries().filter(function(d){return gwrtMeshNodeKey(d)===key;})[0];
+  if(!device||gwrtMeshPending[key])return Promise.resolve();
+  gwrtMeshPending[key]={device:device,deadline:Date.now()+45000};
+  renderMeshSummary();
+  return rpc('luci.zte_mesh','mesh_action',{payload:{cmd:'enroll_ext_ap',mac:device.mac,vendor:device.vendor||'',model:device.model||'',proto:device.proto||''}}).then(function(r){
+    if(!r||r.__rpcError!==undefined||r.ok!==true)
+      throw new Error((r&&r.error)||'纳入节点请求未成功，请检查设备连接');
+    return renderMeshInfo(true);
+  }).catch(function(e){
+    delete gwrtMeshPending[key];
+    gwrtToast('添加 AP 失败：'+(e&&e.message||e),'error');renderMeshSummary();
+  });
+}
 function gwrtRedrawMeshTopology(){
   if(window._gwrtPorts)renderTopology(window._gwrtPorts,window._gwrtPortStates||{},window._gwrtDevs||[],window._gwrtWifiMacMap,window._gwrtTopoBridgePorts);
 }
 /* 供真实 RPC 刷新和窗口重新布局共用，拓扑始终由同一棵树绘制，避免异步附加节点被擦掉。 */
 window.gwrtRenderTopology=gwrtRedrawMeshTopology;
 function renderMeshSummary(){
-  var el=document.getElementById('gwrtMeshInfo'),st=window._gwrtMeshStatus;
+  var el=document.getElementById('gwrtMeshInfo'),d=window._gwrtMeshDash;
   if(!el)return;
-  if(!st||st.__rpcError!==undefined){el.style.display='none';return;}
-  var role=String(st.role||''),peers=gwrtMeshPeers(window._gwrtMeshTopology).length;
+  if(!d||d.__rpcError!==undefined||d.service_running===false){el.style.display='none';return;}
+  var enabled=d.enabled===true||d.enabled===1;
+  var role=gwrtMeshRole(d.role),peers=gwrtMeshPeers(window._gwrtMeshTopology).length;
   var roleTxt=role==='cap'?'主AP':(role==='sap'?'子AP':'未组网');
   var joined={};gwrtMeshPeers(window._gwrtMeshTopology).forEach(function(n){joined[gwrtMeshNodeKey(n)]=1;});
   Object.keys(gwrtMeshPending).forEach(function(key){
@@ -2478,8 +2657,9 @@ function renderMeshSummary(){
   var devices=gwrtMeshDiscoveries();
   el.style.display='';
   el.innerHTML='<span class="gwrt-mesh-title">Mesh 组网</span>'
-    +'<span class="gwrt-mesh-item">'+esc(roleTxt)+'</span>'
-    +'<span class="gwrt-mesh-item">'+(peers?'已连接 '+peers+' 台 AP':(role==='cap'||role==='sap'?'暂无已连接的 AP':'尚未加入 Mesh'))+'</span>'
+    +'<span class="gwrt-mesh-item">'+(enabled?'EasyMesh 已开启':'EasyMesh 未开启')+'</span>'
+    +(enabled?'<span class="gwrt-mesh-item">'+esc(roleTxt)+'</span>':'')
+    +(enabled?'<span class="gwrt-mesh-item">'+(peers?'已连接 '+peers+' 台 AP':(role?'暂无已连接的 AP':'尚未加入 Mesh'))+'</span>':'')
     +(peers?'<span class="gwrt-mesh-legend"><i></i>有线 AP <i class="wireless"></i>无线 AP</span>':'')
     +'<button type="button" class="gwrt-mesh-manage">管理 Mesh</button>'
     +(devices.length?'<div class="gwrt-mesh-discovery"><span>局域网发现 '+devices.length+' 台待添加 AP</span>'+devices.map(function(d){
@@ -2488,38 +2668,51 @@ function renderMeshSummary(){
         +'<span><strong>'+esc(d.name||d.model||'GWRT AP')+'</strong><small>'+esc(d.ip||d.mac||'')+(d.model?' · '+esc(d.model):'')+'</small></span></span>'
         +'<button type="button" data-gwrt-mesh-add="'+key+'"'+(busy?' disabled':'')+'>'+(busy?'等待入网…':'添加')+'</button></div>';
     }).join('')+'</div>':'');
-  el.querySelector('.gwrt-mesh-manage').onclick=function(){gwrtOpenModal('/cgi-bin/luci/admin/services/wifiroam/pairing','Mesh 配对');};
+  el.querySelector('.gwrt-mesh-manage').onclick=function(){gwrtOpenModal('/cgi-bin/luci/admin/network/zte-mesh/overview','Wi-Fi Mesh 组网');};
   Array.prototype.forEach.call(el.querySelectorAll('[data-gwrt-mesh-add]'),function(button){
-    button.onclick=function(){return gwrtMeshPair(button.getAttribute('data-gwrt-mesh-add'));};
+    button.onclick=function(){return gwrtMeshEnroll(button.getAttribute('data-gwrt-mesh-add'));};
   });
 }
-/* 漫游组网数据缓存进主拓扑，按本机 FDB / 无线关联和对端真实回传类型挂载。 */
+/* EasyMesh 状态缓存进主拓扑，按对端真实回传类型挂载。 */
 function renderMeshInfo(force){
   if(!document.getElementById('gwrtMeshInfo'))return Promise.resolve();
   if(gwrtMeshRefreshInFlight)return gwrtMeshRefreshInFlight;
-  function call(key,method){return force?rpcD('wifiroam',method):rpcCached(key,5000,'wifiroam',method);}
-  gwrtMeshRefreshInFlight=Promise.all([
-    call('meshTopology','topology'),call('meshStatus','status'),call('meshDiscovery','discover')
-  ]).then(function(r){
-    var next=r[0]&&r[0].__rpcError===undefined&&Array.isArray(r[0].nodes)?r[0]:null;
-    var changed=next!==window._gwrtMeshTopology;
+  function call(key,method){return force?rpcD('luci.zte_mesh',method):rpcCached(key,5000,'luci.zte_mesh',method);}
+  gwrtMeshRefreshInFlight=call('zmeshDashboard','get_dashboard').then(function(d){
+    window._gwrtMeshDash=d||null;
+    var next=gwrtMeshDashboardTopology(d);
+    var changed=JSON.stringify(next)!==JSON.stringify(window._gwrtMeshTopology);
     window._gwrtMeshTopology=next;
-    window._gwrtMeshStatus=r[1]||null;
-    window._gwrtMeshDiscovery=r[2]&&Array.isArray(r[2].devices)?r[2]:{devices:[]};
     renderMeshSummary();if(changed)gwrtRedrawMeshTopology();
   }).catch(function(e){console.warn('Mesh refresh:',e);}).then(function(){
     gwrtMeshRefreshInFlight=null;
   });
   return gwrtMeshRefreshInFlight;
 }
-/* ---- PON optical uplink (AN7581 pon0) ---- */
+/* GWRT:PON */
+/* ---- PON optical uplink: actual netdevs and installed providers ---- */
+var ponSamples=Object.create(null);
+function ponHasTool(tool){
+  var root=document.getElementById('gwrt-dashboard-container');
+  return !!root&&String(root.dataset.ponTools||'').split(' ').indexOf(tool)>=0;
+}
+function ponConfigUrl(name){
+  if(name==='pon'&&ponHasTool('zte'))return '/cgi-bin/luci/admin/network/zte-pon/config';
+  if(name!=='pon0')return '';
+  if(ponHasTool('tyfza1'))return '/cgi-bin/luci/admin/onu/config';
+  if(ponHasTool('airoha'))return '/cgi-bin/luci/admin/network/pon/config';
+  return '';
+}
 function ponModeLabel(mode){
-  switch(String(mode||'')){
+  switch(String(mode||'').toLowerCase()){
   case 'gpon':return 'GPON';
   case 'xgpon':return 'XG-PON';
   case 'xgspon':return 'XGS-PON';
+  case 'epon':return 'EPON';
   case 'epon-1g':return 'EPON 1G';
+  case 'epon-d10g':
   case 'epon-10g-1g':return '10G-EPON 10G/1G';
+  case 'epon-bi10g':
   case 'epon-10g-10g':return '10G-EPON 10G/10G';
   case 'none':return '\u672a\u6fc0\u6d3b';
   default:return mode?String(mode):'PON';
@@ -2559,16 +2752,10 @@ function ponMpcpLabel(value){
   default:return value||'--';
   }
 }
-function ponSnapshot(){
-  var raw=window._gwrtPon;
-  if(!raw)return null;
-  if(typeof raw==='object')return raw;
-  try{var j=JSON.parse(raw);return (j&&j.schema_version===1)?j:null;}catch(e){return null;}
-}
 function ponMetric(frontend,key,digits){
   if(!frontend||Number(frontend.error||0)!==0)return null;
   var v=frontend[key];
-  if(v==null||v===''||isNaN(Number(v)))return null;
+  if(v==null||v===''||!isFinite(Number(v)))return null;
   return Number(v).toFixed(digits);
 }
 function ponMetricText(frontend,key,digits,unit){
@@ -2577,7 +2764,7 @@ function ponMetricText(frontend,key,digits,unit){
 }
 /* 接收光功率颜色：强绿 / 中黄 / 弱红。GPON/XG-PON 典型接收范围约 -8~-28 dBm。 */
 function ponRxColor(rx){
-  if(rx==null)return {cls:'muted',color:'#9ca3af',label:'无信号'};
+  if(rx==null)return {cls:'muted',color:'#9ca3af',label:''};
   if(rx>=-15)return {cls:'ok',color:'#22c55e',label:'强'};
   if(rx>=-22)return {cls:'warn',color:'#eab308',label:'中'};
   return {cls:'danger',color:'#ef4444',label:'弱'};
@@ -2588,6 +2775,7 @@ function ponSignalBar(pct){
   return '<div class="gwrt-sig-bar"><div class="gwrt-sig-fill '+cls+'" style="width:'+pct+'%"></div></div>';
 }
 function ponStatusText(pon){
+  if(!pon)return '光链路状态暂不可用';
   var line=(pon&&pon.line)||{},reg=(pon&&pon.registration)||{};
   var regState=reg.onu_state||reg.mpcp_state;
   if(line.lifecycle==='operational'&&(!regState||reg.onu_state==='O5'||reg.mpcp_state==='registered'))
@@ -2596,121 +2784,166 @@ function ponStatusText(pon){
   if(reg.onu_state)return ponOnuLabel(reg.onu_state);
   return '\u7b49\u5f85\u8bfb\u53d6';
 }
+function ponFlag(v){return v===true||v===1||v==='1';}
+function ponFromZte(src){
+  var d=src&&src.driver,o=src&&src.optical||{};
+  if(!d||!ponFlag(d.present))return null;
+  var los=ponFlag(d.rx_los),mode=d.mode||'';
+  var epon=/epon/i.test(mode);
+  var state=String(d.onu_state||'').split(' ')[0];
+  if(!state&&!epon&&d.onu_state_num!=null)state='O'+d.onu_state_num;
+  var up=!los&&(ponFlag(d.service_ready)||state==='O5'||state==='EPON_LINK_UP');
+  return {
+    line:{active_mode:mode,optical_signal:!los&&d.rx_los!=null,
+      lifecycle:los?'wait-optical-signal':up?'operational':'wait-line-sync'},
+    frontend:{rx_power_dbm:o.rx_power_dbm,tx_power_dbm:o.tx_power_dbm,
+      temperature_celsius:o.temp_c,voltage_volts:o.vcc_v,tx_bias_ma:o.tx_bias_ma},
+    registration:{onu_id:d.onu_id||d.onu_id_num,onu_state:epon?null:state,
+      mpcp_state:epon?(up?'registered':state):'not-applicable'},
+    counters:{ploam_rx:d.ploam_rx_cnt,ploam_tx:d.ploam_tx_cnt},
+    statistics:src.netdevs&&src.netdevs.pon&&src.netdevs.pon.present?src.netdevs.pon:null,
+    optical:{rx_los:d.rx_los}
+  };
+}
 /* 光猫（TYFZA1）没有 ponctl，改用猫专用 luci.pon-info 的数据。
  * 把它的字段映射成 ponctl schema_version=1 的形状，供既有卡片/面板复用。
  * 换算口径与 PON 插件页面一致：SFF-8472 dBm=10*log10(raw/10000)、
  * 温度=raw/256 °C、电压=raw/10000 V。 */
-function ponFromPonInfo(src){
-  if(!src||typeof src!=='object')return null;
-  var link=src.link||{},t=link.transceiver||{},o=link.optical||{},
-      sd=link.serdes||{},stt=link.state||{},ident=src.identity||{};
-  function num(v){v=Number(v);return isFinite(v)?v:null;}
+function ponFromPonInfo(src,native){
+  // RTL9617C exposes activation and LLID registration separately from DDM.
+  var link=src&&src.link||{},t=link.transceiver||{},hw=native||{};
+  var o=hw.optical||link.optical||{},sd=hw.serdes||link.serdes||{};
+  var stt=hw.state||link.state||{},ident=src&&src.identity||{},mac=hw.mac||{},mpcpInfo=hw.mpcp||{};
+  if(!hw.serdes&&!hw.optical&&!hw.mac&&!link.transceiver&&!link.optical&&!link.serdes&&!link.state)return null;
+  function num(v){return v==null||v===''||!isFinite(Number(v))?null:Number(v);}
   function dbm(raw){raw=num(raw);return raw==null||raw<=0?null:10*Math.log10(raw/10000);}
   var rx=dbm(t.rx_power_raw),tx=dbm(t.tx_power_raw);
   var tv=num(t.temperature_raw),vv=num(t.voltage_raw);
-  var rxLos=String(o.rx_los!=null?o.rx_los:sd.rx_los)==='1';
-  var gearbox=String(sd.gearbox_ready||'')==='1';
-  var operational=!rxLos&&gearbox;
+  var rxLos=ponFlag(o.rx_los)||ponFlag(sd.rx_los)||ponFlag(stt.signal_loss);
   var mode=String(sd.mode||stt.family||'');
+  var onu=mac.activation||stt.onu_state||null,mpcp=stt.mpcp_state||null;
+  var epon=/^epon/i.test(mode);
+  if(epon){
+    var llids=mpcpInfo.registered!=null?mpcpInfo.registered:stt.registered_llids;
+    if(/^[0-9a-f]+$/i.test(llids||''))mpcp=parseInt(llids,16)>0?'registered':'wait';
+  }
+  var stopped=[hw.service&&hw.service.enabled,sd.configured,mac.enabled,epon?mpcpInfo.enabled:null].some(function(v){
+    return v!=null&&!ponFlag(v);
+  });
+  var failed=ponFlag(o.tx_fault)||[hw.service,hw.activation,hw.bosa,sd,mac,epon?mpcpInfo:null].some(function(section){
+    return section&&Number(section.error||0)!==0;
+  });
+  var registered=!rxLos&&(epon?mpcp==='registered':onu==='O5'&&(mac.prepared==null||ponFlag(mac.prepared)));
+  var sync=ponFlag(sd.gearbox_ready);
   return {
     schema_version:1,
     line:{
       active_mode:mode,configured_mode:mode,
-      lifecycle:operational?'operational':(rxLos?'wait-optical-signal':'wait-line-sync'),
-      optical_signal:!rxLos&&(rx!=null||tx!=null)
+      lifecycle:stopped?'stopped':rxLos?'wait-optical-signal':failed?'error':registered?'operational':sync?'protocol-activating':'wait-line-sync',
+      optical_signal:!rxLos&&(rx!=null||registered||sync)
     },
     frontend:{
       error:0,
       rx_power_dbm:rx,tx_power_dbm:tx,
-      temperature_celsius:tv!=null?tv/256:null,
+      temperature_celsius:tv!=null?(tv>32767?tv-65536:tv)/256:null,
+      tx_bias_ma:num(t.bias_raw)>0?Number(t.bias_raw)/500:null,
       voltage_volts:vv!=null?vv/10000:null
     },
     registration:{
-      onu_id:ident.onu_id!=null?ident.onu_id:null,
-      onu_state:operational?'O5':null,
-      mpcp_state:operational?'registered':null
+      onu_id:mac.onu_id!=null?mac.onu_id:ident.onu_id,
+      onu_state:onu,mpcp_state:mpcp
     },
-    counters:{}
+    counters:{},optical:o,detail:src||hw,
+    statistics:src&&src.net&&src.net.pon0&&src.net.pon0.statistics
   };
 }
-function fetchPonInfoFallback(force){
-  var job=force?rpcD('luci.pon-info','status',{}):rpcCached('ponInfoStatus',10000,'luci.pon-info','status',{});
-  return job.then(function(s){
-    if(!s||s.__rpcError!==undefined)return null;
-    var mapped=ponFromPonInfo(s);
-    if(!mapped)return null;
-    window._gwrtPon=JSON.stringify(mapped);
-    return mapped;
-  }).catch(function(){return null;});
+function ponJson(result){
+  if(!result||result.__rpcError!==undefined||Number(result.code||0)!==0)return null;
+  try{return JSON.parse(result.stdout);}catch(e){return null;}
 }
-function fetchPonStatus(force){
-  var args={command:'/usr/sbin/ponctl',params:['--device','pon0','status','--json']};
-  var job=force?rpcD('file','exec',args):rpcCached('ponStatus',10000,'file','exec',args);
-  return job.then(function(r){
-    if(r&&r.stdout){window._gwrtPon=r.stdout;return ponSnapshot();}
-    /* ponctl 不可用（光猫）：回退到 luci.pon-info。 */
-    return fetchPonInfoFallback(force);
-  }).catch(function(){return fetchPonInfoFallback(force);});
+function ponInfo(name){
+  // The generic collector reports only pon0. Never copy its values to another port.
+  if(name!=='pon0'||!ponHasTool('info'))return Promise.resolve(null);
+  return rpcCached('ponInfoStatus',10000,'luci.pon-info','status',{})
+    .then(function(r){return r&&r.link&&!r.error?r:null;}).catch(function(){return null;});
 }
-/* 抓取完整 PON 详情（身份/链路/计数器/OMCI），供详情面板与身份欺骗配置用。 */
-function fetchPonDetail(force){
-  var job=force?rpcD('luci.pon-info','status',{}):rpcCached('ponDetailStatus',10000,'luci.pon-info','status',{});
-  return job.then(function(s){
-    if(!s||s.__rpcError!==undefined)return null;
-    window._gwrtPonDetail=s;
-    return s;
-  }).catch(function(){return null;});
+function fetchPonStatus(name){
+  if((window.gwrtPonPorts||[]).indexOf(name)<0)return Promise.resolve(null);
+  function query(object,method,args){
+    return rpcCached('ponStatus:'+name,10000,object,method,args);
+  }
+  var job=Promise.resolve(null);
+  if(ponHasTool('zte-rpc')&&name==='pon'){
+    job=query('luci.zte-pon','status_json',{}).then(ponJson).then(ponFromZte);
+  }else if(ponHasTool('zte-mgr')&&name==='pon'){
+    job=query('file','exec',{command:'/usr/sbin/zte-pon-mgr',params:['status-json']}).then(ponJson).then(ponFromZte);
+  }else if(ponHasTool('tyfza1-rpc')&&name==='pon0'){
+    job=Promise.all([ponInfo(name),query('luci.tyfza1-pon','status',{}).catch(function(){return null;})])
+      .then(function(data){return ponFromPonInfo(data[0],data[1]);});
+  }else if(ponHasTool('ctl')&&(name==='pon0'||name==='pon')){
+    job=query('file','exec',{command:'/usr/sbin/ponctl',params:['--device',name,'status','--json']})
+      .then(ponJson).then(function(d){return d&&d.schema_version===1&&d.line?d:null;});
+  }
+  return job.catch(function(){return null;}).then(function(sample){
+    return sample||ponInfo(name).then(ponFromPonInfo);
+  }).then(function(sample){
+    ponSamples[name]=sample;
+    return sample;
+  });
+}
+function ponTrafficSample(name,st,pon){
+  var stat=st&&st.statistics||pon&&pon.statistics||{};
+  if(!/^\d+$/.test(stat.rx_bytes)||!/^\d+$/.test(stat.tx_bytes)){
+    delete portPrev[name];
+    return {};
+  }
+  var now=Date.now(),rx=Number(stat.rx_bytes),tx=Number(stat.tx_bytes);
+  var prev=portPrev[name],dt=prev?(now-prev.ts)/1000:0;
+  if(prev&&dt<1&&prev.rx===rx&&prev.tx===tx)return prev;
+  var sample={rx:rx,tx:tx,ts:now};
+  if(prev&&dt>0&&dt<30&&rx>=prev.rx&&tx>=prev.tx){
+    sample.drx=(rx-prev.rx)/dt;
+    sample.dtx=(tx-prev.tx)/dt;
+  }
+  portPrev[name]=sample;
+  return sample;
+}
+function ponRates(sample){
+  return sample.drx==null?'--':'↓ '+fmtSpeed(sample.drx)+' ↑ '+fmtSpeed(sample.dtx);
 }
 function ponCardHtml(p,st){
-  var now=Date.now(),stat=(st&&st.statistics)||{};
-  var rx=Number(stat.rx_bytes||0),tx=Number(stat.tx_bytes||0);
-  var prev=portPrev[p.name],dt=prev?(now-prev.ts)/1000:0,drx=0,dtx=0;
-  if(prev&&dt>0&&dt<30){drx=Math.max(0,rx-prev.rx)/dt;dtx=Math.max(0,tx-prev.tx)/dt;}
-  portPrev[p.name]={rx:rx,tx:tx,ts:now};
-  var pon=ponSnapshot(),line=(pon&&pon.line)||{},fe=(pon&&pon.frontend)||{},reg=(pon&&pon.registration)||{};
+  var pon=ponSamples[p.name],line=(pon&&pon.line)||{},fe=(pon&&pon.frontend)||{},reg=(pon&&pon.registration)||{};
+  var traffic=ponTrafficSample(p.name,st,pon);
   var regState=reg.onu_state||reg.mpcp_state;
   var operational=line.lifecycle==='operational'&&(!regState||reg.onu_state==='O5'||reg.mpcp_state==='registered');
   var hasSignal=line.optical_signal===true;
   var state=operational?'up':(hasSignal?'warn':((st&&st.carrier)?'warn':'down'));
-  var mode=ponModeLabel(line.active_mode||line.configured_mode||'');
+  var mode=ponModeLabel(line.active_mode||line.configured_mode||p.name);
   var rxv=ponMetric(fe,'rx_power_dbm',2),txv=ponMetric(fe,'tx_power_dbm',2),temp=ponMetric(fe,'temperature_celsius',1);
   var rxc=ponRxColor(rxv);
   var rxHtml='RX <b style="color:'+rxc.color+';">'+(rxv==null?'--':esc(rxv))+'</b>'+(rxv==null?'':' dBm')+' <span class="gwrt-pon-rx-label gwrt-'+rxc.cls+'">'+rxc.label+'</span>';
   var txHtml='TX <b>'+(txv==null?'--':esc(txv))+'</b>'+(txv==null?'':' dBm');
   var tempHtml=temp==null?'--':esc(temp)+' \u00b0C';
   var dotColor=pon&&rxv!=null?rxc.color:'';
-  return '<div class="gwrt-port pon '+state+'" data-gwrt-port-name="'+esc(p.name)+'" data-gwrt-port-role="wan" data-gwrt-pon="1" title="'+esc(p.label)+' \u5149\u94fe\u8def / PON WAN \u8bbe\u7f6e" role="button" tabindex="0">'
+  return '<div class="gwrt-port pon '+state+'" data-gwrt-port-name="'+esc(p.name)+'" data-gwrt-port-role="wan" data-gwrt-pon="1" title="'+esc(p.name)+' 光链路详情" role="button" tabindex="0">'
     +'<div class="gwrt-port-top"><span class="gwrt-port-title"><span class="gwrt-port-dot" style="'+(dotColor?'background-color:'+dotColor+';':'')+'"></span><span class="gwrt-port-name">PON</span><span class="gwrt-pon-mode">'+esc(mode)+'</span></span><span class="gwrt-port-gear">\u2699</span></div>'
     +'<div class="gwrt-pon-optics"><span>'+rxHtml+'</span><span>'+txHtml+'</span></div>'
-    +'<div class="gwrt-pon-meta"><span>\ud83c\udf21 '+tempHtml+'</span><span class="gwrt-pon-rate">\u2193 '+esc(fmtSpeed(drx))+' \u2191 '+esc(fmtSpeed(dtx))+'</span></div>'
+    +'<div class="gwrt-pon-meta"><span>光模块 '+tempHtml+'</span><span class="gwrt-pon-rate">'+esc(ponRates(traffic))+'</span></div>'
     +'<div class="gwrt-pon-state">'+esc(ponStatusText(pon))+'</div>'
     +'</div>';
 }
-function renderPonPanel(){
-  var el=document.getElementById('gwrtPonOptics');
-  if(!el)return;
-  var p=window._gwrtPonPort||{name:'pon0'};
-  var pon=ponSnapshot(),line=(pon&&pon.line)||{},fe=(pon&&pon.frontend)||{},reg=(pon&&pon.registration)||{},ctr=(pon&&pon.counters)||{};
-  var modeEl=document.getElementById('gwrtPonPanelMode');
-  if(modeEl)modeEl.textContent=ponModeLabel(line.active_mode||line.configured_mode||'');
-  var statusEl=document.getElementById('gwrtPonPanelStatus');
-  if(statusEl){
-    var txt=pon?ponStatusText(pon):'\u5149\u6a21\u5757\u72b6\u6001\u8bfb\u53d6\u5931\u8d25\uff08ponctl \u4e0d\u53ef\u7528\u6216 pon0 \u672a\u542f\u52a8\uff09';
-    var cls='idle';
-    if(!pon)cls='warn';
-    else if(line.lifecycle==='operational'&&(reg.onu_state==='O5'||reg.mpcp_state==='registered'))cls='ok';
-    else if(!line.optical_signal||(reg.onu_state&&reg.onu_state!=='O5'))cls='warn';
-    statusEl.className='gwrt-pon-status '+cls;
-    statusEl.innerHTML='<span class="dot"></span>'+esc(txt);
-  }
-  /* 先把映射后的光模块/注册数据渲染出来，再抓完整详情填充身份与计数器区块。 */
-  renderPonRows(line,fe,reg);
-  fetchPonDetail(true).then(function(detail){
-    if(detail)renderPonDetail(detail,line,fe,reg,ctr);
-    renderPonTraffic();
-  });
+/* 第 4 列为 1 时单元格内容由主题自行拼接（信号条、彩色标签），已是安全 HTML。 */
+function ponRowsHtml(rows){
+  return rows.map(function(sec){
+    return '<div class="gwrt-pon-section">'+esc(sec.s)+'</div><div class="gwrt-pon-grid">'
+      +sec.items.map(function(r){
+        var v=r[3]?String(r[1]==null?'':r[1]):esc(r[1]);
+        return '<div><span class="k">'+esc(r[0])+'</span><b class="v'+(r[2]||'')+'">'+v+'</b></div>';
+      }).join('')
+      +'</div>';
+  }).join('');
 }
-function renderPonRows(line,fe,reg){
+function renderPonRows(line,fe,reg,extra){
   var el=document.getElementById('gwrtPonOptics');
   if(!el)return;
   var dim=(!line.optical_signal)?' muted':'';
@@ -2719,12 +2952,12 @@ function renderPonRows(line,fe,reg){
   var rxc=ponRxColor(rxv);
   var rows=[
     {s:'\u5149\u6a21\u5757',items:[
-      ['\u63a5\u6536\u5149\u529f\u7387',(rxv==null?'--':esc(rxv)+' dBm')+' <span class="gwrt-pon-rx-label gwrt-'+rxc.cls+'">'+rxc.label+'</span>',dim],
+      ['\u63a5\u6536\u5149\u529f\u7387',(rxv==null?'--':esc(rxv)+' dBm')+' <span class="gwrt-pon-rx-label gwrt-'+rxc.cls+'">'+rxc.label+'</span>',dim,1],
       ['\u53d1\u9001\u5149\u529f\u7387',ponMetricText(fe,'tx_power_dbm',2,'dBm'),dim],
       ['\u6a21\u5757\u6e29\u5ea6',ponMetricText(fe,'temperature_celsius',1,'\u00b0C'),''],
       ['\u5de5\u4f5c\u7535\u538b',ponMetricText(fe,'voltage_volts',2,'V'),''],
       ['TX Bias',ponMetricText(fe,'tx_bias_ma',1,'mA'),dim],
-      ['\u4fe1\u53f7\u6761',ponSignalBar(rxv!=null?Math.round((rxv+30)/15*100):0),'']
+      ['\u4fe1\u53f7\u6761',ponSignalBar(rxv!=null?Math.round((Number(rxv)+30)/15*100):0),'',1]
     ]},
     {s:'\u6ce8\u518c\u72b6\u6001',items:[
       ['ONU \u72b6\u6001',ponOnuLabel(reg.onu_state),onuCls],
@@ -2732,136 +2965,57 @@ function renderPonRows(line,fe,reg){
       ['ONU ID',reg.onu_id!=null?String(reg.onu_id):'--',reg.onu_id!=null?'':' muted']
     ]}
   ];
-  el.innerHTML=rows.map(function(sec){
-    return '<div class="gwrt-pon-section">'+sec.s+'</div><div class="gwrt-pon-grid">'
-      +sec.items.map(function(r){return '<div><span class="k">'+esc(r[0])+'</span><b class="v'+(r[2]||'')+'">'+esc(r[1])+'</b></div>';}).join('')
-      +'</div>';
-  }).join('');
+  el.innerHTML=ponRowsHtml(rows.concat(extra));
 }
-function renderPonDetail(detail,line,fe,reg,ctr){
-  var base=document.getElementById('gwrtPonOptics');
-  if(!base)return;
-  var ident=detail.identity||{}, link=detail.link||{}, omci=detail.omci||{}, net=detail.net||{};
-  var optical=link.optical||{}, state=link.state||{}, transceiver=link.transceiver||{};
-  var auth=ident.auth||{};
-  var ponCls=function(cond){return cond?' ok':'';};
-  var rows=[
-    {s:'\u94fe\u63a5\u4e0e\u8ba1\u6570',items:[
-      ['PON \u53f3\u72b6\u6001',net.pon0&&net.pon0.operstate?net.pon0.operstate:'--',''],
-      ['\u534e\u8bdd\u65cf',state.family||'--',''],
-      ['\u5149\u4fe1\u53f7 LOS',String(optical.rx_los==='1'||optical.rx_los==1?'\u6709':'\u65e0'),optical.rx_los==='1'||optical.rx_los==1?' warn':''],
-      ['\u6a21\u5757\u7f34\u5931',String(optical.module_absent==='1'||optical.module_absent==1?'\u662f':'\u5426'),optical.module_absent==='1'||optical.module_absent==1?' warn':''],
-      ['\u53d1\u9001\u6548\u969c',String(optical.tx_fault==='1'||optical.tx_fault==1?'\u662f':'\u5426'),optical.tx_fault==='1'||optical.tx_fault==1?' warn':''],
-      ['FEC \u6821\u6b63',link.fec&&link.fec.corrected!=null?String(link.fec.corrected):'--',''],
-      ['FEC \u9519\u8bef',link.fec&&link.fec.errors!=null?String(link.fec.errors):'--',''],
-      ['PLOAM RX',link.ploam&&link.ploam.rx!=null?String(link.ploam.rx):'--',''],
-      ['XGEM RX',ctr&&ctr.xgem_rx!=null?String(ctr.xgem_rx):'--',''],
-      ['XGEM TX',ctr&&ctr.xgem_tx!=null?String(ctr.xgem_tx):'--',''],
-      ['pon0 RX',net.pon0&&net.pon0.statistics&&net.pon0.statistics.rx_bytes!=null?F(net.pon0.statistics.rx_bytes):'--',''],
-      ['pon0 TX',net.pon0&&net.pon0.statistics&&net.pon0.statistics.tx_bytes!=null?F(net.pon0.statistics.tx_bytes):'--','']
-    ]},
-    {s:'\u8eab\u4ef6\u4e0e\u6b21\u5c31',items:[
-      ['SN \u751f\u6548',ident.serial_number_active||'--',''],
-      ['SN \u914d\u7f6e',ident.serial_number||'--',''],
-      ['SN \u5341\u516d\u8fde\u5143',ident.serial_number_hex||'--',''],
-      ['\u8bbe\u5907\u578b\u53f7',ident.equipment_id||'--',''],
-      ['\u79ed\u4ef6\u7248\u672c',ident.hardware_version||'--',''],
-      ['\u8f6f\u4ef6\u7248\u672c',ident.software_version||'--',''],
-      ['\u5382\u5546 ID',ident.vendor_id||'--',''],
-      ['OMCC \u7248\u672c',ident.omcc_version||'--',''],
-      ['\u8fd0\u5546 ID',ident.operator_id||'--',''],
-      ['ONU MAC',ident.onu_mac||'--',''],
-      ['\u6570\u636e MAC',ident.data_mac||'--',''],
-      ['LOID',auth.loid?'\u5df2\u8bbe':'\u672a\u8bbe',''],
-      ['PLoAM \u5bc6\u7801',auth.ploam_password?'\u5df2\u8bbe':'\u672a\u8bbe',''],
-      ['\u6ce8\u518c ID',auth.registration_id?'\u5df2\u8bbe':'\u672a\u8bbe',''],
-      ['OMCI PSK',auth.omci_psk?'\u5df2\u8bbe':'\u672a\u8bbe','']
-    ]}
-  ];
-  var html=rows.map(function(sec){
-    return '<div class="gwrt-pon-section">'+sec.s+'</div><div class="gwrt-pon-grid">'
-      +sec.items.map(function(r){return '<div><span class="k">'+esc(r[0])+'</span><b class="v'+(r[2]||'')+'">'+esc(r[1])+'</b></div>';}).join('')
-      +'</div>';
-  }).join('');
-  html+='<div class="gwrt-pon-section" style="cursor:pointer" id="gwrtPonIdEditHead">\u8eab\u4ef6\u6b21\u5c31\u7f16\u8f91\u2026</div>'
-    +'<div id="gwrtPonIdEdit" style="display:none;border:1px solid var(--border-primary);border-radius:var(--radius-lg);padding:10px 12px;background:var(--bg-tertiary);margin-top:8px">'
-    +'<div class="gwrt-pon-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">'
-    +identityInput('\u6a21\u5757','gwrt_pon_id_mode',ident.mode||'')
-    +identityInput('SN \u914d\u7f6e','gwrt_pon_id_serial',ident.serial_number||'')
-    +identityInput('SN \u5341\u516d\u8fde\u5143','gwrt_pon_id_serial_hex',ident.serial_number_hex||'')
-    +identityInput('\u8bbe\u5907\u578b\u53f7','gwrt_pon_id_equipment',ident.equipment_id||'')
-    +identityInput('\u79ed\u4ef6\u7248\u672c','gwrt_pon_id_hw',ident.hardware_version||'')
-    +identityInput('\u8f6f\u4ef6\u7248\u672c','gwrt_pon_id_sw',ident.software_version||'')
-    +identityInput('\u5382\u5546 ID','gwrt_pon_id_vendor',ident.vendor_id||'')
-    +identityInput('\u8fd0\u5546 ID','gwrt_pon_id_operator',ident.operator_id||'')
-    +identityInput('ONU MAC','gwrt_pon_id_onu_mac',ident.onu_mac||'')
-    +identityInput('\u6570\u636e MAC','gwrt_pon_id_data_mac',ident.data_mac||'')
-    +identityInput('LOID','gwrt_pon_id_loid',auth.loid||'')
-    +identityInput('LOID \u5bc6\u7801','gwrt_pon_id_loid_pw',auth.loid_password||'')
-    +identityInput('PLoAM \u5bc6\u7801','gwrt_pon_id_ploam_pw',auth.ploam_password||'')
-    +identityInput('\u6ce8\u518c ID','gwrt_pon_id_reg_id',auth.registration_id||'')
-    +identityInput('OMCI PSK','gwrt_pon_id_omci_psk',auth.omci_psk||'')
-    +identityCheckbox('\u5173\u95ed\u589e\u52a0\u5b89\u5168','gwrt_pon_id_no_sec',(auth.enhanced_security_disabled?'1':'0')==='1')
-    +'</div>'
-    +'<div style="margin-top:8px;text-align:right"><button id="gwrtPonIdSave" class="gwrt-sf-btn gwrt-sf-btn-save" style="padding:6px 14px;font-size:12px">\u4fdd\u5b58\u534f\u5c14\u503c\u5230 /etc/config/pon</button>'
-    +'<button id="gwrtPonIdCancel" style="padding:6px 14px;font-size:12px;margin-left:6px">\u53d6\u6d88</button></div>'
-    +'<div id="gwrtPonIdMsg" style="margin-top:6px;font-size:12px"></div>'
-    +'</div>';
-  base.innerHTML=base.innerHTML+html;
-  document.getElementById('gwrtPonIdEditHead').onclick=function(){
-    var e=document.getElementById('gwrtPonIdEdit');
-    e.style.display=e.style.display==='none'?'block':'none';
-  };
-  document.getElementById('gwrtPonIdSave').onclick=savePonIdentity;
-  document.getElementById('gwrtPonIdCancel').onclick=function(){document.getElementById('gwrtPonIdEdit').style.display='none';};
+function ponDetailRows(pon,detail){
+  var link=detail&&detail.link||{},o=pon.optical||link.optical||{},ctr=pon.counters||{};
+  var rows=[],values=[];
+  function add(k,v){if(v!=null&&v!=='')values.push([k,String(v)]);}
+  function flag(k,v){if(v!=null)add(k,ponFlag(v)?'是':'否');}
+  flag('光信号丢失 (LOS)',o.rx_los);
+  flag('光模块缺失',o.module_absent);
+  flag('发送故障',o.tx_fault);
+  add('FEC 纠正',link.fec&&link.fec.corrected);
+  add('FEC 错误',link.fec&&link.fec.errors);
+  add('PLOAM RX',ctr.ploam_rx!=null?ctr.ploam_rx:link.ploam&&link.ploam.rx);
+  add('PLOAM TX',ctr.ploam_tx);
+  add('XGEM RX',ctr.xgem_rx);
+  add('XGEM TX',ctr.xgem_tx);
+  if(values.length)rows.push({s:'链路与计数',items:values});
+  // Configuration belongs to the installed platform plugin, outside the polling area.
+  var id=detail&&detail.identity||{};
+  values=[];
+  add('设备型号',id.equipment_id);
+  add('硬件版本',id.hardware_version);
+  add('软件版本',id.software_version);
+  add('厂商 ID',id.vendor_id);
+  add('OMCC 版本',id.omcc_version);
+  add('运营商 ID',id.operator_id);
+  add('ONU MAC',id.onu_mac);
+  add('数据 MAC',id.data_mac);
+  add('生效 SN',id.serial_number_active);
+  add('配置 SN',id.serial_number);
+  if(values.length)rows.push({s:'设备信息',items:values});
+  return rows;
 }
-function identityInput(label,id,value){
-  return '<div><label class="k" style="display:block;font-size:11px;margin-bottom:2px">'+esc(label)+'</label>'
-    +'<input id="'+id+'" style="width:100%;font-size:12px;padding:4px 6px;border:1px solid var(--border-primary);border-radius:6px;background:var(--bg-card)" value="'+esc(value||'')+'"></div>';
+function renderPonPanel(p,pon,detail){
+  var status=document.getElementById('gwrtPonPanelStatus');
+  if(!status)return;
+  var line=pon&&pon.line||{};
+  var cls=line.lifecycle==='operational'?'ok':line.optical_signal?'idle':'warn';
+  status.className='gwrt-pon-status '+cls;
+  status.innerHTML='<span class="dot"></span>'+esc(ponStatusText(pon));
+  S('gwrtPonPanelMode',ponModeLabel(line.active_mode||line.configured_mode||p.name));
+  renderPonRows(line,pon&&pon.frontend||{},pon&&pon.registration||{},pon?ponDetailRows(pon,detail):[]);
+  renderPonTraffic(p);
 }
-function identityCheckbox(label,id,checked){
-  return '<div style="display:flex;align-items:center;gap:8px"><label class="k" style="margin:0;font-size:12px"><input type="checkbox" id="'+id+'"'+(checked?' checked':'')+'> '+esc(label)+'</label></div>';
-}
-function renderPonTraffic(){
+function renderPonTraffic(p){
   var traffic=document.getElementById('gwrtPonTraffic');
   if(!traffic)return;
-  var p=window._gwrtPonPort||{name:'pon0'};
-  var st=(window._gwrtPortStates||{})[p.name]||{},stat=st.statistics||{};
-  var rx=Number(stat.rx_bytes||0),tx=Number(stat.tx_bytes||0);
-  var prev=portPrev[p.name],dt=prev?(Date.now()-prev.ts)/1000:0,drx=0,dtx=0;
-  if(prev&&dt>0&&dt<30){drx=Math.max(0,rx-prev.rx)/dt;dtx=Math.max(0,tx-prev.tx)/dt;}
-  traffic.innerHTML='<div class="gwrt-pon-traffic-row"><span class="k">\u672c\u6b21\u8fd0\u884c</span><b class="v">\u2193 '+esc(F(rx))+' \u2191 '+esc(F(tx))+'</b></div>'
-    +'<div class="gwrt-pon-traffic-row"><span class="k">\u5b9e\u65f6\u901f\u7387</span><b class="v">\u2193 '+esc(fmtSpeed(drx))+' \u2191 '+esc(fmtSpeed(dtx))+'</b></div>';
-}
-function loadPonIdentity(){
-  rpcD('uci','get',{config:'pon'}).then(function(r){
-    var v=(r&&r.values&&r.values.pon)||{};
-    ['mode','serial','serial_hex','equipment','hw','sw','vendor','operator','onu_mac','data_mac','loid','loid_pw','ploam_pw','reg_id','omci_psk'].forEach(function(k){
-      var el=document.getElementById('gwrt_pon_id_'+k);
-      if(el)el.value=v[k]||'';
-    });
-    var sec=document.getElementById('gwrt_pon_id_no_sec');
-    if(sec)sec.checked=String(v.disable_enhanced_security||'0')==='1';
-  }).catch(function(){});
-}
-function savePonIdentity(){
-  var btn=document.getElementById('gwrtPonIdSave'),msg=document.getElementById('gwrtPonIdMsg');
-  var vals={};
-  ['mode','serial','serial_hex','equipment','hw','sw','vendor','operator','onu_mac','data_mac','loid','loid_pw','ploam_pw','reg_id','omci_psk'].forEach(function(k){
-    var el=document.getElementById('gwrt_pon_id_'+k);
-    if(el)vals[k]=el.value||'';
-  });
-  vals.disable_enhanced_security=document.getElementById('gwrt_pon_id_no_sec').checked?'1':'0';
-  if(btn)btn.disabled=true;if(msg){msg.textContent='\u4fdd\u5b58\u4e2d...';msg.style.color='';}
-  rpcMust('uci','set',{config:'pon',section:'pon',values:vals})
-  .then(function(){return rpcMust('uci','commit',{config:'pon'});})
-  .then(function(){
-    if(btn)btn.disabled=false;if(msg){msg.textContent='\u2713 \u5df2\u5199\u5165 /etc/config/pon';msg.style.color='#22c55e';}
-    setTimeout(function(){if(msg)msg.textContent='';},1500);
-  })
-  .catch(function(e){
-    if(btn)btn.disabled=false;if(msg){msg.textContent='\u4fdd\u5b58\u5931\u8d25: '+(e&&e.message||e);msg.style.color='#ef4444';}
-  });
+  var sample=portPrev[p.name]||{};
+  var totals=sample.rx==null?'--':'↓ '+F(sample.rx)+' ↑ '+F(sample.tx);
+  traffic.innerHTML='<div class="gwrt-pon-traffic-row"><span class="k">本次运行</span><b class="v">'+esc(totals)+'</b></div>'
+    +'<div class="gwrt-pon-traffic-row"><span class="k">实时速率</span><b class="v">'+esc(ponRates(sample))+'</b></div>';
 }
 function togglePonWanFields(proto){
   var ppp=proto==='pppoe',st=proto==='static';
@@ -2872,49 +3026,93 @@ function togglePonWanFields(proto){
     var el=document.getElementById(id);if(el)el.style.display=st?'':'none';
   });
 }
-function loadPonWanSettings(){
+function loadPonWanSettings(overlay){
+  var section=overlay.querySelector('.gwrt-sf-section'),btn=overlay.querySelector('#gwrtPonSave');
+  var field=function(key){return overlay.querySelector('#gwrt_pon_wan_'+key);};
+  section.hidden=btn.hidden=true;
   rpcD('uci','get',{config:'pon_wan'}).then(function(r){
-    var vals=(r&&r.values)||{},v=vals.settings||{};
-    var en=document.getElementById('gwrt_pon_wan_enabled');
-    if(en)en.checked=String(v.enabled||'0')==='1';
-    var vlan=document.getElementById('gwrt_pon_wan_vlan');if(vlan)vlan.value=v.vlan||'';
-    var proto=document.getElementById('gwrt_pon_wan_proto');if(proto)proto.value=v.proto||'dhcp';
-    var user=document.getElementById('gwrt_pon_wan_username');if(user)user.value=v.pppoe_username||'';
-    var pass=document.getElementById('gwrt_pon_wan_password');if(pass)pass.value=v.pppoe_password||'';
-    var ip=document.getElementById('gwrt_pon_wan_ipaddr');if(ip)ip.value=v.ipaddr||'';
-    var gw=document.getElementById('gwrt_pon_wan_gateway');if(gw)gw.value=v.gateway||'';
-    togglePonWanFields(proto?proto.value:'dhcp');
-  }).catch(function(){togglePonWanFields('dhcp');});
+    if(!overlay.isConnected)return;
+    var v=r&&r.values&&r.values.settings;
+    if(!v)throw new Error('PON WAN unavailable');
+    if((v.uplink&&v.uplink!=='pon0')||(v.iface&&v.iface!=='wan'))return;
+    var saved=Object.assign({enabled:'0',proto:'dhcp',netmask:'255.255.255.0'},v);
+    field('enabled').checked=saved.enabled==='1';
+    field('vlan').value=saved.vlan||'';
+    field('proto').value=saved.proto;
+    if(!field('proto').value)return;
+    field('username').value=saved.pppoe_username||'';
+    if(saved.pppoe_password)field('password').placeholder='已设置，留空保持不变';
+    delete saved.pppoe_password;
+    field('ipaddr').value=gwrtNormalizeIpv4Cidr(saved.ipaddr,saved.netmask);
+    field('gateway').value=saved.gateway||'';
+    togglePonWanFields(saved.proto);
+    var state={saved:saved,retry:false};
+    btn.onclick=function(){savePonWan(overlay,field,state);};
+    section.hidden=btn.hidden=btn.disabled=false;
+  }).catch(function(){if(overlay.isConnected)gwrtToast('PON WAN 配置无法读取','error');});
 }
-function savePonWan(){
-  var btn=document.getElementById('gwrtPonSave'),sp=document.getElementById('gwrtPonSpinner'),txt=document.getElementById('gwrtPonSaveText');
-  var enabled=document.getElementById('gwrt_pon_wan_enabled').checked;
-  var vlan=String(document.getElementById('gwrt_pon_wan_vlan').value||'').trim();
-  var proto=document.getElementById('gwrt_pon_wan_proto').value||'dhcp';
-  if(enabled&&(!/^\d+$/.test(vlan)||Number(vlan)<1||Number(vlan)>4094)){gwrtToast('\u4e1a\u52a1 VLAN \u5fc5\u987b\u5728 1-4094 \u4e4b\u95f4','error');return;}
-  var vals={enabled:enabled?'1':'0',uplink:'pon0',iface:'wan',proto:proto,vlan:vlan};
-  if(proto==='pppoe'){
-    vals.pppoe_username=document.getElementById('gwrt_pon_wan_username').value||'';
-    vals.pppoe_password=document.getElementById('gwrt_pon_wan_password').value||'';
-  }else if(proto==='static'){
-    vals.ipaddr=document.getElementById('gwrt_pon_wan_ipaddr').value||'';
-    vals.netmask='255.255.255.0';
-    vals.gateway=document.getElementById('gwrt_pon_wan_gateway').value||'';
+function savePonWan(overlay,field,state){
+  var btn=overlay.querySelector('#gwrtPonSave'),sp=overlay.querySelector('#gwrtPonSpinner'),txt=overlay.querySelector('#gwrtPonSaveText');
+  if(btn.disabled||!overlay.isConnected)return;
+  var enabled=field('enabled').checked,vlan=field('vlan').value.trim(),proto=field('proto').value;
+  if(enabled&&(!/^\d+$/.test(vlan)||Number(vlan)<1||Number(vlan)>4094)){
+    gwrtToast('业务 VLAN 必须在 1–4094 之间','error');return;
   }
-  if(btn)btn.disabled=true;if(sp)sp.style.display='inline-block';if(txt)txt.textContent='\u5e94\u7528\u4e2d...';
-  rpcMust('uci','set',{config:'pon_wan',section:'settings',values:vals})
-  .then(function(){return rpcMust('uci','commit',{config:'pon_wan'});})
-  .then(function(){return rpcMust('file','exec',{command:'/usr/libexec/pon-wan-apply',params:['apply']});})
-  .then(function(){
-    gwrtToast('\u2713 PON WAN \u5df2\u4fdd\u5b58\u5e76\u5e94\u7528','success');
-    setTimeout(function(){closePonOverlay();refresh();},700);
+  var vals={enabled:enabled?'1':'0',proto:proto,vlan:vlan};
+  if(proto==='pppoe'){
+    vals.pppoe_username=field('username').value;
+    if(field('password').value)vals.pppoe_password=field('password').value;
+  }else if(proto==='static'){
+    var ip=gwrtNormalizeIpv4Cidr(field('ipaddr').value,state.saved.netmask);
+    var gateway=field('gateway').value.trim();
+    if((enabled||ip)&&!gwrtValidIpv4Cidr(ip)){gwrtToast('请输入有效的 IPv4 地址和前缀长度','error');return;}
+    if(gateway&&!gwrtValidIpv4(gateway)){gwrtToast('请输入有效的 IPv4 网关','error');return;}
+    if(ip){
+      var parts=ip.split('/'),prefix=Number(parts[1]),mask=prefix?0xffffffff<<(32-prefix):0;
+      vals.ipaddr=parts[0];
+      vals.netmask=[24,16,8,0].map(function(n){return mask>>>n&255;}).join('.');
+    }
+    vals.gateway=gateway;
+  }
+  Object.keys(vals).forEach(function(key){
+    if(vals[key]===String(state.saved[key]||''))delete vals[key];
+  });
+  var changed=Object.keys(vals).length>0;
+  if(!changed&&!state.retry){gwrtToast('PON WAN 设置没有变化','success');return;}
+  var applying=!changed;
+  btn.disabled=true;sp.style.display='inline-block';txt.textContent='应用中…';
+  var save=changed?rpcMust('uci','set',{config:'pon_wan',section:'settings',values:vals})
+    .then(function(){return rpcMust('uci','commit',{config:'pon_wan'});})
+    .then(function(){
+      if(vals.pppoe_password){
+        field('password').value='';
+        field('password').placeholder='已设置，留空保持不变';
+        delete vals.pppoe_password;
+      }
+      Object.assign(state.saved,vals);
+      applying=state.retry=true;
+    }):Promise.resolve();
+  save.then(function(){return rpcMust('file','exec',{command:'/usr/libexec/pon-wan-apply',params:['apply']});})
+  .then(function(result){
+    if(!result||result.code==null||Number(result.code)!==0)throw new Error('服务执行失败');
+    state.retry=false;
+    if(!overlay.isConnected)return;
+    gwrtToast('✓ PON WAN 已保存并应用','success');
+    setTimeout(function(){if(overlay.isConnected){closePonOverlay();refresh();}},700);
   })
-  .catch(function(e){gwrtToast('PON WAN \u4fdd\u5b58\u5931\u8d25: '+(e&&e.message||e),'error');})
-  .then(function(){if(btn)btn.disabled=false;if(sp)sp.style.display='none';if(txt)txt.textContent='\u4fdd\u5b58\u5e76\u5e94\u7528';});
+  .catch(function(e){
+    if(!overlay.isConnected)return;
+    gwrtToast((applying?'PON WAN 已保存，应用未确认':'PON WAN 保存失败')+'（'+e.message+'）','error');
+    btn.disabled=false;
+  })
+  .finally(function(){sp.style.display='none';txt.textContent=state.retry?'重试应用':'保存并应用';});
 }
 function showPonPanel(p){
   closePonOverlay();
-  window._gwrtPonPort=p;
+  if(!p||!p.pon||(window.gwrtPonPorts||[]).indexOf(p.name)<0)return;
+  var canWan=ponHasTool('wan')&&p.name==='pon0';
+  var configUrl=ponConfigUrl(p.name);
+  var bindUrl=p.name==='pon'&&ponHasTool('zte-wan')?'/cgi-bin/luci/admin/network/zte-pon/status':'';
   var overlay=document.createElement('div');
   overlay.id='gwrtPonOverlay';
   overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);backdrop-filter:blur(4px);z-index:10000;display:flex;align-items:center;justify-content:center;animation:gwrtFadeIn .2s ease';
@@ -2922,50 +3120,79 @@ function showPonPanel(p){
   panel.className='gwrt-settings-panel gwrt-pon-panel';
   panel.innerHTML='<div class="gwrt-sf-header"><div style="display:flex;align-items:center;gap:8px;min-width:0"><span style="font-size:20px">\ud83c\udf10</span><h3 style="margin:0;font-size:16px;color:var(--text-primary)">PON \u5149\u94fe\u8def</h3><span id="gwrtPonPanelMode" class="gwrt-pon-badge">PON</span></div><button id="gwrtPonClose" class="gwrt-sf-close">\u2715</button></div>'
     +'<div id="gwrtPonPanelStatus" class="gwrt-sf-status">\u8bfb\u53d6\u4e2d...</div>'
-    +'<div id="gwrtPonOptics" class="gwrt-pon-grid"></div>'
+    +(configUrl||bindUrl?'<div class="gwrt-pon-links">'
+      +(configUrl?'<a href="'+configUrl+'" id="gwrtPonLineBtn">线路与认证 →</a>':'')
+      +(bindUrl?'<a href="'+bindUrl+'" id="gwrtPonBindBtn">WAN 绑定 →</a>':'')
+      +'</div>':'')
+    +'<div id="gwrtPonOptics"></div>'
     +'<div id="gwrtPonTraffic" class="gwrt-pon-traffic"></div>'
-    +gwrtSection('PON WAN \u4e1a\u52a1')
+    +(canWan?gwrtSection('PON WAN \u4e1a\u52a1')
     +'<div class="gwrt-sf gwrt-sf-row"><label>\u542f\u7528 PON WAN</label><label class="gwrt-switch"><input type="checkbox" id="gwrt_pon_wan_enabled"><span class="gwrt-switch-slider"></span></label></div>'
     +'<div class="gwrt-sf"><label>\u4e1a\u52a1 VLAN</label><input id="gwrt_pon_wan_vlan" type="number" min="1" max="4094" placeholder="41"></div>'
     +'<div class="gwrt-sf"><label>WAN \u534f\u8bae</label><select id="gwrt_pon_wan_proto"><option value="dhcp">DHCP \u5ba2\u6237\u7aef</option><option value="pppoe">PPPoE \u62e8\u53f7</option><option value="static">\u9759\u6001 IP</option><option value="none">\u4e0d\u914d\u7f6e\u534f\u8bae</option></select></div>'
     +'<div class="gwrt-sf" id="gwrt_pon_wan_pppoe_user" style="display:none"><label>PPPoE \u7528\u6237\u540d</label><input id="gwrt_pon_wan_username" placeholder="\u5bbd\u5e26\u8d26\u53f7"></div>'
-    +'<div class="gwrt-sf" id="gwrt_pon_wan_pppoe_pass" style="display:none"><label>PPPoE \u5bc6\u7801</label><input id="gwrt_pon_wan_password" type="password" placeholder="\u5bbd\u5e26\u5bc6\u7801"></div>'
+    +'<div class="gwrt-sf" id="gwrt_pon_wan_pppoe_pass" style="display:none"><label>PPPoE \u5bc6\u7801</label><input id="gwrt_pon_wan_password" type="password" autocomplete="new-password" placeholder="\u5bbd\u5e26\u5bc6\u7801"></div>'
     +'<div class="gwrt-sf" id="gwrt_pon_wan_static_ip" style="display:none"><label>IPv4 / CIDR</label><input id="gwrt_pon_wan_ipaddr" placeholder="10.0.0.2/24"></div>'
     +'<div class="gwrt-sf" id="gwrt_pon_wan_static_gw" style="display:none"><label>\u7f51\u5173</label><input id="gwrt_pon_wan_gateway" placeholder="10.0.0.1"></div>'
-    +'<div class="gwrt-pon-note">\u542f\u7528\u540e\u4f1a\u521b\u5efa <code>pon0.&lt;VLAN&gt;</code> \u5e76\u7ed1\u5b9a\u5230 <code>wan</code> \u63a5\u53e3\uff1b\u5173\u95ed\u540e\u6062\u590d pon0 \u76f4\u8fde\u3002\u5e94\u7528\u65f6\u4f1a\u91cd\u8f7d network/firewall\uff0cWAN \u53ef\u80fd\u77ed\u6682\u4e2d\u65ad\u3002</div>'
-    +'<div class="gwrt-pon-links"><a href="#" id="gwrtPonLineBtn">\u7ebf\u8def\u6a21\u5f0f / SN / LOID \u8bbe\u7f6e \u2192</a></div>'
-    +gwrtSectionEnd()
-    +'<div class="gwrt-sf-footer"><button id="gwrtPonCancel" class="gwrt-sf-btn gwrt-sf-btn-cancel">\u53d6\u6d88</button><button id="gwrtPonSave" class="gwrt-sf-btn gwrt-sf-btn-save"><span id="gwrtPonSpinner" style="display:none" class="gwrt-spinner"></span><span id="gwrtPonSaveText">\u4fdd\u5b58\u5e76\u5e94\u7528</span></button></div>';
+    +'<div class="gwrt-pon-note">启用后将 '+esc(p.name)+'.&lt;VLAN&gt; 绑定到 WAN，关闭后恢复直连。应用时会重载网络。</div>'
+    +gwrtSectionEnd():'')
+    +'<div class="gwrt-sf-footer"><button id="gwrtPonCancel" class="gwrt-sf-btn gwrt-sf-btn-cancel">关闭</button>'
+    +(canWan?'<button id="gwrtPonSave" disabled class="gwrt-sf-btn gwrt-sf-btn-save"><span id="gwrtPonSpinner" style="display:none" class="gwrt-spinner"></span><span id="gwrtPonSaveText">保存并应用</span></button>':'')+'</div>';
   overlay.appendChild(panel);document.body.appendChild(overlay);
   document.getElementById('gwrtPonClose').onclick=closePonOverlay;
   document.getElementById('gwrtPonCancel').onclick=closePonOverlay;
   overlay.onclick=function(e){if(e.target===overlay)closePonOverlay();};
-  document.getElementById('gwrtPonSave').onclick=savePonWan;
-  document.getElementById('gwrtPonLineBtn').onclick=function(e){
-    e.preventDefault();closePonOverlay();
-    setTimeout(function(){gwrtOpenModal('/cgi-bin/luci/admin/network/pon/config','PON \u7ebf\u8def\u8bbe\u7f6e');},220);
-  };
-  var proto=document.getElementById('gwrt_pon_wan_proto');
-  if(proto)proto.onchange=function(){togglePonWanFields(this.value);};
-  renderPonPanel();
-  loadPonWanSettings();
-  fetchPonStatus(true).then(renderPonPanel);
-  window._gwrtPonPanelTimer=setInterval(function(){fetchPonStatus(true).then(renderPonPanel);},10000);
+  if(canWan){
+    document.getElementById('gwrt_pon_wan_proto').onchange=function(){togglePonWanFields(this.value);};
+    loadPonWanSettings(overlay);
+  }
+  panel.querySelectorAll('.gwrt-pon-links a').forEach(function(link){
+    link.onclick=function(e){
+      e.preventDefault();
+      closePonOverlay();
+      gwrtOpenModal(link.getAttribute('href'),link.id==='gwrtPonBindBtn'?'PON 业务与 WAN 绑定':'PON 线路与认证');
+    };
+  });
+  function poll(){
+    if(!overlay.isConnected)return;
+    fetchPonStatus(p.name).then(function(sample){
+      if(!overlay.isConnected)return;
+      var extra=sample&&!sample.detail?ponInfo(p.name):Promise.resolve(sample&&sample.detail);
+      return extra.then(function(detail){
+        if(overlay.isConnected)renderPonPanel(p,sample,detail);
+      });
+    }).finally(function(){
+      if(overlay.isConnected)window._gwrtPonPanelTimer=setTimeout(poll,10000);
+    });
+  }
+  poll();
 }
 function closePonOverlay(){
-  if(window._gwrtPonPanelTimer){clearInterval(window._gwrtPonPanelTimer);window._gwrtPonPanelTimer=null;}
+  if(window._gwrtPonPanelTimer){clearTimeout(window._gwrtPonPanelTimer);window._gwrtPonPanelTimer=null;}
   var overlay=document.getElementById('gwrtPonOverlay');
-  if(overlay){overlay.style.opacity='0';setTimeout(function(){if(overlay.parentNode)overlay.parentNode.removeChild(overlay);},200);}
+  if(overlay)overlay.remove();
 }
+/* /GWRT:PON */
 function renderPortStrip(states,ports){
   var el=document.getElementById("gwrtPortStrip");
   if(!el)return;
   var now=Date.now();
   ports=ports||ethPortEntries(null,states,window._gwrtWanDevices);
   if(!ports.length){el.innerHTML='<div class="net-empty">\u6682\u65e0\u7f51\u53e3\u72b6\u6001</div>';return;}
-  var ponPorts=[], wanPorts=[], lanPorts=[];
-  ports.forEach(function(p){p.pon?ponPorts.push(p):(p.role==="wan"?wanPorts.push(p):lanPorts.push(p));});
+  var wanPorts=[], lanPorts=[];
+  /* GWRT:PON */
+  var ponPorts=[];
+  /* /GWRT:PON */
+  ports.forEach(function(p){
+    /* GWRT:PON */
+    if(p.pon){ponPorts.push(p);return;}
+    /* /GWRT:PON */
+    (p.role==="wan"?wanPorts:lanPorts).push(p);
+  });
   function phtml(p,pi){
+    /* GWRT:PON */
+    if(p.pon)return ponCardHtml(p,states[p.name]||{});
+    /* /GWRT:PON */
     var isWifi=p.role==="wifi", names=isWifi&&p.ifnames&&p.ifnames.length?p.ifnames:[p.name];
     var st=states[names[0]]||{}, up=isWifi?p.wifiUp!==false:!!st.carrier;
     var sp;
@@ -3034,18 +3261,31 @@ function renderPortStrip(states,ports){
   function portGroup(role,items,weight){
     if(!items.length)return '';
     return '<div class="gwrt-port-group group-'+role+'" role="group" aria-label="'+role.toUpperCase()+'" style="--gwrt-port-count:'+items.length+';--gwrt-group-weight:'+(items.length*weight)+'">'
-      +items.map(function(p,i){return p.pon?ponCardHtml(p,states[p.name]||{}):phtml(p,i);}).join('')+'</div>';
+      +items.map(phtml).join('')+'</div>';
   }
-  html+=portGroup('wan',ponPorts.concat(wanPorts),1.12);
+  /* GWRT:PON */
+  wanPorts=ponPorts.concat(wanPorts);
+  /* /GWRT:PON */
+  html+=portGroup('wan',wanPorts,1.12);
   html+=portGroup('lan',lanOnly,1);
   html+=portGroup('wifi',wifiOnly,1);
   el.classList.toggle('is-compact',ports.length<=4);
   el.style.setProperty('--gwrt-strip-max',(ports.length*168+24)+'px');
   el.innerHTML=html;
-  window._gwrtPorts=ponPorts.concat(wanPorts).concat(lanOnly).concat(wifiOnly);
+  window._gwrtPorts=wanPorts.concat(lanOnly,wifiOnly);
   window._gwrtStripLanOrder=lanOnly.map(function(p){return p.name;});
   window._gwrtStripWifiOrder=wifiOnly.map(function(p){return p.name;});
-  function openPort(target){var d=target&&target.closest&&target.closest(".gwrt-port");if(!d)return;var name=d.getAttribute("data-gwrt-port-name"),r=d.getAttribute("data-gwrt-port-role");var p=(window._gwrtPorts||[]).filter(function(item){return item&&item.name===name;})[0];if(!p||!r)return;if(p.pon){showPonPanel(p);return;}showPortSettings(p,r);}
+  function openPort(target){
+    var d=target&&target.closest&&target.closest(".gwrt-port");
+    if(!d)return;
+    var name=d.getAttribute("data-gwrt-port-name"),r=d.getAttribute("data-gwrt-port-role");
+    var p=(window._gwrtPorts||[]).filter(function(item){return item&&item.name===name;})[0];
+    if(!p||!r)return;
+    /* GWRT:PON */
+    if(p.pon){showPonPanel(p);return;}
+    /* /GWRT:PON */
+    showPortSettings(p,r);
+  }
   el.onclick=function(e){openPort(e.target);};
   el.onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();openPort(e.target);}};
 }
@@ -3059,16 +3299,29 @@ function refreshPorts(){
     rpcCached('wanDeviceConfig',60000,'uci','get',{config:'network',section:'wan',option:'device'})
   ]).then(function(r){
     var eth=ethPortEntries(r[0]);
+    /* GWRT:PON */
+    var optical=window.gwrtPonPorts||[];
+    function presentPort(p){
+      return !/^pon\d*(?:\.|$)/i.test(p.name)||optical.indexOf(p.name)>=0;
+    }
+    eth=eth.filter(presentPort);
+    optical.forEach(function(name){gwrtEnsurePort(eth,name,'wan');});
+    /* /GWRT:PON */
     var lanInfo=r[2]||{},wanInfo=r[3]||{};
     var lanDevice=gwrtNetDeviceName(lanInfo.l3_device)||gwrtNetDeviceName(lanInfo.device)||gwrtNetDeviceName(r[4]&&r[4].value)||'br-lan';
     var wanDevice=gwrtResolveWanDevice(eth,[wanInfo.device,wanInfo.l3_device,r[5]&&r[5].value]);
     window._gwrtLanBridgeDevice=lanDevice;
     window._gwrtWanDevice=wanDevice;
+    /* GWRT:PON */
+    if(wanDevice&&!presentPort({name:wanDevice}))wanDevice='';
+    /* /GWRT:PON */
     if(wanDevice)gwrtApplyWanPort(eth,wanDevice);
     if(!/^br-/i.test(lanDevice))gwrtEnsurePort(eth,lanDevice,'lan');
     return rpcCached('lanBridgeStatus:'+lanDevice,15000,'network.device','status',{name:lanDevice}).then(function(bridge){
     var ports=eth.concat(bridgeLanPortEntries(bridge,eth),wifiPortEntries(r[1]));
-    var hasPon=ports.some(function(p){return p.pon;});
+    /* GWRT:PON */
+    ports=ports.filter(presentPort);
+    /* /GWRT:PON */
 
     var wifiMacMap={},staMap={};
     return Promise.all(ports.map(function(p){
@@ -3085,8 +3338,11 @@ function refreshPorts(){
       window._gwrtWifiStaMap=staMap;
       var devNames=[];
       ports.forEach(function(p){(p.role==='wifi'&&p.ifnames&&p.ifnames.length?p.ifnames:[p.name]).forEach(function(name){if(devNames.indexOf(name)<0)devNames.push(name);});});
-      return Promise.all(devNames.map(function(name){return rpcD('network.device','status',{name:name});}).concat([hasPon?fetchPonStatus(false):Promise.resolve(null)])).then(function(list){
-        list.pop();
+      var requests=devNames.map(function(name){return rpcD('network.device','status',{name:name});});
+      /* GWRT:PON */
+      requests=requests.concat(optical.map(fetchPonStatus));
+      /* /GWRT:PON */
+      return Promise.all(requests).then(function(list){
         var states={};
         devNames.forEach(function(name,i){states[name]=list[i]||{};});
         var livePorts=ports.filter(function(p){return !p.external||networkDevicePresent(states[p.name]);});
@@ -3632,49 +3888,139 @@ function totalCellHtml(d){
   if(rx<=0&&tx<=0&&Number(d.total||0)>0)return '<span class="gwrt-total-split is-combined">'+F(d.total)+'</span>';
   return '<span class="gwrt-total-split"><span class="down" title="累计下行">\u2193 '+F(rx)+'</span><span class="up" title="累计上行">\u2191 '+F(tx)+'</span></span>';
 }
-function renderDhcp(leases,bdev,bOnline,oafUsers,hostHints){
-  var el=document.getElementById('gwrtDhcpLeases');
-  if(!el)return;
-  window._gwrtDhcpArgs={leases:leases,bdev:bdev,bOnline:bOnline,oafUsers:oafUsers,hostHints:hostHints};
-  var devs=mergeDevices(leases,bdev,bOnline,oafUsers,hostHints);
-  var total=devs.length;
-  devs=devs.filter(function(d){
-    if(d.online)return true;
-    return devOfflineSec(d)<GWRT_DHCP_OFFLINE_HIDE_SEC;
+function updateDeviceTrafficPeriod(table,period){
+  var stats=window._gwrtTrafficDeviceStats||{};
+  table.querySelectorAll('[data-gwrt-traffic-label],.gwrt-dhcp-traffic .gwrt-dhcp-cell-label').forEach(function(label){
+    label.textContent=period==='recent'?'7日流量':'当日流量';
   });
-  var TH='style="text-align:left;padding:8px 12px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-tertiary);border-bottom:1px solid var(--border-primary);white-space:nowrap"';
-  var TD='style="padding:8px 12px;border-bottom:1px solid var(--border-primary);font-family:var(--font-mono);font-size:.85rem;vertical-align:middle;white-space:nowrap"';
+  table.querySelectorAll('[data-gwrt-device-value="traffic"]').forEach(function(cell){
+    var record=stats[cell.parentElement.dataset.deviceMac];
+    var bytes=record&&record.observed_days&&record[period];
+    var value=cell.lastElementChild;
+    if(!bytes){
+      cell.dataset.value='';
+      value.textContent='—';
+      cell.title='该周期暂无采样';
+      return;
+    }
+    var total=gwrtTrafficBytes(bytes);
+    cell.dataset.value=total;
+    value.textContent=F(total);
+    cell.title=period==='recent'?'最近 7 日（含当日），已有 '+record.observed_days+' 日采样记录':'当日流量';
+  });
+}
+function sortDeviceRows(table){
+  var key=gwrtDeviceSort.key,factor=gwrtDeviceSort.dir;
+  var direction=factor<0?'descending':'ascending';
+  table.tHead.querySelectorAll('[data-gwrt-sort-column]').forEach(function(header){
+    if(header.dataset.gwrtSortColumn===key)header.setAttribute('aria-sort',direction);
+    else header.removeAttribute('aria-sort');
+  });
+  document.querySelectorAll('.gwrt-dhcp-sort-compact [data-gwrt-device-sort]').forEach(function(button){
+    if(button.dataset.gwrtDeviceSort===key)button.dataset.sortDirection=direction;
+    else delete button.dataset.sortDirection;
+  });
+
+  var body=table.tBodies[0],selector='[data-gwrt-device-value="'+key+'"]';
+  var focused=document.activeElement;
+  var rows=Array.from(body.querySelectorAll('tr[data-device-mac]'),function(row){
+    return {row:row,value:row.querySelector(selector).dataset.value};
+  });
+  rows.sort(function(a,b){
+    if(a.value==='')return b.value===''?0:1;
+    if(b.value==='')return -1;
+    return (Number(a.value)-Number(b.value))*factor;
+  }).forEach(function(item){
+    if(typeof body.moveBefore==='function')body.moveBefore(item.row,null);
+    else body.appendChild(item.row);
+  });
+  if(body.contains(focused)&&document.activeElement!==focused)focused.focus({preventScroll:true});
+}
+function deviceTrafficPeriod(){
+  return document.getElementById('gwrtDevicePeriodRecent').checked?'recent':'today';
+}
+function setupDeviceTable(){
+  var table=document.getElementById('gwrtDeviceTrafficTable');
+  if(!table)return;
+  var status=document.getElementById('gwrtDeviceSortStatus');
+  function sortBy(button){
+    var key=button.dataset.gwrtDeviceSort;
+    var dir=gwrtDeviceSort.key===key?-gwrtDeviceSort.dir:1;
+    gwrtDeviceSort={key:key,dir:dir};
+    sortDeviceRows(table);
+    status.textContent=(key==='sessions'?'会话数':'流量')+(dir<0?'从高到低':'从低到高');
+  }
+  table.addEventListener('command',function(event){
+    if(event.command==='--sort')sortBy(event.source);
+  });
+  if(!('commandForElement' in HTMLButtonElement.prototype)){
+    document.querySelectorAll('[data-gwrt-device-sort]').forEach(function(button){
+      button.addEventListener('click',function(){sortBy(button);});
+    });
+  }
+  document.querySelector('.gwrt-dhcp-period').addEventListener('change',function(){
+    var period=deviceTrafficPeriod();
+    updateDeviceTrafficPeriod(table,period);
+    if(gwrtDeviceSort.key==='traffic')sortDeviceRows(table);
+    status.textContent=period==='today'?'已显示当日流量':'已显示7日流量';
+  });
+}
+function deviceTableCell(label,content,attributes){
+  return '<td role="cell"'+(attributes?' '+attributes:'')+'>'
+    +'<span class="gwrt-dhcp-cell-label">'+label+'</span>'+content+'</td>';
+}
+function renderDhcp(leases,bdev,bOnline,oafUsers,hostHints){
+  var body=document.getElementById('gwrtDhcpLeases');
+  if(!body)return;
+  var active=document.activeElement;
+  var focusedRow=body.contains(active)&&active.closest('tr[data-device-key]');
+  var focusClass=focusedRow&&Array.from(active.classList).find(function(name){
+    return /^gwrt-(?:device-alias-host|dhcp-(?:wake|limit|blacklist))$/.test(name);
+  });
+  window._gwrtDhcpArgs={leases:leases,bdev:bdev,bOnline:bOnline,oafUsers:oafUsers,hostHints:hostHints};
+  var devs=mergeDevices(leases,bdev,bOnline,oafUsers,hostHints).filter(function(d){
+    return d.online||devOfflineSec(d)<GWRT_DHCP_OFFLINE_HIDE_SEC;
+  });
   var rows=devs.map(function(d){
     var status=d.online?'<span class="gwrt-client-status is-online"><i></i>在线</span>':'<span class="gwrt-client-status is-offline"><i></i>离线</span>';
-    var vk=devViaKind(d),vl=devViaLabel(d);
-    var via=vk==='wifi'?'<span style="color:var(--accent-purple)">'+esc(vl)+'</span>':(vk==='lan'?'<span style="color:var(--accent-cyan)">'+esc(vl)+'</span>':esc(vl));
+    var kind=devViaKind(d),vl=devViaLabel(d),via=esc(vl);
+    if(kind==='wifi'||kind==='lan')via='<span class="gwrt-via-'+kind+'">'+via+'</span>';
     var name=devDisplayName(d),hostNameBtn=gwrtAliasHostNameButton(d);
-    var mac=d.mac||'';
-    var cs=devConnectSec(d);
-    var connT=cs>=0?fmtDur(cs):'-';
-    var actionKey=devKey(d),canWake=/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(normMac(mac)),canLimit=gwrtIpLiteral(d.ip),limited=isEqosLimited(d),blacklistMac=gwrtBlacklistMac(mac),canBlacklist=gwrtMacBlacklistReady&&!!blacklistMac,blacklisted=canBlacklist&&!!gwrtMacBlacklistSections[blacklistMac];
-    return '<tr class="'+(d.online?'is-online':'is-offline')+'"><td '+TD+'><span class="dev-host-cell">'+devLogo(name,gwrtDeviceAliasLookupKey(d))+' '+hostNameBtn+'</span></td>'
-      +'<td '+TD+'>'+status+'</td>'
-      +'<td '+TD+'>'+dhcpIpHtml(d)+'</td>'
-      +'<td '+TD+'><span class="gwrt-dhcp-mac" title="'+esc(d.mac||'-')+'">'+esc(shortMac(d.mac))+'</span></td>'
-      +'<td '+TD+'>'+via+'</td>'
-      +'<td '+TD+'>'+signalCellHtml(d)+'</td>'
-      +'<td '+TD+'>'+rateCellHtml(d)+'</td>'
-      +'<td '+TD+'>'+totalCellHtml(d)+'</td>'
-      +'<td '+TD+'>'+connT+'</td>'
-      +'<td '+TD+'><div class="gwrt-dhcp-actions" data-gwrt-device-key="'+esc(actionKey)+'">'
+    var mac=d.mac||'',macKey=normMac(mac);
+    var sessionCount=deviceSessionCount(d);
+    var canWake=/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(macKey);
+    var canLimit=gwrtIpLiteral(d.ip),limited=isEqosLimited(d);
+    var blacklistMac=gwrtBlacklistMac(mac),canBlacklist=gwrtMacBlacklistReady&&!!blacklistMac;
+    var blacklisted=canBlacklist&&!!gwrtMacBlacklistSections[blacklistMac];
+    var actions='<div class="gwrt-dhcp-actions" data-gwrt-device-key="'+esc(devKey(d))+'">'
       +'<button type="button" class="gwrt-dhcp-action gwrt-dhcp-wake"'+(canWake?'':' disabled')+' title="'+(canWake?'发送网络唤醒包':'无有效 MAC 地址')+'">唤醒</button>'
       +'<button type="button" class="gwrt-dhcp-action gwrt-dhcp-limit'+(limited?' is-active':'')+'"'+(canLimit?'':' disabled')+' title="'+(canLimit?'打开设备限速':'设备无有效 IPv4 地址')+'">'+(limited?'限速中':'限速')+'</button>'
       +(canBlacklist?'<a href="#" class="gwrt-dhcp-action gwrt-dhcp-blacklist'+(blacklisted?' is-blocked':'')+'">'+(blacklisted?'解除拉黑':'拉黑')+'</a>':'')
-      +'</div></td></tr>';
+      +'</div>';
+    return '<tr role="row" class="'+(d.online?'is-online':'is-offline')+'" data-device-mac="'+esc(macKey)+'" data-device-key="'+esc(devKey(d))+'">'
+      +'<th role="rowheader" scope="row" class="gwrt-dhcp-device"><span class="dev-host-cell">'+devLogo(name,gwrtDeviceAliasLookupKey(d))+' '+hostNameBtn+'</span>'
+      +'<span class="gwrt-dhcp-identity">'+status+'<span class="gwrt-dhcp-mac">'+esc(mac||'—')+'</span></span></th>'
+      +deviceTableCell('IP',dhcpIpHtml(d),'class="gwrt-dhcp-address"')
+      +deviceTableCell('接入 / 信号','<span>'+via+'</span>'+signalCellHtml(d),'class="gwrt-dhcp-connection"')
+      +deviceTableCell('速率',rateCellHtml(d))
+      +deviceTableCell('累计',totalCellHtml(d))
+      +deviceTableCell('在线时长',fmtDur(devConnectSec(d)),'class="gwrt-dhcp-duration"')
+      +deviceTableCell('流量','<span>—</span>','class="gwrt-dhcp-traffic" data-gwrt-device-value="traffic"')
+      +deviceTableCell('会话',sessionCount,'class="gwrt-dhcp-sessions" data-gwrt-device-value="sessions" data-value="'+sessionCount+'" title="当前跟踪的 IPv4/IPv6 会话，IPv6 按邻居 MAC 归属"')
+      +deviceTableCell('操作',actions,'class="gwrt-dhcp-operations"')
+      +'</tr>';
   }).join('');
-  el.innerHTML='<div class="gwrt-dhcp-wrap" style="overflow-x:auto"><table class="gwrt-dhcp-table" style="width:100%;min-width:1140px;border-collapse:collapse">'
-    +'<thead><tr><th '+TH+'>主机</th><th '+TH+'>状态</th><th '+TH+'>IP</th><th '+TH+'>MAC</th><th '+TH+'>接入</th><th '+TH+'>信号</th><th '+TH+'>速率 \u2193 / \u2191</th><th '+TH+'>累计 \u2193 / \u2191</th><th '+TH+'>在线时长</th><th '+TH+'>操作</th></tr></thead>'
-    +'<tbody>'+(rows||'<tr><td '+TD+' colspan="10">暂无接入设备</td></tr>')+'</tbody></table></div>'
-    +'<div class="gwrt-dhcp-collapsed">已折叠 · '+devs.length+'/'+total+'</div>';
-  setupDeviceAliasUi(el);
-  setupDhcpActions(el,devs);
-  updateLeasesFoldUi();
+  body.innerHTML=rows||'<tr role="row" class="gwrt-dhcp-empty"><td role="cell" colspan="9">暂无接入设备</td></tr>';
+  var table=body.parentElement;
+  updateDeviceTrafficPeriod(table,deviceTrafficPeriod());
+  sortDeviceRows(table);
+  setupDeviceAliasUi(body);
+  setupDhcpActions(body,devs);
+  if(focusClass){
+    var replacement=Array.from(body.rows).find(function(row){return row.dataset.deviceKey===focusedRow.dataset.deviceKey;});
+    var button=replacement&&replacement.querySelector('.'+focusClass);
+    if(button)button.focus({preventScroll:true});
+  }
 }
 
 /* The router owns sampling and aggregate accounting. Local cache also paints
@@ -3682,7 +4028,7 @@ function renderDhcp(leases,bdev,bOnline,oafUsers,hostHints){
 var gwrtWanTraffic=null;
 function wanNumber(n){return n!==null&&n!==undefined&&isFinite(Number(n))&&Number(n)>=0;}
 function wanFamilyPoint(p){return p&&wanNumber(p.up)&&wanNumber(p.down)?Number(p.up)+Number(p.down):null;}
-function wanTrafficValid(d){return d&&(d.version===1||d.version===2||d.version===3)&&d.families&&wanNumber(d.total)&&Array.isArray(d.history);}
+function wanTrafficValid(d){return d&&(d.version===1||d.version===2||d.version===3||d.version===4)&&d.families&&wanNumber(d.total)&&Array.isArray(d.history);}
 function gwrtWanTrafficSave(){
   try{if(gwrtWanTraffic)localStorage.setItem('gwrt_wan_traffic_v2',JSON.stringify(gwrtWanTraffic));}catch(e){}
 }
@@ -3691,10 +4037,14 @@ function gwrtWanTrafficLoad(){
 }
 function renderWanTraffic(){
   var d=gwrtWanTraffic,fresh=!!(d&&d.ok&&Math.abs(Date.now()/1000-Number(d.sampled))<=20);
+  var totalOnly=d&&d.unclassified&&d.unclassified.available;
+  S('gwrtWanMainLabel',totalOnly?'合计':'IPv4');
+  var row6=document.getElementById('gwrtWan6Row');
+  if(row6)row6.hidden=!!totalOnly;
   var status=document.getElementById('gwrtWanSampleState');
   if(status){status.textContent=d?(fresh?'':'稍早数据'):'采样中';status.title=d?'最近有效采样：'+new Date(Number(d.sampled)*1000).toLocaleString():'等待后台采样';}
   ['ipv4','ipv6'].forEach(function(f){
-    var n=f==='ipv4'?'4':'6',v=d&&d.families[f],known=v&&wanNumber(v.total);
+    var n=f==='ipv4'?'4':'6',v=totalOnly&&f==='ipv4'?d.unclassified:d&&d.families[f],known=v&&wanNumber(v.total);
     S('gwrtWan'+n+'Up',v&&v.available&&wanNumber(v.up)?fmtSpeed(Number(v.up)):'-');
     S('gwrtWan'+n+'Down',v&&v.available&&wanNumber(v.down)?fmtSpeed(Number(v.down)):'-');
     S('gwrtWan'+n+'Total',known?F(Number(v.total)):'-');
@@ -3706,9 +4056,9 @@ function renderWanTrend(){
   var el=document.getElementById('gwrtWanTrend');if(!el)return;
   var h=gwrtWanTraffic&&gwrtWanTraffic.history||[];
   h=h.filter(function(p){return p&&wanNumber(p.t);}).slice(-60);
-  if(!h.length){el.innerHTML='<span class="gwrt-wan-trend-empty">等待双栈流量采样…</span>';return;}
+  if(!h.length){el.innerHTML='<span class="gwrt-wan-trend-empty">等待 WAN 流量采样…</span>';return;}
   var max=1,w=el.clientWidth||320,hh=el.clientHeight||46,first=Number(h[0].t),last=Number(h[h.length-1].t),span=Math.max(1000,last-first);
-  h.forEach(function(p){['ipv4','ipv6'].forEach(function(f){max=Math.max(max,wanFamilyPoint(p[f])||0);});});
+  h.forEach(function(p){['ipv4','ipv6','total'].forEach(function(f){max=Math.max(max,wanFamilyPoint(p[f])||0);});});
   function path(f){
     var prev=null,out='';
     h.forEach(function(p){
@@ -3723,17 +4073,38 @@ function renderWanTrend(){
   el.innerHTML='<svg class="gwrt-wan-trend-svg" viewBox="0 0 '+w+' '+hh+'" preserveAspectRatio="none" aria-hidden="true">'
     +'<path d="M0,'+(hh/2)+' H'+w+' M0,'+(hh-1)+' H'+w+'" class="gwrt-wan-trend-grid"/>'
     +'<path data-family="ipv4" d="'+path('ipv4')+'" class="gwrt-wan-line gwrt-wan-line-ipv4"/>'
-    +'<path data-family="ipv6" d="'+path('ipv6')+'" class="gwrt-wan-line gwrt-wan-line-ipv6"/></svg>'
+    +'<path data-family="ipv6" d="'+path('ipv6')+'" class="gwrt-wan-line gwrt-wan-line-ipv6"/>'
+    +'<path data-family="total" d="'+path('total')+'" class="gwrt-wan-line gwrt-wan-line-total"/></svg>'
     +'<span class="gwrt-wan-trend-tip"></span>';
   var svg=el.querySelector('svg'),tip=el.querySelector('.gwrt-wan-trend-tip');
   if(svg&&tip){
     svg.addEventListener('mousemove',function(e){
       var r=svg.getBoundingClientRect(),x=e.clientX-r.left,t=first+x/Math.max(1,r.width)*span,nearest=h[0];
       h.forEach(function(p){if(Math.abs(Number(p.t)-t)<Math.abs(Number(nearest.t)-t))nearest=p;});
-      tip.textContent=['ipv4','ipv6'].map(function(f){var p=nearest[f];return (f==='ipv4'?'IPv4':'IPv6')+' ↑'+(p&&wanNumber(p.up)?fmtSpeed(Number(p.up)):'-')+' ↓'+(p&&wanNumber(p.down)?fmtSpeed(Number(p.down)):'-');}).join(' · ');
+      tip.textContent=[['ipv4','IPv4'],['ipv6','IPv6'],['total','网口未分类']].map(function(entry){var p=nearest[entry[0]];return entry[1]+' ↑'+(p&&wanNumber(p.up)?fmtSpeed(Number(p.up)):'-')+' ↓'+(p&&wanNumber(p.down)?fmtSpeed(Number(p.down)):'-');}).join(' · ');
       tip.style.opacity='1';
     });
     svg.addEventListener('mouseleave',function(){tip.style.opacity='0';});
+  }
+}
+function renderNatStatus(result){
+  var row=document.getElementById('gwrtNatRow'),value=document.getElementById('gwrtNat1');
+  if(!row||!value)return;
+  var data=null;
+  try{data=JSON.parse(String((result&&result.stdout)||''));}catch(e){data=null;}
+  var state=data&&data.state||'unknown';
+  if(state==='enabled'){
+    value.textContent=data.ipv4?'NAT1 规则已启用':'IPv6 规则已启用';
+    row.setAttribute('data-state','ok');
+    value.title='WAN Full Cone 规则已应用。最终 NAT 类型还受上级网络影响';
+  }else if(state==='available'){
+    value.textContent='可用未启用';
+    row.setAttribute('data-state','warn');
+    value.title='Full Cone NAT 内核组件存在，当前 WAN 规则未启用';
+  }else{
+    value.textContent='未检测';
+    row.setAttribute('data-state','unknown');
+    value.title='当前系统无法读取 Full Cone NAT 状态';
   }
 }
 function updateWanTraffic(result){
@@ -3747,7 +4118,9 @@ function updateWanTraffic(result){
     }
     gwrtWanTraffic=d;
   }else if(gwrtWanTraffic)gwrtWanTraffic.ok=false;
+  window._gwrtTrafficDeviceStats=d&&d.devices||{};
   gwrtWanTrafficSave();renderWanTraffic();
+  if(window._gwrtDhcpArgs){var a=window._gwrtDhcpArgs;renderDhcp(a.leases,a.bdev,a.bOnline,a.oafUsers,a.hostHints);}
 }
 var gwrtOtaChecked=false;
 var gwrtOtaChecking=false;
@@ -3774,6 +4147,32 @@ function gwrtCpuStatFallback(){
   }).catch(function(){return null;});
 }
 
+var gwrtChipAt=0;
+function loadStorageChip(){
+  if(!document.getElementById('gwrtChipRow'))return;
+  var now=Date.now();
+  if(gwrtChipAt&&now-gwrtChipAt<300000)return;
+  gwrtChipAt=now;
+  rpcD('file','exec',{command:'/usr/libexec/route-tool-storage-info'}).then(function(r){
+    if(!r||r.__rpcError!==undefined||!r.stdout)return;
+    var d;
+    try{d=JSON.parse(String(r.stdout).trim());}catch(e){return;}
+    var row=document.getElementById('gwrtChipRow');
+    if(!d||!d.type){if(row)row.hidden=true;return;}
+    var txt=document.getElementById('gwrtChipText');
+    var sub=document.getElementById('gwrtChipSub');
+    if(!row||!txt||!sub)return;
+    var brand=d.brand_cn||d.brand||'';
+    txt.textContent=(d.type_cn||d.type||'')+(brand?' ('+brand+')':'');
+    var extra='';
+    if(d.type==='emmc'||d.type==='ufs')extra=d.life_text||'';
+    else extra=d.bad_text||(d.bad_blocks!=null?'坏块 '+d.bad_blocks:'');
+    sub.textContent=extra;
+    row.title=[d.model||'',d.size||''].filter(Boolean).join(' · ');
+    row.hidden=false;
+  }).catch(function(){});
+}
+
 function refresh(){
   if(refreshInFlight)return refreshInFlight;
   var portsPromise=refreshPorts();
@@ -3794,9 +4193,10 @@ function refresh(){
     rpcD('file','read',{path:'/sys/kernel/debug/qca-nss-drv/stats/ipv6'}),
     topoBridgePorts(),
     rpcD('file','exec',{command:'/usr/libexec/gwrt-accelinfo',params:[]}),
+    rpcCached('natStatus',30000,'file','exec',{command:'/usr/libexec/gwrt-nat-status',params:[]}),
     rpcD('file','exec',{command:'/usr/libexec/gwrt-traffic-daily',params:['read']})
   ]).then(function(r){
-    var board=r[0]||{},si=r[1]||{},cu=r[2]||{},ti=r[3]||{},nd=r[4]||{},dl=r[5]||{},hh=r[6]||{},bp=r[7]||{},bx=r[8]||{},ou=r[9]||{},bc=r[10]||{},cf=r[11]||{},nss4=r[12]||{},nss6=r[13]||{},topoPorts=r[14]||{},accelRpc=r[15]||{},trafficRpc=r[16]||{},clientsMap=gwrtClientsCache.map||{};
+    var board=r[0]||{},si=r[1]||{},cu=r[2]||{},ti=r[3]||{},nd=r[4]||{},dl=r[5]||{},hh=r[6]||{},bp=r[7]||{},bx=r[8]||{},ou=r[9]||{},bc=r[10]||{},cf=r[11]||{},nss4=r[12]||{},nss6=r[13]||{},topoPorts=r[14]||{},accelRpc=r[15]||{},natRpc=r[16]||{},trafficRpc=r[17]||{},clientsMap=gwrtClientsCache.map||{};
     window._gwrtClientsMap=clientsMap;
     window._gwrtTopoBridgePorts=topoPorts;
     var prevModel=window._gwrtBoardModel;
@@ -3851,73 +4251,79 @@ function refresh(){
       S('gwrtCpu','-');setUsageBar('gwrtCpuBar',0);
       if(!window._gwrtCpuFallbackBusy){window._gwrtCpuFallbackBusy=1;gwrtCpuStatFallback().then(function(p){window._gwrtCpuFallbackBusy=0;if(p!==null){S('gwrtCpu',p+'%');setUsageBar('gwrtCpuBar',p);}});}
     }
-    /* CPU 频率：优先 cpufreq，其次 clk_summary（armpll / apcs_alias0_core_clk 等） */
-    var freqHz=parseInt(cf.stdout,10)||0;
-    if(!(freqHz>0)){
-      String((cf&&cf.stdout)||'').split('\n').forEach(function(l){
-        if(freqHz>0)return;
-        var mm=l.match(/^\s*armpll\s+.*?(\d{6,})/)||l.match(/^\s*apcs_alias0_core_clk\s+.*?(\d{6,})/);
-        if(!mm){var cm2=l.match(/^\s*([\w,.\-]*(?:core_clk|cpu_clk|cpuclk|cpu_clock)[\w,.\-]*)\s+.*?(\d{6,})/);if(cm2)mm=[l,cm2[2]];}
-        if(mm)freqHz=parseInt(mm[1],10)||0;
-      });
+    renderNatStatus(natRpc);
+    /* CPU 频率：cpufreq 优先（AN7581 走这条），clk_summary 作为回退 */
+    (function(){
+      function applyHz(hz){
+        var u=document.getElementById('gwrtCpuFreqUnit');
+        if(hz>=1000000000){S('gwrtCpuFreq',(hz/1000000000).toFixed(2).replace(/\.?0+$/,''));if(u)u.textContent='GHz';}
+        else if(hz>0){S('gwrtCpuFreq',String(Math.round(hz/1000000)));if(u)u.textContent='MHz';}
+        else{S('gwrtCpuFreq','-');if(u)u.textContent='';}
+      }
+      function fromClk(){
+        var hz=parseInt(String((cf&&cf.stdout)||''),10)||0;
+        if(!(hz>0)){
+          String((cf&&cf.stdout)||'').split('\n').forEach(function(l){
+            if(hz>0)return;
+            var mm=l.match(/^\s*armpll\s+.*?(\d{6,})/)||l.match(/^\s*apcs_alias0_core_clk\s+.*?(\d{6,})/);
+            if(!mm){var cm2=l.match(/^\s*([\w,.\-]*(?:core_clk|cpu_clk|cpuclk|cpu_clock)[\w,.\-]*)\s+.*?(\d{6,})/);if(cm2)mm=[l,cm2[2]];}
+            if(mm)hz=parseInt(mm[1],10)||0;
+          });
+        }
+        applyHz(hz);
+      }
+      rpcD('file','read',{path:'/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq'}).then(function(cpf){
+        var khz=parseInt(String((cpf&&cpf.data)||''),10)||0;
+        if(khz>0)applyHz(khz*1000);else fromClk();
+      }).catch(fromClk);
+    })();
+    var accelProbe=null,accelCaps={};
+    if(accelRpc&&accelRpc.stdout){
+      try{accelCaps=JSON.parse(String(accelRpc.stdout))||{};accelProbe=accelRpc;}catch(e){accelCaps={};accelProbe=null;}
     }
-    if(freqHz>0){
-      S('gwrtCpuFreq',freqHz>=1000000000?(freqHz/1000000000).toFixed(2).replace(/\.?0+$/,'')+' GHz':Math.round(freqHz/1000000)+' MHz');
-    }else{S('gwrtCpuFreq','-');}
-    var accelCaps=null;
-    try{
-      var accelRaw=String((accelRpc&&accelRpc.stdout)||'').trim();
-      if(accelRaw)accelCaps=JSON.parse(accelRaw);
-    }catch(accelError){accelCaps=null;}
-    /* The helper is authoritative.  Keep a conservative statistics fallback
-     * for an older in-place theme where the helper has not been installed. */
-    var accelProbe=accelCaps&&typeof accelCaps==='object';
     var nssDetected=accelProbe?accelCaps.nss===true:nss4&&typeof nss4.data==='string'&&/^\s*(?:ipv4|ipv6)_rx_byts\s*=/m.test(String(nss4.data));
     var ppeDetected=accelProbe?accelCaps.ppe===true:false;
     var npuDetected=accelProbe?accelCaps.npu===true:false;
     var nss=nssTrafficRate(nss4,nss6);
-    renderPpe(ppeDetected);
-    var accRow=document.getElementById('gwrtAccelRow'),accLabel=document.getElementById('gwrtAccelLabel'),nssTrafficRow=document.getElementById('gwrtNssTrafficRow');
+    var accelNums=accelProbe?accelCaps:{};
+    renderAccelEngines(accelProbe?accelCaps:null,{ppe:ppeDetected,npu:npuDetected});
+    /* 标题按本机实际探测到的加速引擎命名：PPE · NSS · NPU */
+    var titleParts=[];
+    if(ppeDetected)titleParts.push('PPE');
+    if(nssDetected)titleParts.push('NSS');
+    if(npuDetected)titleParts.push('NPU');
+    var titleEl=document.getElementById('gwrtAccelCardTitle');
+    if(titleEl)titleEl.textContent=titleParts.length?titleParts.join(' · '):'CPU · 温度';
+    var enginesEl=document.getElementById('gwrtAccelEngines'),accelNote=document.getElementById('gwrtAccelNote');
+    if(enginesEl)enginesEl.hidden=true;
+    if(accelNote)accelNote.hidden=titleParts.length>0;
+    /* NSS 瓦片：频率取 clk，核数取 nss 统计 */
+    var nssTile=document.getElementById('gwrtNssTile'),nssTrafficTile=document.getElementById('gwrtNssTrafficTile');
+    if(nssTile)nssTile.hidden=!nssDetected;
+    if(nssTrafficTile)nssTrafficTile.hidden=!(nssDetected&&nss.available);
     if(nssDetected){
-      if(accLabel)accLabel.textContent='NSS';
-      S('gwrtNss',nm?nm[1]+'%':'-');
-      setUsageBar('gwrtAccelBar',nm?nm[1]:0);
-      if(nssTrafficRow){
-        nssTrafficRow.style.display=nss.available?'flex':'none';
-        if(nss.available){
-          S('gwrtNssRx',nss.rxRate===null?'采样中':fmtSpeed(nss.rxRate));
-          S('gwrtNssTx',!nss.txAvailable?'-':(nss.txRate===null?'采样中':fmtSpeed(nss.txRate)));
-        }
-      }
-    }else{
-      if(accRow)accRow.style.display='none';
-      if(nssTrafficRow)nssTrafficRow.style.display='none';
-    }
-    if(accRow&&nssDetected)accRow.style.display='';
-    var npuRow=document.getElementById('gwrtNpuRow');
-    if(npuRow){
-      npuRow.style.display=npuDetected?'':'none';
-      if(npuDetected){
-        /* PPE 流表绑定条目 = 经硬件(NPU/PPE)卸载的转发流。显示真实转发
-         * 条目数与流表占用；helper 缺失/不可读时退回“已识别”。 */
-        rpcD('file','exec',{command:'/usr/libexec/gwrt-ppe-stats',params:[]}).then(function(ps){
-          var d=null;try{d=JSON.parse(String((ps&&ps.stdout)||''));}catch(e){}
-          if(!d||!d.available){S('gwrtNpu','\u5df2\u8bc6\u522b');setUsageBar('gwrtNpuBar',100);return;}
-          var used=Number(d.used||0),cap=Number(d.capacity||0);
-          S('gwrtNpu',used+'\u6761'+(cap>0?' / '+cap:''));
-          setUsageBar('gwrtNpuBar',cap>0?Math.min(100,Math.round(used/cap*100)):100);
-        }).catch(function(){S('gwrtNpu','\u5df2\u8bc6\u522b');setUsageBar('gwrtNpuBar',100);});
+      var nssHz=Number(accelNums.nss_freq||0),nssCores=Number(accelNums.nss_cores||0);
+      var nssUnit=document.getElementById('gwrtNssUnit');
+      if(nssHz>=1000000000){S('gwrtNss',(nssHz/1000000000).toFixed(2).replace(/\.?0+$/,''));if(nssUnit)nssUnit.textContent='GHz';}
+      else if(nssHz>0){S('gwrtNss',String(Math.round(nssHz/1000000)));if(nssUnit)nssUnit.textContent='MHz';}
+      else{S('gwrtNss','-');if(nssUnit)nssUnit.textContent='';}
+      S('gwrtNssCores',nssCores>0?nssCores+' \u6838':'');
+      var nssPct=(nm&&nm[1]!==undefined)?Number(nm[1]):null;
+      var nssSub=[];
+      if(nssCores>0)nssSub.push(nssCores+' \u6838');
+      if(nssPct!==null)nssSub.push('\u5360\u7528 '+nssPct+'%');
+      S('gwrtNssSub',nssSub.join(' \u00b7 '));
+      setUsageBar('gwrtAccelBar',nssPct===null?0:nssPct);
+      if(nss.available){
+        S('gwrtNssRx',nss.rxRate===null?'-':fmtSpeed(nss.rxRate));
+        S('gwrtNssTx',!nss.txAvailable?'-':(nss.txRate===null?'-':fmtSpeed(nss.txRate)));
       }
     }
-    var accTitle=document.getElementById('gwrtAccelCardTitle');
-    if(accTitle){
-      var accelTitleParts=['CPU'];
-      if(nssDetected)accelTitleParts.push('NSS');
-      if(ppeDetected)accelTitleParts.push('PPE');
-      if(npuDetected)accelTitleParts.push('NPU');
-      accelTitleParts.push('温度');
-      accTitle.textContent=accelTitleParts.join(' · ');
-    }
+    /* CPU 瓦片：核心数与平均负载 */
+    var cpuCores=Number(accelNums.cpu_cores||0);
+    S('gwrtCpuCores',cpuCores>0?cpuCores+' \u6838':'');
+    var load1=Number(accelNums.load1||0);
+    S('gwrtCpuLoad',load1>0?' \u00b7 \u5747 '+load1.toFixed(2):'');
 
     /* Temperature */
     var ts=ti.tempinfo||'';
@@ -3925,13 +4331,14 @@ function refresh(){
     function gwrtApplyCpuTemp(v){
       var tn=parseFloat(v)||0;
       var te=document.getElementById('gwrtTemp');
-      if(te){te.textContent=tn>0?tn.toFixed(1)+'\u00b0C':'-';te.style.color=tn>=75?'var(--accent-danger)':(tn>=60?'var(--accent-warning)':'var(--accent-secondary)');}
+      if(te){te.textContent=tn>0?tn.toFixed(1):'-';te.style.color=tn>=75?'var(--accent-danger)':(tn>=60?'var(--accent-warning)':'var(--accent-secondary)');}
       if(typeof setUsageBar==='function')setUsageBar('gwrtTempBar',Math.max(0,Math.min(100,Math.round(tn))));    /* 满量程 100°C */
     }
     function gwrtApplyWifiTemp(v){
-      var wn=parseFloat(v)||0;
-      S('gwrtWifiTemp',wn>0?wn.toFixed(1)+'\u00b0C':'-');
-      if(typeof setUsageBar==='function')setUsageBar('gwrtWifiTempBar',Math.max(0,Math.min(100,Math.round(wn))));  /* 满量程 100°C */
+      var wn=parseFloat(v)||0,has=wn>0;
+      S('gwrtWifiTemp',has?wn.toFixed(1):'-');
+      var wrap=document.getElementById('gwrtWifiTempWrap');if(wrap)wrap.hidden=!has;
+      var sub=document.getElementById('gwrtTempSubLabel');if(sub)sub.textContent=has?'SoC / WiFi':'SoC';
     }
     var cpuV=ct?parseFloat(ct[1]):0,wifiV=0;
     if(wifiPart){
@@ -4026,6 +4433,8 @@ function refresh(){
       var rbar=document.getElementById("gwrtRootfsBar");if(rbar)rbar.style.width=rfp+"%";
       S("gwrtRootfsVal","已用 "+F(rfsUsed)+" / "+F(rfsTotal));
     }
+
+    loadStorageChip();
 
     /* WAN status and real-time speed */
     var wi=ifs.find(function(i){return i.interface==='wan';});
@@ -4435,6 +4844,9 @@ function gwrtMenuChildren(node){
   for(var k in node.children){
     var c=node.children[k];
     if(!c||c.satisfied===false||c.title==null)continue;
+    /* GWRT:PON */
+    if(window.gwrtMenuVisible&&!window.gwrtMenuVisible(k))continue;
+    /* /GWRT:PON */
     out.push({name:k,title:c.title,children:c.children||{},order:c.order||1000});
   }
   out.sort(function(a,b){return a.order-b.order;});
@@ -4497,6 +4909,9 @@ function gwrtGridDefs(menu,hasTtyd){
   var overviewItems=[];
   (sys?gwrtMenuChildren(sys):[]).forEach(function(n){if(n.name!=='plugins'&&n.name!=='reboot')overviewItems.push(gwrtLeaf(n,['admin','system']));});
   if(appf)overviewItems.push(gwrtLeaf(appf,['admin']));
+  /* GWRT:PON */
+  if(byName.onu)netItems.push(gwrtLeaf(byName.onu,['admin']));
+  /* /GWRT:PON */
   var statusNode=byName['status'];
   if(statusNode){
     var stSeen={};
@@ -4647,28 +5062,25 @@ function gwrtModalSetSaving(frame,saving){
   if(!gwrtModalEl)return;
   var save=gwrtModalEl.querySelector('.gwrt-modal-save');
   if(save){save.disabled=!!saving;save.classList.toggle('is-busy',!!saving);}
-  if(!saving)return;
   if(frame._gwrtSaveTimer)clearTimeout(frame._gwrtSaveTimer);
+  if(!saving)return;
   frame._gwrtSaveTimer=setTimeout(function(){
     if(frame._gwrtCloseAfterSave){frame._gwrtCloseAfterSave=false;gwrtModalSetSaving(frame,false);}
   },30000);
 }
-function gwrtModalPollSave(frame){
+function gwrtModalPollSave(frame,button){
   if(frame._gwrtSavePoll)clearInterval(frame._gwrtSavePoll);
   frame._gwrtSaveStartedAt=Date.now();
   frame._gwrtSavePoll=setInterval(function(){
     if(!gwrtModalEl||gwrtModalEl.querySelector('iframe')!==frame){clearInterval(frame._gwrtSavePoll);frame._gwrtSavePoll=null;return;}
     var age=Date.now()-frame._gwrtSaveStartedAt;
-    if(gwrtModalFrameHasError(frame)){
-      clearInterval(frame._gwrtSavePoll);frame._gwrtSavePoll=null;
-      frame._gwrtCloseAfterSave=false;
-      gwrtModalSetSaving(frame,false);
-      return;
-    }
-    /* Modern LuCI starts ui.changes.apply() asynchronously and re-enables
-     * its button before the apply request completes. Keep the modal open
-     * until the iframe reload handler observes the completed write. */
-    if(age<30000)return;
+    // Standard LuCI apply finishes on reload, even if its button is already active.
+    var waiting=!gwrtModalFrameHasError(frame);
+    /* GWRT:PON */
+    // ZTE applies in place and keeps its button disabled until the request settles.
+    if(button.ownerDocument.body.dataset.page==='admin-network-zte-pon-config')waiting=button.disabled;
+    /* /GWRT:PON */
+    if(waiting&&age<30000)return;
     clearInterval(frame._gwrtSavePoll);frame._gwrtSavePoll=null;
     frame._gwrtCloseAfterSave=false;
     gwrtModalSetSaving(frame,false);
@@ -4691,9 +5103,9 @@ function gwrtModalAction(sel,closeOnSuccess){
     }
     if(!b&&sel==='.cbi-button-apply')b=f.contentDocument.querySelector('.cbi-page-actions .cbi-button-save,input[name="cbi.save"]');
     if(!b||b.disabled)return false;
-    if(closeOnSuccess){f._gwrtCloseAfterSave=true;f._gwrtSaveSeenBusy=false;gwrtModalSetSaving(f,true);}
+    if(closeOnSuccess){f._gwrtCloseAfterSave=true;gwrtModalSetSaving(f,true);}
     b.click();
-    if(closeOnSuccess)gwrtModalPollSave(f);
+    if(closeOnSuccess)gwrtModalPollSave(f,b);
     return true;
   }catch(e){if(closeOnSuccess){f._gwrtCloseAfterSave=false;gwrtModalSetSaving(f,false);}return false;}
 }
@@ -4745,7 +5157,11 @@ function gwrtOpenModal(href,title){
   }else{
     box.classList.remove('gwrt-modal-full');
   }
-  if(oldFrame)oldFrame.remove();
+  if(oldFrame){
+    clearInterval(oldFrame._gwrtSavePoll);
+    gwrtModalSetSaving(oldFrame,false);
+    oldFrame.remove();
+  }
   body.innerHTML='<div class="gwrt-modal-loading" role="status">正在打开</div>';
   body.setAttribute('aria-busy','true');
   var frame=document.createElement('iframe');
@@ -4773,7 +5189,11 @@ function gwrtCloseModal(){
   if(!gwrtModalEl)return;
   gwrtModalEl.classList.remove('open');
   var f=gwrtModalEl.querySelector('iframe');
-  if(f)setTimeout(function(){if(f.parentNode)f.remove();},200);
+  if(f){
+    clearInterval(f._gwrtSavePoll);
+    gwrtModalSetSaving(f,false);
+    setTimeout(function(){if(f.parentNode)f.remove();},200);
+  }
   var l=gwrtModalEl.querySelector('.gwrt-modal-loading');
   if(l)setTimeout(function(){if(l.parentNode)l.remove();},200);
 }
@@ -5475,12 +5895,11 @@ function gwrtBindGridHeaders(){
 if(document.getElementById('gwrtHostname')){
   gwrtApplyI18n();
   setupLeasesFold();
+  setupDeviceTable();
   gwrtSetupHomeMenus();
   gwrtSetupContainerSection();
   gwrtLoadMenu();
   gwrtSetupIconGrids();
-  setupEqosControls();
-  refreshEqosCard();
   loadOuiDb();
   gwrtLoadDeviceLabels();
   document.addEventListener('click',function(ev){
@@ -5491,6 +5910,7 @@ if(document.getElementById('gwrtHostname')){
     gwrtOpenDeviceLabel(t.getAttribute('data-gwrt-label-mac'));
   });
   try{gwrtWanTrafficLoad();}catch(e){}
+  refreshEqosCard();
   resumeDashboard();
   gwrtCheckOta();
   document.addEventListener('visibilitychange',function(){

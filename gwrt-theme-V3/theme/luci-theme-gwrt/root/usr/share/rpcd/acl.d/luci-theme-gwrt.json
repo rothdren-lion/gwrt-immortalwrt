@@ -10,7 +10,6 @@
     "network",
     "system",
     "wireless",
-    "pon",
     "pon_wan"
    ],
    "file": {
@@ -98,10 +97,22 @@
     "/usr/libexec/gwrt-accelinfo": [
      "exec"
     ],
+    "/usr/libexec/route-tool-storage-info": [
+     "exec"
+    ],
+    "/usr/libexec/gwrt-nat-status": [
+     "exec"
+    ],
     "/usr/libexec/gwrt-ppe-stats": [
      "exec"
     ],
     "/usr/libexec/gwrt-coremark status": [
+     "exec"
+    ],
+    "/usr/sbin/zte-pon-mgr status-json": [
+     "exec"
+    ],
+    "/usr/sbin/ponctl --device pon status --json": [
      "exec"
     ],
     "/usr/sbin/ponctl --device pon0 status --json": [
@@ -185,18 +196,25 @@
     "uci": [
      "get"
     ],
-    "wifiroam": [
-     "status",
-     "peers",
-     "topology"
+    "luci.zte_mesh": [
+     "get_dashboard",
+     "get_diag",
+     "get_config"
+    ],
+    "luci.zte-pon": [
+     "status_json"
+    ],
+    "luci.tyfza1-pon": [
+     "status"
     ],
     "luci.pon-info": [
-     "status",
-     "record",
-     "clear"
+     "status"
     ],
     "gwrt-dns": [
      "urls"
+    ],
+    "gwrt-dpi": [
+     "apps"
     ]
    }
   },
@@ -208,7 +226,6 @@
     "gwrt",
     "network",
     "wireless",
-    "pon",
     "pon_wan"
    ],
    "file": {
@@ -262,6 +279,9 @@
     "network.wireless": [
      "down",
      "up"
+    ],
+    "luci.zte_mesh": [
+     "mesh_action"
     ]
    }
   }

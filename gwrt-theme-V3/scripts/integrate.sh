@@ -17,6 +17,9 @@ Usage: integrate.sh [--tree DIR] [--check] [--no-defconfig] [--no-config]
   --check          Verify package copies, overlays and config without writing
   --no-defconfig   Sync and merge .config without running make defconfig
   --no-config      Sync source files only, preserving the selected preset
+
+Includes Lite, legacy mirrors and the nested ZTE checkout when present.
+Existing UCI settings and per-tree firmware versions stay local.
 EOF
 }
 
@@ -54,8 +57,6 @@ done
 
 TREE="$(CDPATH= cd -- "$TREE" && pwd)"
 THEME_SRC="$PROJECT_DIR/theme/luci-theme-gwrt"
-THEME_DST="$TREE/package/gwrt-theme/luci-theme-gwrt"
-NESTED_DST="$THEME_DST/luci-theme-gwrt"
 OVERLAY_SRC="$PROJECT_DIR/overlays"
 OVERLAY_LIST="$PROJECT_DIR/manifest/overlay-files.txt"
 CONFIG_FRAGMENT="$PROJECT_DIR/manifest/config.fragment"
@@ -66,17 +67,20 @@ fail() {
 }
 
 [ -f "$TREE/rules.mk" ] || fail "$TREE is not an OpenWrt source root"
-[ -f "$TREE/feeds/luci/luci.mk" ] || fail "feeds/luci/luci.mk is missing"
+if [ "$MERGE_CONFIG" -eq 1 ]; then
+	[ -f "$TREE/feeds/luci/luci.mk" ] || fail "feeds/luci/luci.mk is missing"
+	if [ -f "$TREE/.config" ] && grep -Fqx 'CONFIG_PACKAGE_luci-theme-gwrt-lite=y' "$TREE/.config"; then
+		CONFIG_FRAGMENT="$PROJECT_DIR/manifest/config.fragment.lite"
+	fi
+fi
 [ -f "$THEME_SRC/Makefile" ] || fail "canonical theme source is missing"
 [ -d "$THEME_SRC/htdocs" ] || fail "canonical htdocs directory is missing"
 [ -d "$THEME_SRC/root" ] || fail "canonical root directory is missing"
 [ -f "$CONFIG_FRAGMENT" ] || fail "config fragment is missing"
 [ -f "$OVERLAY_LIST" ] || fail "overlay manifest is missing"
 
-check_copy() {
-	cmp -s "$THEME_SRC/Makefile" "$1/Makefile" || return 1
-	diff -qr "$THEME_SRC/htdocs" "$1/htdocs" >/dev/null || return 1
-	diff -qr "$THEME_SRC/root" "$1/root" >/dev/null || return 1
+sync_packages() {
+	python3 "$SCRIPT_DIR/sync-packages.py" "$TREE" "$@"
 }
 
 check_overlays() {
@@ -88,6 +92,10 @@ check_overlays() {
 
 check_config() {
 	[ -f "$TREE/.config" ] || return 1
+	if [ "$CONFIG_FRAGMENT" = "$PROJECT_DIR/manifest/config.fragment.lite" ]; then
+		[ -f "$TREE/package/gwrt-theme-lite/luci-theme-gwrt-lite/Makefile" ] || return 1
+		if grep -Fqx 'CONFIG_PACKAGE_luci-theme-gwrt=y' "$TREE/.config"; then return 1; fi
+	fi
 	while IFS= read -r line || [ -n "$line" ]; do
 		case "$line" in ''|'#'*) continue ;; esac
 		grep -Fqx "$line" "$TREE/.config" || return 1
@@ -110,39 +118,25 @@ check_legacy_dashboard || fail "obsolete dashboard injector is present in canoni
 check_source_residue || fail "backup or editor residue is present in canonical source"
 
 if [ "$CHECK_ONLY" -eq 1 ]; then
-	check_copy "$THEME_DST" || fail "flat theme package differs from canonical source"
-	check_copy "$NESTED_DST" || fail "nested theme package differs from canonical source"
+	sync_packages --check
 	check_overlays || fail "one or more compatibility overlays differ"
 	[ "$MERGE_CONFIG" -eq 0 ] || check_config || fail ".config does not contain the required theme fragment"
 	echo "gwrt-theme: source copies, overlays and config are synchronized"
 	exit 0
 fi
 
-case "$THEME_DST" in
-	"$TREE"/package/gwrt-theme/luci-theme-gwrt) ;;
-	*) fail "refusing unsafe theme destination: $THEME_DST" ;;
-esac
-
-mkdir -p "$THEME_DST" "$NESTED_DST"
-
-for dst in "$THEME_DST" "$NESTED_DST"; do
-	rm -rf "$dst/htdocs" "$dst/root"
-	mkdir -p "$dst/htdocs" "$dst/root"
-	cp -a "$THEME_SRC/htdocs/." "$dst/htdocs/"
-	cp -a "$THEME_SRC/root/." "$dst/root/"
-	cp "$THEME_SRC/Makefile" "$dst/Makefile"
-done
+sync_packages
 
 while IFS= read -r rel || [ -n "$rel" ]; do
 	case "$rel" in ''|'#'*) continue ;; esac
 	[ -f "$OVERLAY_SRC/$rel" ] || fail "missing overlay: $rel"
+	cmp -s "$OVERLAY_SRC/$rel" "$TREE/$rel" && continue
 	mkdir -p "$(dirname -- "$TREE/$rel")"
 	cp "$OVERLAY_SRC/$rel" "$TREE/$rel"
 done < "$OVERLAY_LIST"
 
 if [ "$MERGE_CONFIG" -eq 0 ]; then
-	check_copy "$THEME_DST" || fail "flat theme verification failed after sync"
-	check_copy "$NESTED_DST" || fail "nested theme verification failed after sync"
+	sync_packages --check
 	check_overlays || fail "overlay verification failed after sync"
 	echo "gwrt-theme: source integration complete; preset config preserved"
 	exit 0
@@ -161,8 +155,7 @@ if [ "$RUN_DEFCONFIG" -eq 1 ]; then
 	make -C "$TREE" defconfig
 fi
 
-check_copy "$THEME_DST" || fail "flat theme verification failed after sync"
-check_copy "$NESTED_DST" || fail "nested theme verification failed after sync"
+sync_packages --check
 check_overlays || fail "overlay verification failed after sync"
 check_config || fail "required config values were not retained"
 

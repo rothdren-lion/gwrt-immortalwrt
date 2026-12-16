@@ -80,7 +80,7 @@
 	</script>
 
 	<!-- Main Stylesheet -->
-	<link rel="stylesheet" href="/luci-static/gwrt/css/cascade.css?v=20261107fix1">
+	<link rel="stylesheet" href="/luci-static/gwrt/css/cascade.css?v=20261216r140">
 
 	<!-- Stylesheets -->
 	{% if (node?.css): %}
@@ -91,14 +91,14 @@
 		{{ css }}
 	</style>
 	{% endif -%}
-		<script src="/luci-static/gwrt/resources/menu-i18n.js?v=20260903r88"></script>
+		<script src="/luci-static/gwrt/resources/menu-i18n.js?v=20261216r140"></script>
 		<script src="{{ dispatcher.build_url('admin/translations', dispatcher.lang) }}?v={{ version.luciversion }}"></script>
 	<script src="{{ resource }}/cbi.js?v={{ version.luciversion }}-t{{ pkgs_update_time }}"></script>
 	<script src="{{ resource }}/luci.js?v={{ version.luciversion }}-t{{ pkgs_update_time }}"></script>
 </head>
 
 <body
-	class="lang_{{ dispatcher.lang }} {% if (ctx.authsession): %}logged-in{% endif %}"
+	class="lang_{{ dispatcher.lang }} {% if (ctx.authsession): %}logged-in{% endif %}{% if (_clean): %} gwrt-embedded{% endif %}"
 	data-page="{{ entityencode(join('-', ctx.request_path), true) }}">
 
 	<div class="main">
@@ -115,6 +115,30 @@
 							<a class="brand" href="{{ dispatcher.build_url('admin/status') }}">
 								<span class="brand-text">{{ hostname }}</span>
 							</a>
+							<div class="gwrt-navbar-monitor" id="gwrtNavbarMonitor" role="status" aria-live="polite" aria-label="路由状态监控">
+								<span class="gwrt-navbar-monitor-item" id="gwrtNavbarUptime" data-state="loading" title="路由运行时间">
+									<span class="gwrt-navbar-monitor-label">运行</span><b id="gwrtNavbarUptimeText">—</b>
+								</span>
+								<span class="gwrt-navbar-monitor-item gwrt-navbar-health" id="gwrtNavbarHealth" data-state="loading" title="正在检查路由状态">
+									<span class="gwrt-navbar-monitor-label">路由</span><b id="gwrtNavbarHealthText">检查中</b>
+								</span>
+								<span class="gwrt-navbar-monitor-item" id="gwrtNavbarDns" data-state="loading" title="正在检查本机 DNS">
+									<span class="gwrt-navbar-monitor-label">DNS</span><b id="gwrtNavbarDnsText">检查中</b>
+								</span>
+								<span class="gwrt-navbar-monitor-item" id="gwrtNavbarExternal" data-state="loading" title="正在检查对外网络">
+									<span class="gwrt-navbar-monitor-label">外网</span><b id="gwrtNavbarExternalText">检查中</b>
+								</span>
+								<span class="gwrt-navbar-monitor-item gwrt-navbar-ip4" id="gwrtNavbarPublicIp4" data-state="loading" title="正在读取 WAN IPv4">
+									<span class="gwrt-navbar-monitor-label">公网 IP4</span><b id="gwrtNavbarPublicIp4Text">—</b>
+								</span>
+								<span class="gwrt-navbar-monitor-item" id="gwrtNavbarDevices" data-state="loading" title="正在读取真实在线设备数">
+									<span class="gwrt-navbar-monitor-label">在线</span><b id="gwrtNavbarDevicesText">—</b>
+								</span>
+								<span class="gwrt-navbar-monitor-item gwrt-navbar-processes" id="gwrtNavbarProcesses" data-state="loading" title="正在读取进程状态">
+									<span class="gwrt-navbar-monitor-label">进程</span><b id="gwrtNavbarProcessesText">—</b><span class="gwrt-navbar-process-detail" id="gwrtNavbarTopProcess"></span>
+								</span>
+								<span class="gwrt-navbar-traffic" id="gwrtWanPeriods" aria-label="今天、本周、本月、本年和累计流量"></span>
+							</div>
 						</div>
 							<div class="navbar-controls">
 								<a class="gwrt-native-link" href="#" title="原生 LuCI · 81" aria-label="打开原生 LuCI · 81" onclick="var p=location.port||(location.protocol==='https:'?'443':'80');var secure=location.protocol==='https:'||p==='444'||p==='443';location.href=(secure?'https':'http')+'://'+location.hostname+':'+(secure?'444':'81')+location.pathname+location.search+location.hash;return false;"><span class="gwrt-go-badge" aria-hidden="true">G/O</span></a>
@@ -125,6 +149,7 @@
 							<button type="button" class="lang-toggle gwrt-lang-toggle" data-lang="en">EN</button>
 							<button type="button" class="lang-toggle gwrt-reboot-btn" id="gwrtRebootBtn" title="重启路由" aria-label="重启路由">&#8635;</button>
 							<div class="status" id="indicators"></div>
+							<a class="gwrt-logout-btn" id="gwrtLogoutBtn" href="{{ dispatcher.build_url('admin/logout') }}" title="退出登录" aria-label="退出登录"><span class="gwrt-logout-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5H3.7a1.2 1.2 0 0 0-1.2 1.2v8.6a1.2 1.2 0 0 0 1.2 1.2H6"/><path d="M10.4 5.4 13 8l-2.6 2.6"/><path d="M13 8H6.6"/></svg></span></a>
 						</div>
 					</div>
 				</div>

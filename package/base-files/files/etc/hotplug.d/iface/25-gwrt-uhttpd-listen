@@ -1,0 +1,9 @@
+#!/bin/sh
+# Keep uhttpd listeners bound to the current LAN address after ifup.
+[ "${INTERFACE:-}" = "lan" ] || exit 0
+case "${ACTION:-}" in ifup|ifupdate) ;; *) exit 0 ;; esac
+[ -x /usr/libexec/gwrt-uhttpd-listen ] || exit 0
+[ -x /etc/init.d/uhttpd ] || exit 0
+/usr/libexec/gwrt-uhttpd-listen --quiet || exit 0
+/etc/init.d/uhttpd reload >/dev/null 2>&1 || true
+exit 0

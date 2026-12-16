@@ -12,5 +12,5 @@ if [ "${1:-}" = "--tree" ]; then
 	shift 2
 fi
 
-"$SCRIPT_DIR/integrate.sh" --tree "$TREE"
+sh "$SCRIPT_DIR/integrate.sh" --tree "$TREE"
 exec make -C "$TREE" "$@"

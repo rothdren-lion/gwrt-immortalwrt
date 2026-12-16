@@ -1,0 +1,133 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Rewrite uhttpd listen_http/listen_https addresses to the LAN IPv4/IPv6
+# addresses plus loopback, preserving every configured port. Wildcard binds
+# (0.0.0.0 / [::] / *) are never left in the committed configuration.
+#
+# The helper is idempotent and only commits /etc/config/uhttpd when it changes.
+
+PATH="/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+UCI_BIN="${GWRT_UHTTPD_UCI:-uci}"
+UBUS_BIN="${GWRT_UHTTPD_UBUS:-ubus}"
+JSONFILTER_BIN="${GWRT_UHTTPD_JSONFILTER:-jsonfilter}"
+QUIET=0
+[ "${1:-}" = "--quiet" ] && QUIET=1
+
+have_cmd() {
+	case "$1" in
+	*/*) [ -x "$1" ] ;;
+	*) command -v "$1" >/dev/null 2>&1 ;;
+	esac
+}
+
+valid_ipv4() {
+	case "$1" in
+	''|*[!0-9.]*|.*|*.) return 1 ;;
+	esac
+	set -- $(printf '%s' "$1" | tr '.' ' ')
+	[ "$#" -eq 4 ] || return 1
+	for oct in "$@"; do
+		case "$oct" in ''|*[!0-9]*) return 1 ;; esac
+		[ "$oct" -le 255 ] || return 1
+	done
+	return 0
+}
+
+valid_ipv6() {
+	case "$1" in
+	''|*:* ) ;; *) return 1 ;;
+	esac
+	case "$1" in
+	fe80:*|fe80::*|'::'|'::1'|*[!0-9a-fA-F:.]*) return 1 ;;
+	esac
+	return 0
+}
+
+lan_ipv4() {
+	local addr=""
+	if have_cmd "$UBUS_BIN" && have_cmd "$JSONFILTER_BIN"; then
+		addr=$("$UBUS_BIN" -t 2 call network.interface.lan status 2>/dev/null |
+			"$JSONFILTER_BIN" -e '@["ipv4-address"][0].address' 2>/dev/null | head -n 1)
+		if valid_ipv4 "$addr"; then printf '%s' "$addr"; return 0; fi
+	fi
+	addr=$("$UCI_BIN" -q get network.lan.ipaddr 2>/dev/null | head -n 1)
+	addr=${addr%%/*}
+	if valid_ipv4 "$addr"; then printf '%s' "$addr"; return 0; fi
+	printf '192.168.1.1'
+}
+
+lan_ipv6_list() {
+	local addr
+	if have_cmd "$UBUS_BIN" && have_cmd "$JSONFILTER_BIN"; then
+		"$UBUS_BIN" -t 2 call network.interface.lan status 2>/dev/null |
+			"$JSONFILTER_BIN" -e '@["ipv6-address"][*].address' 2>/dev/null | while IFS= read -r addr; do
+				addr=${addr%%/*}
+				valid_ipv6 "$addr" && printf '%s\n' "$addr"
+			done
+	else
+		for addr in $("$UCI_BIN" -q get network.lan.ip6addr 2>/dev/null); do
+			addr=${addr%%/*}
+			valid_ipv6 "$addr" && printf '%s\n' "$addr"
+		done
+	fi
+}
+
+# Collect unique ports from a UCI list, one per line.
+ports_of() {
+	local list="$1" entry port sep
+	for entry in $list; do
+		port=${entry##*:}
+		case "$port" in ''|*[!0-9]*) continue ;; esac
+		[ "$port" -ge 1 ] && [ "$port" -le 65535 ] || continue
+		printf '%s\n' "$port"
+	done | awk '!seen[$0]++'
+}
+
+build_list() {
+	local ports="$1" v4="$2" v6="$3" sep="" port addr out=""
+	[ -n "$ports" ] || { printf ''; return 0; }
+	for port in $ports; do
+		for addr in "$v4" "127.0.0.1" $v6 "::1"; do
+			case "$addr" in
+			''|'::') continue ;;
+			esac
+			if [ -n "$sep" ]; then out="$out $sep"; fi
+			case "$addr" in
+			*:*) out="${out}[${addr}]:${port}" ;;
+			*) out="${out}${addr}:${port}" ;;
+			esac
+			sep=" "
+		done
+	done
+	printf '%s' "$out"
+}
+
+"$UCI_BIN" -q get uhttpd.main >/dev/null 2>&1 || exit 0
+v4=$(lan_ipv4)
+v6=$(lan_ipv6_list | awk '!seen[$0]++' | tr '\n' ' ')
+v6=${v6% }
+old_http=$("$UCI_BIN" -q get uhttpd.main.listen_http 2>/dev/null)
+old_https=$("$UCI_BIN" -q get uhttpd.main.listen_https 2>/dev/null)
+new_http=$(build_list "$(ports_of "$old_http")" "$v4" "$v6")
+new_https=$(build_list "$(ports_of "$old_https")" "$v4" "$v6")
+changed=0
+if [ -n "$new_http" ] && [ "$old_http" != "$new_http" ]; then
+	"$UCI_BIN" -q delete uhttpd.main.listen_http 2>/dev/null || true
+	for entry in $new_http; do
+		"$UCI_BIN" -q add_list "uhttpd.main.listen_http=$entry" 2>/dev/null || exit 1
+	done
+	changed=1
+fi
+if [ -n "$new_https" ] && [ "$old_https" != "$new_https" ]; then
+	"$UCI_BIN" -q delete uhttpd.main.listen_https 2>/dev/null || true
+	for entry in $new_https; do
+		"$UCI_BIN" -q add_list "uhttpd.main.listen_https=$entry" 2>/dev/null || exit 1
+	done
+	changed=1
+fi
+if [ "$changed" = 1 ]; then
+	"$UCI_BIN" -q commit uhttpd 2>/dev/null || exit 1
+	[ "$QUIET" = 1 ] || logger -t gwrt-uhttpd-listen "bound uhttpd to LAN ${v4}${v6:+ [${v6}]} and loopback" 2>/dev/null || true
+fi
+exit 0
