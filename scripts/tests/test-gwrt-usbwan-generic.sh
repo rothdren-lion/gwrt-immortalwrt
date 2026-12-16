@@ -81,6 +81,19 @@ dev = os.environ.get("MOCK_IP_DEV", "usb0")
 # find dev name from addr command
 if "addr" in args and "dev" in args:
     dev = args[args.index("dev") + 1]
+if "link" in args and "set" in args:
+    if "dev" in args:
+        ldev = args[args.index("dev") + 1]
+    elif len(args) > 2:
+        ldev = args[2]
+    else:
+        ldev = "usb0"
+    carrier = os.path.join(sysnet, ldev, "carrier")
+    if "up" in args and os.path.exists(os.path.join(sysnet, ldev, ".carrier_when_up")):
+        open(carrier, "w").write("1\n")
+    if "down" in args and os.path.exists(carrier):
+        os.remove(carrier)
+    sys.exit(0)
 if "-4" in args and "addr" in args and "show" in args:
     if state in ("ok", "lease"):
         print(f"2: {dev}    inet 192.168.45.167/24 brd 192.168.45.255 scope global {dev}")
@@ -170,6 +183,7 @@ run_ctl() {
 		--setenv MOCK_UCI_STATE "$TMP/state.json" \
 		--setenv MOCK_IP "${MOCK_IP:-noip}" \
 		--setenv MOCK_IP_DEV "${MOCK_IP_DEV:-usb0}" \
+		--setenv MOCK_SYSNET "$TMP/sysnet" \
 		--setenv MOCK_NETWORK_FAIL "${MOCK_NETWORK_FAIL:-0}" \
 		--setenv MOCK_FIREWALL_FAIL "${MOCK_FIREWALL_FAIL:-0}" \
 		--setenv USBWAN_RUN_DIR "$TMP/run" \
@@ -278,6 +292,18 @@ rm -rf "$TMP/sysnet"; mkdir -p "$TMP/sysnet"; add_usb 1
 out=$(run_ctl probe)
 printf '%s' "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["usb"]["candidate"] == "usb0" and d["usb"]["candidate_present"] is True, d["usb"]'
 ok "probe falls back to Android usb0 when saved eth1 is gone"
+
+# 11. Android RNDIS starts DOWN with unreadable carrier; enable brings it up
+setup; add_usb 1
+rm -f "$TMP/sysnet/usb0/carrier"
+: >"$TMP/sysnet/usb0/.carrier_when_up"
+MOCK_IP=lease run_ctl enable usb0 "" >"$TMP/rndis-down.json" || true
+python3 - "$TMP/rndis-down.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d.get("ok") is True and d.get("ifname") == "usb0", d
+PY
+[ "$(state_get network.usbwan.device)" = usb0 ] && ok "RNDIS down interface is brought up before enable" || bad "RNDIS down interface enable failed"
 
 [ "$FAIL" -eq 0 ] || { echo "FAILED: $FAIL"; exit 1; }
 echo "all generic usbwan tests passed: $ROOT"

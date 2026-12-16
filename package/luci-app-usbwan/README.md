@@ -262,9 +262,12 @@ for c in $(cat "$SNAP/configs.list"); do cp "$SNAP/$c" "/etc/config/$c"; done
 - **驱动缺失**：打开状态页“USB 网卡驱动探测”或 `probe.sh` 查看
   `usb.drivers[].status`；按所需类型补 `kmod-usb-net-rndis` / `kmod-usb-net-ipheth`
   等（本树已有 GWRT 驱动包组；若仅 `missing` 则检查 `/lib/modules/$(uname -r)`）。
-- **carrier=0**：确认手机已打开 USB 共享模式、线缆支持数据、USB host 控制器
+- **carrier=0 / carrier 读取 EINVAL**：Android RNDIS/CDC 与 iPhone `ipheth`
+  在 netdev 尚未 up 时不会报告 carrier；启用流程会在写 UCI 前临时
+  `ip link set dev <ifname> up` 并等待 carrier=1（失败会恢复 down 且不改配置）。
+  若等待后仍为 0，确认手机已打开 USB 共享模式、线缆支持数据、USB host 控制器
   已加载（部分目标需要 `kmod-usb3`/平台 USB PHY 驱动）。iPhone 还需在手机上
-  “信任此电脑”，并等待 `ipheth` carrier 变为 1 后再启用。
+  “信任此电脑”，并等待 carrier 变为 1 后再启用。
 - **Android / iPhone 接口名不同**：Android RNDIS/CDC NCM 常为 `usb0`；
   iPhone `ipheth` 固定使用 `eth%d`（本机已有 `eth0` 时通常为 `eth1`），
   不是 `usb0`。页面打开后点“刷新探测”会显示/自动填入候选接口；留空输入

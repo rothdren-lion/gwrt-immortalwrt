@@ -1098,6 +1098,27 @@ uw_enable() {
 	fi
 	_carrier=$(uw_interface_carrier_raw "$ifname")
 	if [ "$_carrier" != "1" ]; then
+		# Android RNDIS/CDC and iPhone ipheth keep carrier unreadable/off
+		# until the netdev is opened.  Bring the link up (non-persistent,
+		# before any UCI write) and wait briefly for the phone link; restore
+		# the original down state if carrier never comes up.
+		_was_down=0
+		case "$(uw_interface_read "$ifname" operstate | tr -d ' \r\n')" in
+			down|lowerlayerdown|notpresent) _was_down=1 ;;
+		esac
+		uw_cmd ip && ip link set dev "$ifname" up >/dev/null 2>&1 || true
+		_i=0
+		while [ "$_i" -lt 5 ]; do
+			_carrier=$(uw_interface_carrier_raw "$ifname")
+			[ "$_carrier" = "1" ] && break
+			sleep 1
+			_i=$((_i + 1))
+		done
+		if [ "$_carrier" != "1" ] && [ "$_was_down" = 1 ]; then
+			uw_cmd ip && ip link set dev "$ifname" down >/dev/null 2>&1 || true
+		fi
+	fi
+	if [ "$_carrier" != "1" ]; then
 		uw_set_error "USB 接口 $ifname 无 carrier（未连接或未开启 USB 共享）"
 		printf '{"ok":false,"error":"USB 接口无 carrier","ifname":%s,"carrier":%s,"rolled_back":false}\n' "$(uw_json_str "$ifname")" "$(uw_json_str "$_carrier")"
 		return 1
