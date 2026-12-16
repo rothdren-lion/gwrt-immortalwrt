@@ -77,7 +77,7 @@ import os, sys
 args = sys.argv[1:]
 state = os.environ.get("MOCK_IP", "noip")
 sysnet = os.environ.get("MOCK_SYSNET", "")
-dev = "usb0"
+dev = os.environ.get("MOCK_IP_DEV", "usb0")
 # find dev name from addr command
 if "addr" in args and "dev" in args:
     dev = args[args.index("dev") + 1]
@@ -149,14 +149,17 @@ setup() {
 }
 JSON
 }
+add_usb_named() {
+	local name="$1" carrier="${2:-1}" driver="${3:-rndis_host}"
+	mkdir -p "$TMP/sysnet/$name/device"
+	printf '%s\n' "$carrier" >"$TMP/sysnet/$name/carrier"
+	printf 'up\n' >"$TMP/sysnet/$name/operstate"
+	printf '02:11:22:33:44:55\n' >"$TMP/sysnet/$name/address"
+	printf '425\n' >"$TMP/sysnet/$name/speed"
+	ln -sfn "/drivers/$driver" "$TMP/sysnet/$name/device/driver"
+}
 add_usb() {
-	local carrier="${1:-1}"
-	mkdir -p "$TMP/sysnet/usb0/device"
-	printf '%s\n' "$carrier" >"$TMP/sysnet/usb0/carrier"
-	printf 'up\n' >"$TMP/sysnet/usb0/operstate"
-	printf '02:11:22:33:44:55\n' >"$TMP/sysnet/usb0/address"
-	printf '425\n' >"$TMP/sysnet/usb0/speed"
-	ln -sfn /drivers/rndis_host "$TMP/sysnet/usb0/device/driver"
+	add_usb_named usb0 "${1:-1}" rndis_host
 }
 run_ctl() {
 	bwrap --ro-bind / / --dev /dev --proc /proc \
@@ -166,6 +169,7 @@ run_ctl() {
 		--setenv PATH "$TMP/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
 		--setenv MOCK_UCI_STATE "$TMP/state.json" \
 		--setenv MOCK_IP "${MOCK_IP:-noip}" \
+		--setenv MOCK_IP_DEV "${MOCK_IP_DEV:-usb0}" \
 		--setenv MOCK_NETWORK_FAIL "${MOCK_NETWORK_FAIL:-0}" \
 		--setenv MOCK_FIREWALL_FAIL "${MOCK_FIREWALL_FAIL:-0}" \
 		--setenv USBWAN_RUN_DIR "$TMP/run" \
@@ -254,6 +258,26 @@ bool_out=$(bwrap --ro-bind / / --dev /dev --proc /proc \
 	sh -c '. "$1"; uw_bool true; printf " "; uw_bool 1; printf " "; uw_bool false; echo' _ \
 	"$PKG/root/usr/libexec/usbwan/usbwan-lib.sh")
 [ "$bool_out" = "true true false" ] && ok "uw_bool accepts true/1 and false" || bad "uw_bool boolean conversion broken"
+
+# 9. iPhone ipheth uses eth%d while config default is usb0
+setup; add_usb_named eth1 1 ipheth
+out=$(run_ctl probe)
+printf '%s' "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["usb"]["candidate"] == "eth1" and d["usb"]["candidate_present"] is True, d["usb"]'
+ok "probe auto-detects iPhone eth1 despite config usb0"
+MOCK_IP=lease MOCK_IP_DEV=eth1 run_ctl enable usb0 "" >"$TMP/ipheth.json" || true
+python3 - "$TMP/ipheth.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d.get("ok") is True and d.get("ifname") == "eth1", d
+PY
+[ "$(state_get network.usbwan.device)" = eth1 ] && ok "stale usb0 request falls back to iPhone eth1" || bad "iPhone eth1 fallback failed"
+[ "$(state_get usbwan.global.ifname)" = eth1 ] && ok "usbwan config saves iPhone eth1" || bad "usbwan config did not save eth1"
+
+# 10. configured custom ifname absent, Android usb0 present -> auto candidate usb0
+rm -rf "$TMP/sysnet"; mkdir -p "$TMP/sysnet"; add_usb 1
+out=$(run_ctl probe)
+printf '%s' "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["usb"]["candidate"] == "usb0" and d["usb"]["candidate_present"] is True, d["usb"]'
+ok "probe falls back to Android usb0 when saved eth1 is gone"
 
 [ "$FAIL" -eq 0 ] || { echo "FAILED: $FAIL"; exit 1; }
 echo "all generic usbwan tests passed: $ROOT"

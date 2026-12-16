@@ -25,7 +25,7 @@ vendor 私有接口路径。`/usr/libexec/usbwan/probe.sh` 可单独输出 JSON�
 | LuCI/主题 | `ucode` 命令、`/usr/share/ucode/luci`、`/www/luci-static/resources/view`、`/usr/lib/lua/luci`、`/usr/lib/luci`、`uci get luci.main.theme/mediaurlbase`；强制 `CONFIG_PACKAGE_USBWAN_FORCE_LUCI` | 探测报告 `luci.family/theme/mode`。状态页若发现传统 Lua LuCI 会显示兼容提示；UI 使用现代资源视图 `menu.d` + `rpc.declare` |
 | fullcone / flow offload | `/lib/modules/<ver>` 模块存在性（`nft_flow_offload`、`xt_FLOWOFFLOAD`、`nf_flow_table`、`fullconenat`）、`/sys/module`、UCI `firewall.@defaults` 的 `flow_offloading`/`flow_offloading_hw`/`fullcone` | `offload.*` 探测结果；不启用或关闭用户已有 offload，避免与硬件流表冲突 |
 | USB 网卡驱动 | 14 个驱动模块（下表）在 `modules.builtin`/`modules.builtin.modinfo`/`modules.dep`/`/lib/modules/<ver>` 与 `/sys/module` 的存在性 | `usb.drivers[]`；驱动缺失只报告，不假设模块位置 |
-| USB 接口/设备 | `/sys/class/net/*` 的 `device/driver`、USB 设备树路径、`carrier`；`/sys/bus/usb/devices/*` 的 `idVendor:idProduct`、`product` | 自动候选/枚举；支持指定 `ifname`（默认 `usb0`，空输入自动检测） |
+| USB 接口/设备 | `/sys/class/net/*` 的 `device/driver`、USB 设备树路径、`carrier`；`/sys/bus/usb/devices/*` 的 `idVendor:idProduct`、`product` | 自动候选/枚举；支持指定 `ifname`（默认配置 `usb0`，空输入自动检测；Android RNDIS 通常 `usb0`，iPhone `ipheth` 为 `eth1`/`eth*`，界面会优先填入已探测候选） |
 | 交换/内存/overlay | `/proc/meminfo`、`/proc/swaps`、`df -Pk /overlay`（回退 `/`）、`df -Pk /tmp`、`/overlay` 写权限 | 资源探测与状态页展示；状态/错误/备份限定在 `/tmp/usbwan` |
 
 支持的 USB 网卡驱动包（`usb.drivers` 会逐个报告 `available/loaded/builtin/status`）：
@@ -206,7 +206,11 @@ ubus list luci.usbwan
 /usr/libexec/usbwan/usbwan-ctl.sh status
 
 # 启用/禁用（ifname/metric 可留空自动；root 执行）
-/usr/libexec/usbwan/usbwan-ctl.sh enable usb0 ''
+# 自动识别当前 USB 接口（Android usb0 / iPhone eth1 等）：
+/usr/libexec/usbwan/usbwan-ctl.sh enable '' ''
+# 也可指定已存在的接口名，例如：
+# /usr/libexec/usbwan/usbwan-ctl.sh enable usb0 ''
+# /usr/libexec/usbwan/usbwan-ctl.sh enable eth1 ''
 /usr/libexec/usbwan/usbwan-ctl.sh disable
 
 # 实时诊断与 PASS/FAIL 自检
@@ -259,7 +263,12 @@ for c in $(cat "$SNAP/configs.list"); do cp "$SNAP/$c" "/etc/config/$c"; done
   `usb.drivers[].status`；按所需类型补 `kmod-usb-net-rndis` / `kmod-usb-net-ipheth`
   等（本树已有 GWRT 驱动包组；若仅 `missing` 则检查 `/lib/modules/$(uname -r)`）。
 - **carrier=0**：确认手机已打开 USB 共享模式、线缆支持数据、USB host 控制器
-  已加载（部分目标需要 `kmod-usb3`/平台 USB PHY 驱动）。
+  已加载（部分目标需要 `kmod-usb3`/平台 USB PHY 驱动）。iPhone 还需在手机上
+  “信任此电脑”，并等待 `ipheth` carrier 变为 1 后再启用。
+- **Android / iPhone 接口名不同**：Android RNDIS/CDC NCM 常为 `usb0`；
+  iPhone `ipheth` 固定使用 `eth%d`（本机已有 `eth0` 时通常为 `eth1`），
+  不是 `usb0`。页面打开后点“刷新探测”会显示/自动填入候选接口；留空输入
+  或旧配置名不存在时会自动回退到当前检测到的 USB 接口。
 - **DHCP 超时**：检查 `logread -e netifd`、`ifstatus usbwan`、`ip -4 addr show
   dev <ifname>`；确认 USB 网卡驱动匹配设备 ID（状态页 USB 设备列表）。
 - **dnsmasq 关键字冲突**：状态页/`enable` 会报

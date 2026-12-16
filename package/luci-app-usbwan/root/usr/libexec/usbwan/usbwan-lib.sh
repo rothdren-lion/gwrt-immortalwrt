@@ -575,32 +575,40 @@ uw_usb_iface_names() {
 }
 
 uw_resolve_ifname() {
-	# Compile-time force wins when valid; otherwise explicit argument wins.
-	# Empty argument: configured ifname, with usb0 preferred and a fallback
-	# scan of USB net interfaces.
+	# Compile-time force wins when valid.  An explicit argument is honored
+	# when the netdev exists; if it is the configured/default name and that
+	# device is absent (Android usb0 -> iPhone eth1 etc), fall back to the
+	# first detected USB net interface.  Empty argument prefers the configured
+	# interface when present, then any detected USB interface.
 	uw_init_overrides
 	if [ -n "$UW_FORCE_IFNAME" ] && uw_validate_ifname "$UW_FORCE_IFNAME"; then
 		printf '%s' "$UW_FORCE_IFNAME"
 		return 0
 	fi
+	_cfg=$(uw_cfg_get ifname "$USBWAN_DEFAULT_IFNAME")
+	_first=$(uw_usb_iface_names | head -n 1)
 	_req=$1
 	if [ -n "$_req" ]; then
+		if [ -d "/sys/class/net/$_req" ]; then
+			printf '%s' "$_req"
+			return 0
+		fi
+		if [ -n "$_first" ] && { [ "$_req" = "$_cfg" ] || [ "$_req" = "$USBWAN_DEFAULT_IFNAME" ]; }; then
+			printf '%s' "$_first"
+			return 0
+		fi
 		printf '%s' "$_req"
 		return 0
 	fi
-	_cfg=$(uw_cfg_get ifname "$USBWAN_DEFAULT_IFNAME")
-	if [ -n "$_cfg" ]; then
-		if [ "$_cfg" != "$USBWAN_DEFAULT_IFNAME" ]; then
-			printf '%s' "$_cfg"
-			return 0
-		fi
-		if [ -d "/sys/class/net/$USBWAN_DEFAULT_IFNAME" ]; then
-			printf '%s' "$USBWAN_DEFAULT_IFNAME"
-			return 0
-		fi
+	if [ -n "$_cfg" ] && [ -d "/sys/class/net/$_cfg" ]; then
+		printf '%s' "$_cfg"
+		return 0
 	fi
-	_c=$(uw_usb_iface_names | head -n 1)
-	[ -n "$_c" ] && printf '%s' "$_c" || printf '%s' "${_cfg:-$USBWAN_DEFAULT_IFNAME}"
+	if [ -n "$_first" ]; then
+		printf '%s' "$_first"
+		return 0
+	fi
+	printf '%s' "${_cfg:-$USBWAN_DEFAULT_IFNAME}"
 }
 
 uw_iface_in_use_by_other() {
