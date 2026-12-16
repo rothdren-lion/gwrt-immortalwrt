@@ -47,7 +47,10 @@ uw_short_text() {
 }
 
 uw_bool() {
-	[ "$1" = "1" ] && printf 'true' || printf 'false'
+	case "$1" in
+		1|true|yes|on) printf 'true' ;;
+		*) printf 'false' ;;
+	esac
 }
 
 uw_json_str() {

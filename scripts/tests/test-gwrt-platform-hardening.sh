@@ -427,5 +427,28 @@ mkdir -p "$USBWAN_RUN_DIR"
 [ -r /etc/dnsmasq.conf ] || exit 0
 ' || true
 
+# Regression checks for HM2004/wifi-late/HTTPS/USB probe fixes
+WIFI_LATE="$ROOT/package/gwrt-device-defaults/files/gwrt-wifi-late"
+WIFI_LATE_INIT="$ROOT/package/gwrt-device-defaults/files/gwrt-wifi-late.init"
+if [ -f "$WIFI_LATE" ]; then
+	grep -q 'json_get_keys radios 2>/dev/null' "$WIFI_LATE" || bad "wifi-late missing corrected json_get_keys"
+	grep -q 'json_get_keys radios radios' "$WIFI_LATE" && bad "wifi-late still has broken two-arg json_get_keys" || ok "wifi-late uses single-arg json_get_keys radios"
+	if [ -f "$WIFI_LATE_INIT" ]; then
+		grep -q 'procd_set_param respawn' "$WIFI_LATE_INIT" && bad "wifi-late init still respawns one-shot helper" || ok "wifi-late init is one-shot"
+	fi
+fi
+if [ -f "$ROOT/gwrt-mk-an7581-config.sh" ]; then
+	grep -q 'openssl-util' "$ROOT/gwrt-mk-an7581-config.sh" && ok "an7581 generator installs openssl-util cert generator" || bad "an7581 generator missing openssl-util"
+fi
+if [ -f "$ROOT/target/linux/airoha/dts/an7581.dtsi" ]; then
+	awk '/thermal: thermal-sensor@1efbd000/,/};/' "$ROOT/target/linux/airoha/dts/an7581.dtsi" | grep -q '#thermal-sensor-cells = <1>;' && ok "an7581 thermal provider exposes one sensor cell" || bad "an7581 thermal-sensor-cells mismatch remains"
+fi
+if [ -f "$ROOT/target/linux/airoha/dts/an7581-h3c-hm2004-du.dts" ]; then
+	grep -q 'vbus-supply = <&reg_usb_vbus>' "$ROOT/target/linux/airoha/dts/an7581-h3c-hm2004-du.dts" && ok "HM2004 USB VBUS regulator wired" || bad "HM2004 vbus-supply missing"
+	grep -q 'wifi_hm2004: wifi@0,0' "$ROOT/target/linux/airoha/dts/an7581-h3c-hm2004-du.dts" && \
+	grep -q 'thermal-sensors = <&wifi_hm2004 0>' "$ROOT/target/linux/airoha/dts/an7581-h3c-hm2004-du.dts" && \
+	grep -q 'thermal-sensors = <&wifi_hm2004 1>' "$ROOT/target/linux/airoha/dts/an7581-h3c-hm2004-du.dts" && ok "HM2004 wifi thermal zones bind both ids" || bad "HM2004 wifi thermal zones missing"
+fi
+
 [ "$FAIL" -eq 0 ] || { echo "FAILED: $FAIL"; exit 1; }
 echo "all platform hardening tests passed: $ROOT"

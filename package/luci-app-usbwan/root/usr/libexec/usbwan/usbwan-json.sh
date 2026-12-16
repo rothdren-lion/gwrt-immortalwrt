@@ -197,23 +197,23 @@ uw_json_probe() {
 	_tmp_avail=$(uw_df_field /tmp 4)
 	_swap_active=false
 	[ -n "$(awk 'NR > 1 { print; exit }' /proc/swaps 2>/dev/null)" ] && _swap_active=true
-	_ucode_present=false; uw_cmd ucode && _ucode_present=true
-	[ -d /usr/share/ucode/luci ] && _ucode_present=true
-	_lua_present=false
-	[ -d /usr/lib/lua/luci ] || [ -d /usr/lib/luci ] && _lua_present=true
-	_res_present=false
-	[ -d /www/luci-static/resources/view ] && _res_present=true
-	_fw4_present=false
-	[ -x /usr/sbin/fw4 ] || [ -x /sbin/fw4 ] && _fw4_present=true
-	[ -r /etc/init.d/firewall ] && grep -q fw4 /etc/init.d/firewall 2>/dev/null && _fw4_present=true
-	_fw3_present=false
-	[ -x /usr/sbin/fw3 ] || [ -x /sbin/fw3 ] && _fw3_present=true
-	[ -r /etc/init.d/firewall ] && grep -q fw3 /etc/init.d/firewall 2>/dev/null && _fw3_present=true
-	_nft_present=false; uw_cmd nft && _nft_present=true
-	_ipt_present=false
-	{ uw_cmd iptables-restore || uw_cmd iptables; } && _ipt_present=true
-	_apk_present=false; { uw_cmd apk || [ -x /usr/bin/apk ] || [ -x /sbin/apk ]; } && _apk_present=true
-	_opkg_present=false; { uw_cmd opkg || [ -x /bin/opkg ] || [ -x /usr/bin/opkg ]; } && _opkg_present=true
+	_ucode_present=0; uw_cmd ucode && _ucode_present=1
+	[ -d /usr/share/ucode/luci ] && _ucode_present=1
+	_lua_present=0
+	[ -d /usr/lib/lua/luci ] || [ -d /usr/lib/luci ] && _lua_present=1
+	_res_present=0
+	[ -d /www/luci-static/resources/view ] && _res_present=1
+	_fw4_present=0
+	[ -x /usr/sbin/fw4 ] || [ -x /sbin/fw4 ] && _fw4_present=1
+	[ -r /etc/init.d/firewall ] && grep -q fw4 /etc/init.d/firewall 2>/dev/null && _fw4_present=1
+	_fw3_present=0
+	[ -x /usr/sbin/fw3 ] || [ -x /sbin/fw3 ] && _fw3_present=1
+	[ -r /etc/init.d/firewall ] && grep -q fw3 /etc/init.d/firewall 2>/dev/null && _fw3_present=1
+	_nft_present=0; uw_cmd nft && _nft_present=1
+	_ipt_present=0
+	{ uw_cmd iptables-restore || uw_cmd iptables; } && _ipt_present=1
+	_apk_present=0; { uw_cmd apk || [ -x /usr/bin/apk ] || [ -x /sbin/apk ]; } && _apk_present=1
+	_opkg_present=0; { uw_cmd opkg || [ -x /bin/opkg ] || [ -x /usr/bin/opkg ]; } && _opkg_present=1
 
 	printf '{'
 	printf '"generated_at":%s,' "$(date +%s 2>/dev/null || printf 0)"

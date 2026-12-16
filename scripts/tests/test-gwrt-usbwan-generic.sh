@@ -248,5 +248,12 @@ out=$(run_ctl probe)
 printf '%s' "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "usb" in d and "firewall" in d and "soc" in d, d'
 ok "probe returns valid JSON"
 
+# 8. uw_bool accepts the true/1 forms used by probe fields
+bool_out=$(bwrap --ro-bind / / --dev /dev --proc /proc \
+	--setenv PATH "$TMP/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+	sh -c '. "$1"; uw_bool true; printf " "; uw_bool 1; printf " "; uw_bool false; echo' _ \
+	"$PKG/root/usr/libexec/usbwan/usbwan-lib.sh")
+[ "$bool_out" = "true true false" ] && ok "uw_bool accepts true/1 and false" || bad "uw_bool boolean conversion broken"
+
 [ "$FAIL" -eq 0 ] || { echo "FAILED: $FAIL"; exit 1; }
 echo "all generic usbwan tests passed: $ROOT"

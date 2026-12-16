@@ -224,6 +224,7 @@ for p in \
 	luci-app-opkg \
 	luci-app-attendedsysupgrade \
 	usbutils \
+	openssl-util \
 	luci-app-usbwan \
 	kmod-usb-net \
 	kmod-usb-net-rndis \

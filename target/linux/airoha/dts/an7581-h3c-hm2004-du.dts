@@ -120,6 +120,16 @@
 		regulator-name = "fixed-3.3V";
 	};
 
+	/* USB VBUS is hard-wired on this board; model it for xhci-mtk. */
+	reg_usb_vbus: regulator-usb-vbus {
+		compatible = "regulator-fixed";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		regulator-name = "fixed-5V USB VBUS";
+	};
+
 	/*
 	 * Downstream FTTR Micro-OLT FPGA (FMCS). Register transport is the
 	 * SNFI SPI engine's chip select 1; the driver arbitrates that bus
@@ -330,6 +340,7 @@
 	status = "okay";
 	mediatek,u3p-dis-msk = <0x1>;
 	phys = <&usb1_phy PHY_TYPE_USB2>;
+	vbus-supply = <&reg_usb_vbus>;
 	vusb33-supply = <&reg_3p3v>;
 	#address-cells = <1>;
 	#size-cells = <0>;
@@ -563,7 +574,7 @@
 	pcie@0,0 {
 		reg = <0x0000 0 0 0 0>;
 
-		wifi@0,0 {
+		wifi_hm2004: wifi@0,0 {
 			compatible = "mediatek,mt76";
 			reg = <0x0000 0 0 0 0>;
 			nvmem-cells = <&wifi_eeprom>;
@@ -571,6 +582,7 @@
 			mediatek,eeprom-merge-otp;
 			airoha,npu = <&npu>;
 			airoha,eth = <&eth>;
+			#thermal-sensor-cells = <1>;
 			band@0 {
 				reg = <0>;
 				nvmem-cells = <&mac_24g>;
@@ -582,6 +594,24 @@
 				nvmem-cells = <&mac_5g>;
 				nvmem-cell-names = "mac-address";
 			};
+		};
+	};
+};
+
+/ {
+	thermal-zones {
+		wifi_hm2004_0: wifi-0-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <0>;
+
+			thermal-sensors = <&wifi_hm2004 0>;
+		};
+
+		wifi_hm2004_1: wifi-1-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <0>;
+
+			thermal-sensors = <&wifi_hm2004 1>;
 		};
 	};
 };
