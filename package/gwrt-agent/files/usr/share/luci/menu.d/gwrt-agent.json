@@ -1,0 +1,13 @@
+{
+	"admin/system/gwrt-agent": {
+		"title": "GWRT 云端绑定",
+		"order": 95,
+		"action": {
+			"type": "view",
+			"path": "system/gwrt-agent"
+		},
+		"depends": {
+			"acl": [ "gwrt-agent" ]
+		}
+	}
+}

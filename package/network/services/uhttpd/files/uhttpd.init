@@ -296,6 +296,9 @@ service_triggers()
 }
 
 start_service() {
+	# Never keep wildcard listeners in UCI: rebind to the current LAN
+	# addresses plus loopback before starting uhttpd instances.
+	[ -x /usr/libexec/gwrt-uhttpd-listen ] && /usr/libexec/gwrt-uhttpd-listen --quiet || true
 	config_load uhttpd
 	config_foreach start_instance uhttpd
 }

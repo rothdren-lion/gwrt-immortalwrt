@@ -172,14 +172,39 @@ gen_custom() {
 	done
 }
 
-# 剥掉旧标记块, 保留块外内容
-strip_block() {
-	[ -f "$DNSCONF" ] || { : > "$DNSCONF"; return 0; }
-	awk -v b="$BEGIN" -v e="$END" '
-		$0 == b { inblk = 1; next }
-		$0 == e { inblk = 0; next }
-		!inblk { print }
-	' "$DNSCONF" > "${DNSCONF}.new" && mv "${DNSCONF}.new" "$DNSCONF"
+# 剥掉旧标记块, 把结果写到指定临时文件（不直接改 /etc/dnsmasq.conf）
+strip_to() {
+	local out="$1"
+	if [ -f "$DNSCONF" ]; then
+		awk -v b="$BEGIN" -v e="$END" '
+			$0 == b { inblk = 1; next }
+			$0 == e { inblk = 0; next }
+			!inblk { print }
+		' "$DNSCONF" > "$out" || return 1
+	else
+		: > "$out" || return 1
+	fi
+}
+
+# 校验候选文件后再原子替换 /etc/dnsmasq.conf。
+# 1) 与 UCI 生成配置的关键字冲突前置自检（例如 log-facility）
+# 2) dnsmasq 语法自检
+# 校验失败不改动原文件，避免整份 DNS 无法启动。
+install_candidate() {
+	local cand="$1" err
+	if [ -x /usr/libexec/gwrt-dnsmasq-conf-guard ]; then
+		if ! err=$(/usr/libexec/gwrt-dnsmasq-conf-guard check-candidate "$cand" 2>&1); then
+			logger -t gwrt-tv-adblock "dnsmasq 配置关键字冲突，保留原规则不变: $err"
+			return 1
+		fi
+	fi
+	if command -v dnsmasq >/dev/null 2>&1 && \
+	   ! dnsmasq --test -C "$cand" >/dev/null 2>&1; then
+		logger -t gwrt-tv-adblock "生成配置语法校验失败，保留原规则不变"
+		return 1
+	fi
+	chmod 0644 "$cand" 2>/dev/null || true
+	mv -f "$cand" "$DNSCONF"
 }
 
 # 一次性清理早期版本遗留: uci conffile 列表 + /tmp 旧生成文件 + 旧规则文件
@@ -249,10 +274,18 @@ apply_mode() {
 		fi
 	fi
 
-	strip_block
+	local cand="${DNSCONF}.gwrt-new.$$"
+	if ! strip_to "$cand"; then
+		rm -f "$cand" "$RULES_TMP"
+		return 1
+	fi
 	if [ "$on" = 1 ]; then
-		{ echo "$BEGIN"; cat "$RULES_TMP"; echo "$END"; } >> "$DNSCONF"
+		{ echo "$BEGIN"; cat "$RULES_TMP"; echo "$END"; } >> "$cand"
 		rm -f "$RULES_TMP"
+	fi
+	if ! install_candidate "$cand"; then
+		rm -f "$cand"
+		return 1
 	fi
 	sync
 }
@@ -271,8 +304,11 @@ start() {
 }
 
 stop() {
-	strip_block
-	sync
+	local cand="${DNSCONF}.gwrt-new.$$"
+	if strip_to "$cand" && install_candidate "$cand"; then
+		rm -f "$cand"
+		sync
+	fi
 	# 本服务不拥有 dnsmasq; 仅当其在运行时让它重读配置
 	pgrep dnsmasq >/dev/null 2>&1 && /etc/init.d/dnsmasq restart 2>/dev/null
 	return 0

@@ -1255,6 +1255,19 @@ dnsmasq_start()
 	mv -f "$CONFIGFILE_TMP" "$CONFIGFILE"
 	mv -f "$HOSTFILE_TMP" "$HOSTFILE"
 
+	# Refuse to start an instance whose generated UCI configuration repeats a
+	# singleton keyword already present in /etc/dnsmasq.conf (for example
+	# log-facility).  The preflight also lets writers validate candidates with
+	# the same rules before replacing the file.
+	if [ -x /usr/libexec/gwrt-dnsmasq-conf-guard ]; then
+		local guard_err
+		if ! guard_err=$(/usr/libexec/gwrt-dnsmasq-conf-guard check-startup "$CONFIGFILE" "$dnsmasqconffile" 2>&1); then
+			logger -t dnsmasq "configuration conflict for $CONFIGFILE: $guard_err"
+			echo "dnsmasq: configuration conflict for $CONFIGFILE: $guard_err" >&2
+			return 1
+		fi
+	fi
+
 	[ "$localuse" -gt 0 ] && {
 		rm -f /tmp/resolv.conf
 		[ $ADD_LOCAL_DOMAIN -eq 1 ] && [ -n "$DOMAIN" ] && {

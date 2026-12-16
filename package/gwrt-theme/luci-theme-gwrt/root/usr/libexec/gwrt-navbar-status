@@ -233,7 +233,30 @@ if [ "$external_method" != null ] && [ -n "$external_method" ]; then
 	external_method_json="\"$(json_escape "$external_method")\""
 fi
 
-printf '{"version":1,"sampled":%s,"uptime":%s,"wan_ipv4":"%s","wan_ipv4_scope":"%s","public_ipv4":"%s","public_ipv4_source":"%s","process_count":%s,"load1":%s,"top_processes":%s,"dns":{"ok":%s,"target":"%s","method":"local"},"external":{"ok":%s,"target":"%s","method":%s}}\n' \
+# Surface rejected gwrt-agent cloud credentials in the navbar poll so the
+# dashboard/theme can show an explicit "re-bond required" notice.
+agent_auth=unknown
+agent_reason=''
+agent_retry=0
+agent_level=0
+[ -f /etc/config/gwrt-agent ] && agent_auth=ok
+if [ -f /usr/share/luci/menu.d/gwrt-agent.json ] && [ -f /tmp/gwrt-agent/auth ]; then
+	agent_auth=rejected
+	auth_until=''
+	auth_level=''
+	auth_reason=''
+	{ IFS= read -r auth_until; IFS= read -r auth_level; IFS= read -r auth_reason; } < /tmp/gwrt-agent/auth 2>/dev/null || true
+	case "$auth_until" in ''|*[!0-9]*) auth_until=0 ;; esac
+	case "$auth_level" in ''|*[!0-9]*) auth_level=1 ;; esac
+	agent_level=$auth_level
+	if [ "$auth_until" -gt "$sampled" ]; then
+		agent_retry=$((auth_until - sampled))
+	fi
+	agent_reason=$(printf '%s' "$auth_reason" | cut -c1-160 | tr -d '\r\n')
+fi
+
+printf '{"version":1,"sampled":%s,"uptime":%s,"wan_ipv4":"%s","wan_ipv4_scope":"%s","public_ipv4":"%s","public_ipv4_source":"%s","process_count":%s,"load1":%s,"top_processes":%s,"dns":{"ok":%s,"target":"%s","method":"local"},"external":{"ok":%s,"target":"%s","method":%s},"agent":{"auth":"%s","reason":"%s","retry_in":%s,"level":%s}}\n' \
 	"$sampled" "$uptime" "$(json_escape "$wan_ipv4")" "$(json_escape "$wan_ipv4_scope")" "$(json_escape "$public_ipv4")" "$(json_escape "$public_ipv4_source")" \
 	"$process_count" "$load1" "$top_json" "$dns_ok" "$(json_escape "$dns_target")" \
-	"$external_ok" "$(json_escape "$external_target")" "$external_method_json"
+	"$external_ok" "$(json_escape "$external_target")" "$external_method_json" \
+	"$agent_auth" "$(json_escape "$agent_reason")" "$agent_retry" "$agent_level"

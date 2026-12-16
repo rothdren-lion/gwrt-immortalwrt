@@ -17,6 +17,26 @@ config_get_bool enabled usb_lan enabled 0
 config_get_bool auto_bridge usb_lan auto_bridge 1
 [ "$enabled" = "1" ] && [ "$auto_bridge" = "1" ] || exit 0
 
+# Do not bridge a device that luci-app-usbwan is managing as USB WAN.
+# Accept both the cross-platform schema (usbwan.global) and the ZTE schema
+# (usbwan.main); prefer network.usbwan.device, which reflects auto-detection.
+if [ -f /etc/config/usbwan ]; then
+	usbwan_enabled="$(uci -q get usbwan.global.enabled 2>/dev/null)"
+	usbwan_pinned="$(uci -q get usbwan.global.ifname 2>/dev/null)"
+	if [ -z "$usbwan_enabled" ] && [ -z "$usbwan_pinned" ]; then
+		usbwan_enabled="$(uci -q get usbwan.main.enabled 2>/dev/null)"
+		usbwan_pinned="$(uci -q get usbwan.main.device 2>/dev/null)"
+	fi
+	usbwan_netdev="$(uci -q get network.usbwan.device 2>/dev/null)"
+	[ -n "$usbwan_netdev" ] && usbwan_pinned="$usbwan_netdev"
+	if [ "$usbwan_enabled" = "1" ]; then
+		if [ -z "$usbwan_pinned" ] || [ "$usbwan_pinned" = "$INTERFACE" ]; then
+			log "skip $INTERFACE: managed by luci-app-usbwan"
+			exit 0
+		fi
+	fi
+fi
+
 # Only handle USB ethernet devices
 case "$INTERFACE" in
 	usb*|enx*|enp*s*u*) ;;

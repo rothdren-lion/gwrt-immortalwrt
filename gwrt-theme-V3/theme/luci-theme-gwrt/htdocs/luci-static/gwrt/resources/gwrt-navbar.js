@@ -207,6 +207,38 @@
     window.gwrtRenderTrafficPeriods=renderTraffic;
     try{renderTraffic(JSON.parse(localStorage.getItem('gwrt_wan_traffic_v2')||'null'));}catch(e){}
 
+    function renderAgentWarning(data) {
+      var auth = data && data.agent && data.agent.auth;
+      var existing = byId('gwrtAgentAuthBanner');
+      if (auth !== 'rejected') {
+        if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+        return;
+      }
+      var host = document.querySelector('#maincontent .container') || byId('maincontent');
+      if (!host) return;
+      if (!existing) {
+        existing = document.createElement('div');
+        existing.id = 'gwrtAgentAuthBanner';
+        existing.className = 'alert-message warning';
+        existing.style.cssText = 'margin:10px 0;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;';
+        var text = document.createElement('span');
+        text.id = 'gwrtAgentAuthBannerText';
+        var link = document.createElement('a');
+        link.href = '/cgi-bin/luci/admin/system/gwrt-agent';
+        link.textContent = '查看重新绑定引导';
+        existing.appendChild(text);
+        existing.appendChild(link);
+        host.insertBefore(existing, host.firstChild);
+      }
+      var target = byId('gwrtAgentAuthBannerText');
+      if (target) {
+        var retry = Number(data.agent.retry_in) || 0;
+        target.textContent = 'GWRT 云端绑定已失效，需要重新绑定' +
+          (data.agent.reason ? '（' + data.agent.reason + '）' : '') +
+          (retry > 0 ? '；自动重试约 ' + retry + ' 秒后' : '') + '。';
+      }
+    }
+
     function poll() {
       if (stopped || busy || document.hidden) return;
       busy = true;
@@ -221,6 +253,7 @@
       }).catch(function(){return null;});
       Promise.all([statusResult, devicesResult, trafficResult]).then(function (results) {
         renderStatus(results[0]);
+        renderAgentWarning(results[0].ok ? results[0].data : null);
         renderDevices(results[1]);
         renderTraffic(results[2]);
       }).then(function () {
