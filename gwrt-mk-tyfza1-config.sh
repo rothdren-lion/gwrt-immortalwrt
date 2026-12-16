@@ -133,6 +133,20 @@ for p in \
 	luci-app-opkg \
 	luci-app-attendedsysupgrade \
 	usbutils \
+	luci-app-usbwan \
+	kmod-usb-net \
+	kmod-usb-net-rndis \
+	kmod-usb-net-cdc-ether \
+	kmod-usb-net-cdc-eem \
+	kmod-usb-net-cdc-ncm \
+	kmod-usb-net-cdc-mbim \
+	kmod-usb-net-ipheth \
+	kmod-usb-net-rtl8152 \
+	kmod-usb-net-asix \
+	kmod-usb-net-asix-ax88179 \
+	kmod-usb-net-aqc111 \
+	kmod-usb-net-smsc95xx \
+	kmod-usb-net-dm9601-ether \
 	blockd \
 	block-mount ; do
 	add_pkg "$p"
@@ -166,11 +180,12 @@ for p in \
 	add_pkg "$p"
 done
 
-echo "[tyfza1] OAF 应用过滤:"
+# RTL9617C 使用 SoC 首包 DPI（kmod-rtl9617c-dpi，随 qos-v2 的
+# WITH_DPI 依赖自动选中）和硬件流表；不再安装用户态 OAF 引擎。
+echo "[tyfza1] RTL9617C 硬件流控与首包 DPI:"
 for p in \
-	appfilter \
-	kmod-oaf \
-	luci-app-oaf ; do
+	luci-app-rtl9617c-qos-v2 \
+	luci-i18n-rtl9617c-qos-v2-zh-cn ; do
 	add_pkg "$p"
 done
 
@@ -223,6 +238,10 @@ for p in \
 	kmod-wireguard \
 	kmod-nft-tproxy \
 	kmod-inet-diag \
+	appfilter \
+	kmod-oaf \
+	luci-app-oaf \
+	luci-app-rtl9617c-qos \
 	luci-theme-argon ; do
 	unset_pkg "$p"
 done

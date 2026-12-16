@@ -140,6 +140,10 @@ WIFIROAM_LEGACY_PACKAGES = (
     "luci-i18n-wifiroam-zh-cn",
 )
 
+USBWAN_PACKAGES = (
+    "luci-app-usbwan",
+)
+
 USB_NET_PACKAGES = (
     "kmod-usb-net",
     "kmod-usb-net-rndis",
@@ -264,6 +268,10 @@ def main() -> int:
 
     # Android USB tethering (RNDIS) / Apple iPhone (ipheth) and common USB NICs.
     for name in USB_NET_PACKAGES:
+        source = set_value(source, "PACKAGE_" + name, "y")
+
+    # LuCI USB tethering / USB NIC as an extra WAN (UCI backup + rollback).
+    for name in USBWAN_PACKAGES:
         source = set_value(source, "PACKAGE_" + name, "y")
 
     if no_btf:

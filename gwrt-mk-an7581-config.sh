@@ -177,6 +177,7 @@ for p in \
 	luci-app-opkg \
 	luci-app-attendedsysupgrade \
 	usbutils \
+	luci-app-usbwan \
 	blockd \
 	block-mount ; do
 	add_pkg "$p"
