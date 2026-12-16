@@ -62,7 +62,7 @@ define Package/gwrt-device-defaults/install
 	$(INSTALL_DIR) $(1)/etc/rc.d
 	$(LN) ../init.d/gwrt-wifi-late $(1)/etc/rc.d/S99gwrt-wifi-late
 # an7581/ipq60xx 用 ZWRT EasyMesh（zte-meshd）取代旧 wifiroam 无线漫游，不装其离线 APK 与首启覆盖层。
-if [ "$(CONFIG_TARGET_airoha)" != "y" ] && [ "$(CONFIG_TARGET_qualcommax)" != "y" ]; then \
+	if [ "$(CONFIG_TARGET_airoha)" != "y" ] && [ "$(CONFIG_TARGET_qualcommax)" != "y" ]; then \
 		$(INSTALL_DIR) $(1)/usr/share/gwrt/apk $(1)/usr/share/gwrt/wifiroam; \
 		$(INSTALL_BIN) ./files/92_gwrt-wifiroam-fw $(1)/etc/uci-defaults/92_gwrt-wifiroam-fw; \
 		$(INSTALL_BIN) ./files/96_gwrt-preset-apk $(1)/etc/uci-defaults/96_gwrt-preset-apk; \
