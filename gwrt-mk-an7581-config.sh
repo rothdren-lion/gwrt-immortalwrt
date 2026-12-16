@@ -21,6 +21,12 @@
 #   luci-app-iptv。设备条目里也带了 kmod-airoha-en7572 + kmod-airoha-xpon +
 #   airoha-ponctl + airoha-pond，两边都会生效。
 #
+# 【FTTR 下行（仅 h3c_hm2004-du）】
+#   kmod-h3c-fmcs + h3c-fmcs-firmware + openwrt-fttr + luci-app-fttr 来自
+#   feeds.conf.default 的 fttr / fttr_luci 两个固定 SHA feed，只在
+#   image/an7581.mk 的 h3c_hm2004-du DEVICE_PACKAGES 里引用（per-device
+#   rootfs），本脚本不需要也不应该 add_pkg 它们。
+#
 # 【体积预算 ~50MB】
 #   固件内：基础系统 + LuCI + 主题 + PON + npu/bandix/route-tool/easytier 面板 + zram。
 #   （261120 加回 bandix-plus：主题流量监控取样唯一源是 Bandix，光猫固件不带它
@@ -43,7 +49,10 @@ VER=${VER:-$(date +%y%m%d)-01}
 OUT=${OUT:-$TOP/configs/config.an7581-$VER}
 BAK="$TOP/.config.bak-$(date +%Y%m%d-%H%M%S)"
 
-DEVICE=${DEVICE:-nokia_xg-040g-md-ubi}
+# DEVICE 支持空格分隔的多设备列表，或 all（编全部 profile）。
+# 2026-12-09 起 h3c_hm2004-du 进入默认清单：下行 FTTR（FMCS Micro-OLT）
+# 四包只挂在它的 DEVICE_PACKAGES 里（image/an7581.mk），不进其它 rootfs。
+DEVICE=${DEVICE:-nokia_xg-040g-md-ubi h3c_hm2004-du}
 SUB=${SUB:-an7581}                 # an7581 / an7583
 WITH_OPENCLASH=${WITH_OPENCLASH:-0} # 1 = 带 OpenClash 面板
 WITH_SMB=${WITH_SMB:-0}             # 1 = 带 Samba4
@@ -66,7 +75,7 @@ CONFIG_TARGET_airoha=y
 CONFIG_TARGET_airoha_${SUB}=y
 CONFIG_TARGET_MULTI_PROFILE=y
 CONFIG_TARGET_PER_DEVICE_ROOTFS=y
-$( [ "$DEVICE" = all ] || echo "CONFIG_TARGET_DEVICE_airoha_${SUB}_DEVICE_${DEVICE}=y" )
+$( for d in $DEVICE; do [ "$d" = all ] || echo "CONFIG_TARGET_DEVICE_airoha_${SUB}_DEVICE_${d}=y"; done )
 CONFIG_LINUX_6_18=y
 CONFIG_PACKAGE_luci=y
 CONFIG_LUCI_LANG_zh_Hans=y
@@ -118,7 +127,10 @@ for p in \
 	luci-app-iptv \
 	luci-i18n-iptv-zh-cn \
 	luci-app-pon-wan \
-	luci-app-pon-info ; do
+	luci-app-pon-info \
+	luci-app-ont-mode \
+	luci-i18n-ont-mode-zh-cn \
+	; do
 	add_pkg "$p"
 done
 
@@ -176,6 +188,21 @@ for p in \
 	gwrt-mesh-led \
 	gwrt-mesh-apmode \
 	gwrt-agent ; do
+	add_pkg "$p"
+done
+
+# 跨品牌 EasyMesh（IEEE 1905.1）组网，移植自 ZWRT 的 zte-meshd。
+# 默认 /etc/config/zte_mesh 里 enabled=0，不开启时不改 wireless，
+# 与现有 wifiroam mesh 互斥（两者不能同时启用）。
+echo "[$SUB] 跨品牌 EasyMesh 组网（zte-meshd）:"
+for p in \
+	zte-meshd \
+	luci-app-zte-mesh \
+	rpcd-mod-ucode \
+	ucode-mod-fs \
+	ucode-mod-ubus \
+	ucode-mod-uci \
+	ucode-mod-uloop ; do
 	add_pkg "$p"
 done
 
@@ -259,7 +286,7 @@ for p in \
 	case "$p" in
 		openclash|luci-app-openclash|kmod-tun|kmod-nft-tproxy|kmod-inet-diag)
 			[ -n "$OC_KEEP" ] && continue ;;
-	esac
+		esac
 	unset_pkg "$p"
 done
 make defconfig >/dev/null

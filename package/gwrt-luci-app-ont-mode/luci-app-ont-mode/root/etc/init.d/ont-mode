@@ -1,0 +1,21 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Apply the ONT uplink mode (pon / router) before netifd starts, and
+# re-apply it whenever /etc/config/ont_mode is committed from LuCI.
+
+START=15
+STOP=10
+USE_PROCD=1
+
+start_service() {
+	/usr/libexec/ont-mode-apply boot
+}
+
+reload_service() {
+	/usr/libexec/ont-mode-apply apply
+}
+
+service_triggers() {
+	procd_add_reload_trigger ont_mode
+}

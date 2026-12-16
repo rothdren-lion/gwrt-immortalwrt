@@ -1,0 +1,14 @@
+{
+	"admin/network/ontmode": {
+		"title": "ONT Mode",
+		"order": 86,
+		"action": {
+			"type": "view",
+			"path": "ontmode/mode"
+		},
+		"depends": {
+			"acl": [ "luci-app-ont-mode" ],
+			"uci": { "ont_mode": true }
+		}
+	}
+}

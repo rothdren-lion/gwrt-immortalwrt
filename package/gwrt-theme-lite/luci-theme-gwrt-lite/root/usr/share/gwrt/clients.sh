@@ -1,4 +1,5 @@
 #!/bin/sh
+umask 077
 # GWRT clients tracker — 持久化接入设备状态
 #
 # 用法:
@@ -8,7 +9,7 @@
 #   clients.sh dump        # 输出当前 JSON (供前端 ubus 调用 / 调试)
 #
 # 数据存档: /etc/gwrt/clients.json
-# 内存运行档: /tmp/gwrt-clients.json (高频更新避免伤 flash)
+# 内存运行档: /tmp/gwrt-theme/clients.json (高频更新避免伤 flash)
 #
 # JSON 格式:
 # {
@@ -22,15 +23,30 @@
 . /lib/functions.sh 2>/dev/null
 
 PERSIST=/etc/gwrt/clients.json
-RUNTIME=/tmp/gwrt-clients.json
-WWWLINK=/www/gwrt-clients.json   # uhttpd 暴露给前端 fetch
+WWWLINK=/www/gwrt-clients.json
+if [ -L "$WWWLINK" ] || { [ -e "$WWWLINK" ] && [ ! -d "$WWWLINK" ]; }; then
+	rm -f "$WWWLINK"
+fi
+RUNTIME_DIR=$(/usr/libexec/gwrt-runtime-dir) || exit 1
+RUNTIME=$RUNTIME_DIR/clients.json
 PERSIST_DIR=/etc/gwrt
 FLUSH_INTERVAL=300   # 5min flush to flash
 OFFLINE_RETENTION=86400 # 24h since last actual observation
 MERGER=/usr/share/gwrt/clients-merge.awk
-SCAN_INTERVAL=30     # 30s scan tick
+SCAN_INTERVAL=10     # 10s scan tick for current client status
 
 mkdir -p "$PERSIST_DIR"
+
+resolve_lan_device() {
+	local dev
+	dev=$(ubus call network.interface status '{"interface":"lan"}' 2>/dev/null |
+		jsonfilter -e '@.l3_device' 2>/dev/null | head -n 1)
+	[ -n "$dev" ] || dev=$(uci -q get network.lan.device 2>/dev/null)
+	case "$dev" in
+		''|*[!A-Za-z0-9_.:-]*) dev=br-lan ;;
+	esac
+	printf '%s\n' "$dev"
+}
 
 # 把 RUNTIME 不存在/损坏时从 PERSIST 恢复 (重启场景)
 ensure_runtime() {
@@ -43,7 +59,23 @@ ensure_runtime() {
 	fi
 }
 
-# 当前活跃 MAC 集合 = ARP REACHABLE/DELAY/STALE + WiFi assoclist
+# 先探测 LAN 桥上的 STALE 邻居，再用邻居状态与 WiFi assoclist 判断在线。
+# STALE 只表示近期未确认，不能直接当作在线；探测让仍在线的设备回到活跃状态。
+probe_stale_neighbors() {
+	local addr pid pids="" lan_dev
+	lan_dev=$(resolve_lan_device)
+	for addr in $(ip -4 neigh show dev "$lan_dev" nud stale 2>/dev/null | awk '{print $1}' | head -n 32); do
+		ping -4 -q -c 1 -W 1 "$addr" >/dev/null 2>&1 &
+		pids="$pids $!"
+	done
+	for addr in $(ip -6 neigh show dev "$lan_dev" nud stale 2>/dev/null | awk '{print $1}' | head -n 32); do
+		ping -6 -q -c 1 -W 1 "$addr" >/dev/null 2>&1 &
+		pids="$pids $!"
+	done
+	for pid in $pids; do wait "$pid" 2>/dev/null; done
+}
+
+# 当前活跃 MAC 集合 = LAN 邻居 REACHABLE/DELAY/PROBE + WiFi assoclist
 #
 # ⚠️ 本固件没有 iwinfo CLI（只装了 libiwinfo + rpcd-mod-iwinfo），
 # 所以 WiFi 必须走 ubus：
@@ -52,9 +84,12 @@ ensure_runtime() {
 # 旧实现用 `iwinfo "$phy" info|assoclist`，命令不存在导致 WiFi 段静默全失败，
 # 无线客户端只能被 ARP 分支兜底标成 wired —— 这就是 via 列看不到 WiFi 的根因。
 collect_active() {
-	# ARP-based: REACHABLE/DELAY/STALE 都算 (PROBE/FAILED 排除)
-	ip neigh show 2>/dev/null | awk '
-		/lladdr/ && /(REACHABLE|DELAY|STALE)/ && !/FAILED/ {
+	local lan_dev
+	lan_dev=$(resolve_lan_device)
+	probe_stale_neighbors
+	# 只检查 LAN 桥；STALE 已主动探测，等设备回应或进入 FAILED。
+	ip neigh show dev "$lan_dev" 2>/dev/null | awk '
+		/lladdr/ && /(REACHABLE|DELAY|PROBE)/ && !/FAILED/ {
 			ip=$1; mac=""; for(i=1;i<=NF;i++) if($i=="lladdr") mac=$(i+1)
 			if (mac && ip !~ /^(fe80|ff)/) print tolower(mac)"|"ip"|wired"
 		}'
@@ -78,17 +113,16 @@ collect_active() {
 			case "$phy" in *phy2*|*phy3*) tag="wifi5gh" ;; esac
 		fi
 
-		ubus call iwinfo assoclist "{\"device\":\"$phy\"}" 2>/dev/null | awk -v t="$tag" '
+		ubus call iwinfo assoclist "{\"device\":\"$phy\"}" 2>/dev/null | awk -v t="$tag" -v iface="$phy" '
 			# 注意：ubus JSON 里 "mac" 与 "signal" 分处两行，不能在同一行内取值，
 			# 否则 signal 永远为空。用下标数组按条目配对，END 再输出。
 			$1 == "\"mac\":"    { v=$2; gsub(/[",]/, "", v); n++; mac[n]=tolower(v) }
 			$1 == "\"signal\":" { v=$2; gsub(/[",]/, "", v); sig[n]=v }
 			END {
 				for (i = 1; i <= n; i++)
-					if (mac[i] ~ /^[0-9a-f][0-9a-f](:[0-9a-f][0-9a-f]){5}$/)
-						# 必须保持 4 段 mac|ip|via|sig（ip 用 - 占位），
-						# 合并阶段按 mac|ip|via|sig 解析，缺一段会整体错位
-						print mac[i]"|-|"t"|"sig[i]
+					if (length(mac[i]) == 17 && mac[i] ~ /^[0-9a-f][0-9a-f](:[0-9a-f][0-9a-f])+$/)
+						# ip 用 - 占位，最后一段保留当前关联接口，优先于旧 FDB。
+						print mac[i]"|-|"t"|"sig[i]"|"iface
 			}'
 	done
 }
@@ -96,10 +130,25 @@ collect_active() {
 # === WAN 信息采集 (ISP 检测 / 光猫 / 上级路由) ===
 collect_wan_info() {
 	local def_route gateway iface wan_ip wan_type is_private gw_reachable
-	local isp="未知" is_combo="false"
+	local isp="未知" is_combo="false" lan_dev
+	lan_dev=$(resolve_lan_device)
 	def_route=$(ip route show default 2>/dev/null)
-	gateway=$(echo "$def_route" | awk '/default via/{print $3}')
-	iface=$(echo "$def_route" | awk '/dev/{print $5}')
+	# `ip route` emits both "default via GW dev IF" and
+	# "default dev IF" (common for PPPoE).  Fixed field positions make the
+	# latter report `scope` as the interface and lose WAN type/IP metadata.
+	local route_parts
+	route_parts=$(printf '%s\n' "$def_route" | awk '
+		$1 == "default" {
+			gw=""; dev=""
+			for (i = 1; i <= NF; i++) {
+				if ($i == "via" && i < NF) gw=$(i + 1)
+				if ($i == "dev" && i < NF) dev=$(i + 1)
+			}
+			print gw "|" dev
+			exit
+		}')
+	gateway=${route_parts%%|*}
+	iface=${route_parts#*|}
 	wan_ip=""; wan_type="none"; is_private="false"; gw_reachable="false"
 
 	if [ -n "$iface" ]; then
@@ -161,7 +210,7 @@ collect_wan_info() {
 	# ── 桥接成员 (物理 LAN 口 + WiFi radio) ──
 	local bridge_members="[]"
 	local br_json
-	br_json=$(ubus call network.device status '{"name":"br-lan"}' 2>/dev/null)
+	br_json=$(ubus call network.device status "{\"name\":\"$lan_dev\"}" 2>/dev/null)
 	if [ -n "$br_json" ]; then
 		bridge_members=$(echo "$br_json" | jsonfilter -e '@["bridge-members"]' 2>/dev/null)
 		[ -z "$bridge_members" ] && bridge_members="[]"
@@ -171,15 +220,24 @@ collect_wan_info() {
 		"$wan_type" "${wan_ip:-}" "${gateway:-}" "$gw_reachable" "$is_private" "$isp" "$is_combo" "$bridge_members"
 }
 
-# === 端口指纹（后台异步探测，结果缓存到 /tmp/gwrt-portfp.list: mac|os） ===
+# === 端口指纹（后台异步探测，结果缓存在私有运行目录: mac|os） ===
 # 用途：DHCP option 指纹拿不到时，用设备开放端口推断系统（如 fnOS 的 5666/5667）。
 # 设计：探测在后台跑（每个 MAC 只探一次并缓存），不阻塞 30s 扫描节拍。
 probe_ports_async() {
 	local active="$1"
-	local cache=/tmp/gwrt-portfp.list out=/tmp/gwrt-portfp.lock
+	local cache="$RUNTIME_DIR/portfp.list" out="$RUNTIME_DIR/portfp.lock"
 	[ -f "$cache" ] || : > "$cache"
-	[ -f "$out" ] && return 0   # 上一轮模拟探完再说
-	: > "$out"
+	if [ -f "$out" ]; then
+		# A killed probe must not disable fingerprinting forever.  Normal
+		# probes finish in under a minute; reclaim an orphaned lock after 90s.
+		local started now age
+		started=$(cat "$out" 2>/dev/null)
+		now=$(date +%s)
+		case "$started" in *[!0-9]*|"") age=999999 ;; *) age=$((now - started)) ;; esac
+		[ "$age" -lt 90 ] && return 0
+		rm -f "$out"
+	fi
+	printf '%s\n' "$(date +%s)" > "$out"
 	(
 		n=0
 		printf '%s\n' "$active" | while IFS='|' read -r mac ip via sig; do
@@ -220,28 +278,29 @@ do_scan() {
 
 	# DHCP 指纹 (option 60/55, dnsmasq dhcp-script 写入): mac|os|vendor|options
 	local fp_data=""
-	[ -r /tmp/gwrt-dhcp-fp.list ] && fp_data=$(cat /tmp/gwrt-dhcp-fp.list)
+	[ -r "$RUNTIME_DIR/dhcp-fp.list" ] && fp_data=$(cat "$RUNTIME_DIR/dhcp-fp.list")
 
 	# 端口指纹（fnOS 5666/5667）：异步探测 + 缓存，只补 DHCP 未识别的
 	probe_ports_async "$active_list"
 	local portfp_data=""
-	[ -r /tmp/gwrt-portfp.list ] && portfp_data=$(cat /tmp/gwrt-portfp.list)
+	[ -r "$RUNTIME_DIR/portfp.list" ] && portfp_data=$(cat "$RUNTIME_DIR/portfp.list")
 	local fp_clean fp_combined
 	fp_clean=$(printf '%s\n' "$fp_data" | grep -v '|unknown|')
 	# 端口在前、DHCP 在后：同 MAC 时 DHCP 覆盖端口推断
 	fp_combined=$(printf '%s\n%s\n' "$portfp_data" "$fp_clean")
 
 	# ── 桥端口映射 (mac → 物理端口名) ──
-	local bridge_port_data=""
-	if command -v brctl >/dev/null 2>&1 && [ -d /sys/class/net/br-lan/brif ]; then
+	local bridge_port_data="" lan_dev
+	lan_dev=$(resolve_lan_device)
+	if command -v brctl >/dev/null 2>&1 && [ -d "/sys/class/net/$lan_dev/brif" ]; then
 		# 端口编号(hex)→ decimal → 接口名 (用 shell 转换)
 		local pmap_dec=""
-		for f in /sys/class/net/br-lan/brif/*; do
+		for f in "/sys/class/net/$lan_dev/brif/"*; do
 			local iface=$(basename "$f")
 			local pn=$(cat "$f/port_no" 2>/dev/null)
 			[ -n "$pn" ] && pn_dec=$((pn)) 2>/dev/null && pmap_dec="${pmap_dec}${pn_dec}|${iface}\n"
 		done
-		bridge_port_data=$(brctl showmacs br-lan 2>/dev/null | awk -v pm="$pmap_dec" '
+		bridge_port_data=$(brctl showmacs "$lan_dev" 2>/dev/null | awk -v pm="$pmap_dec" '
 			BEGIN {
 				n = split(pm, plines, /\n/)
 				for (i = 1; i <= n; i++) {
@@ -264,31 +323,29 @@ do_scan() {
 		-f "$MERGER") || return 1
 	[ -n "$merged" ] || return 1
 
-	# 写 RUNTIME
+		# 写 RUNTIME
 	echo "$merged" > "$RUNTIME.$$"
 	mv "$RUNTIME.$$" "$RUNTIME"
-
-	# 暴露给 uhttpd 让前端 fetch (/gwrt-clients.json)
-	[ -L "$WWWLINK" ] || ln -sf "$RUNTIME" "$WWWLINK" 2>/dev/null
 }
 
 # === flush 模式: 把 RUNTIME 写到 PERSIST (5分钟一次,有 diff 才写) ===
 do_flush() {
 	[ ! -s "$RUNTIME" ] && return
-	# 用 mtime 判断: 上次 flush 时间记录在 /tmp/gwrt-clients.flushed
+	# 用 mtime 判断: 上次 flush 时间记录在私有运行目录
 	local last_flush=0
-	[ -r /tmp/gwrt-clients.flushed ] && last_flush=$(cat /tmp/gwrt-clients.flushed)
+	[ -r "$RUNTIME_DIR/clients.flushed" ] && last_flush=$(cat "$RUNTIME_DIR/clients.flushed")
 	local now=$(date +%s)
 	local gap=$((now - last_flush))
 	[ "$gap" -lt "$FLUSH_INTERVAL" ] && return
 
-	# diff 检测: 用 sha256 比较 clients 段
+	# diff 检测: updated 每 10 秒变化，不能把它纳入 hash；否则即使
+	# 客户端和 WAN 数据没有变化，也会每 5 分钟写一次 flash。
 	local rsum psum
-	rsum=$(sha256sum "$RUNTIME"  2>/dev/null | awk '{print $1}')
-	psum=$(sha256sum "$PERSIST"  2>/dev/null | awk '{print $1}')
+	rsum=$(sed 's/"updated":[0-9]*,//' "$RUNTIME" 2>/dev/null | sha256sum | awk '{print $1}')
+	psum=$(sed 's/"updated":[0-9]*,//' "$PERSIST" 2>/dev/null | sha256sum | awk '{print $1}')
 	if [ "$rsum" != "$psum" ]; then
 		cp "$RUNTIME" "$PERSIST"
-		echo "$now" > /tmp/gwrt-clients.flushed
+		echo "$now" > "$RUNTIME_DIR/clients.flushed"
 	fi
 }
 

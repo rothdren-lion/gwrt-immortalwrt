@@ -1,0 +1,19 @@
+--- a/src/hsl/scomphy/scomphy_port_ctrl.c
++++ b/src/hsl/scomphy/scomphy_port_ctrl.c
+@@ -73,14 +73,14 @@
+ _scomphy_port_interface_mode_set (a_uint32_t dev_id, fal_port_t port_id,
+ 				fal_port_interface_mode_t  mode)
+ {
+-	return hsl_port_phy_mode_set(dev_id, port_id, mode);
++	return hsl_port_phy_interface_set(dev_id, port_id, (a_uint32_t)mode);
+ }
+ 
+ static sw_error_t
+ _scomphy_port_interface_mode_get (a_uint32_t dev_id, fal_port_t port_id,
+ 				fal_port_interface_mode_t * mode)
+ {
+-	return hsl_port_phy_mode_get (dev_id, port_id, mode);
++	return hsl_port_phy_interface_get(dev_id, port_id, (a_uint32_t *)mode);
+ }
+ /*qca808x_start*/
+ static sw_error_t

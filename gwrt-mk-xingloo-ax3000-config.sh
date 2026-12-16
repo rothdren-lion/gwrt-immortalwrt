@@ -153,6 +153,8 @@ for p in \
 	gwrt-device-defaults \
 	gwrt-mesh-led \
 	gwrt-mesh-apmode \
+	zte-meshd \
+	luci-app-zte-mesh \
 	kmod-tun \
 	kmod-mtd-rw \
 	easytier \

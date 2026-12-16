@@ -1,0 +1,50 @@
+#!/bin/sh
+# Read the active WAN NAT chains without changing firewall state.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+read_chain() {
+	if command -v timeout >/dev/null 2>&1; then
+		timeout 2 nft list chain inet fw4 "$1" 2>/dev/null
+	else
+		nft list chain inet fw4 "$1" 2>/dev/null
+	fi | sed 's/ comment .*//'
+}
+module=false
+for path in /sys/module/nft_fullcone /sys/module/xt_FULLCONENAT; do
+	[ -e "$path" ] && module=true
+done
+ipv4=false
+ipv6=false
+if command -v nft >/dev/null 2>&1; then
+	src=$(read_chain srcnat)
+	dst=$(read_chain dstnat)
+	if printf '%s\n' "$src" | grep -Eq 'jump srcnat_wan([[:space:]]|$)' &&
+		printf '%s\n' "$dst" | grep -Eq 'jump dstnat_wan([[:space:]]|$)'; then
+		src_wan=$(read_chain srcnat_wan)
+		dst_wan=$(read_chain dstnat_wan)
+		for family in ipv4 ipv6; do
+			if printf '%s\n' "$src_wan" | grep -Eq "meta nfproto $family .*fullcone([[:space:]]|$)" &&
+				printf '%s\n' "$dst_wan" | grep -Eq "meta nfproto $family .*fullcone([[:space:]]|$)"; then
+				if [ "$family" = ipv4 ]; then ipv4=true; else ipv6=true; fi
+			fi
+		done
+	fi
+elif command -v iptables >/dev/null 2>&1; then
+	if iptables -t nat -S POSTROUTING 2>/dev/null | grep -q ' -j FULLCONENAT' &&
+		iptables -t nat -S PREROUTING 2>/dev/null | grep -q ' -j FULLCONENAT'; then
+		ipv4=true
+	fi
+fi
+available=$module
+enabled=false
+state=unknown
+if [ "$ipv4" = true ] || [ "$ipv6" = true ]; then
+	available=true
+	enabled=true
+	state=enabled
+elif [ "$available" = true ]; then
+	state=available
+fi
+printf '{"available":%s,"enabled":%s,"ipv4":%s,"ipv6":%s,"state":"%s","scope":"local-firewall"}\n' \
+	"$available" "$enabled" "$ipv4" "$ipv6" "$state"

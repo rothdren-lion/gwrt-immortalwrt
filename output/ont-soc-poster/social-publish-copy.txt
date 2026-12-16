@@ -1,0 +1,27 @@
+短视频发布文案
+
+通用标题：
+这些运营商光猫也能刷 OpenWrt！27 款机型一次看
+
+简介：
+目前核对到 5 个光猫 SoC 家族、27 个去重机型。AN7581、AN7583、RTL9617C、ZX279132、ZX279133 的 DTS 机型、2.5G/Wi-Fi 硬件、NPU/PPE/PE、DPI 和 CoreMark 参考信息一次整理。
+
+注意：社区适配不等于官方支持；同 SoC 不等于通刷。刷机前核对具体机型和分区，先备份 PON/Wi-Fi 校准与板级数据。
+
+详细文字版： https://godsun.pro
+设备资料与附件网盘： https://p.godsun.pro
+
+抖音标签：
+#OpenWrt #光猫 #刷机 #路由器 #PON #数码罗记
+
+B站建议分区：
+科技 → 数码 / 计算机技术（以发布页当前选项为准）
+
+B站标签：
+OpenWrt、光猫、刷机、路由器、PON、数码罗记
+
+封面：
+output/ont-soc-poster/2026-12-10-ont-soc-poster-1080x1920.png
+
+视频：
+output/ont-soc-poster/2026-12-10-openwrt-ont-soc-guide-1080x1920.mp4

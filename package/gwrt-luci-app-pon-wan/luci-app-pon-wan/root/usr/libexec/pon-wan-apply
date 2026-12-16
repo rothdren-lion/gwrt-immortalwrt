@@ -30,6 +30,13 @@ DNS=""
 PPPOE_USER=""
 PPPOE_PASS=""
 
+# The ONT mode switch (gwrt-luci-app-ont-mode) owns the WAN binding while it
+# is in router mode.  Never fight it: leave the WAN interface untouched.
+[ "$(uci -q get ont_mode.settings.mode)" = "router" ] && {
+	logger -t pon-wan "ont-mode router mode active, skipping WAN service setup"
+	exit 0
+}
+
 fail() {
 	logger -t pon-wan "$*"
 	echo "pon-wan: $*" >&2

@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=gwrt-agent
 PKG_VERSION:=1712
-PKG_RELEASE:=9
+PKG_RELEASE:=13
 PKG_MAINTAINER:=GWRT
 PKG_LICENSE:=Apache-2.0
 # shell 部分跨架构通用；预编译 aarch64(musl) 二进制仅随 aarch64 目标安装。
@@ -16,11 +16,11 @@ define Package/gwrt-agent
   SECTION:=utils
   CATEGORY:=Utilities
   TITLE:=GWRT device agent (prebuilt aarch64 binary + scripts)
-  DEPENDS:=+jsonfilter +libgcc +curl +ucode +ucode-mod-fs
+  DEPENDS:=+jsonfilter +libgcc +curl +ucode +ucode-mod-fs +openssl-util
 endef
 
 define Package/gwrt-agent/description
- GWRT agent: telemetry and Mesh control daemon. v1712-r8 prefers IPv6
+ GWRT agent: telemetry and Mesh control daemon. Prefers IPv6
  direct API connections with bounded fallback and recovery over the tunnel.
  JSON is serialized with ucode; the original aarch64 binary is retained
  for telemetry collection, local CGI commands and gwrt-pair-v2 binding.
@@ -39,6 +39,8 @@ define Package/gwrt-agent/install
 	$(INSTALL_DATA) ./files/etc/config/gwrt-agent $(1)/etc/config/gwrt-agent
 	$(INSTALL_DIR) $(1)/etc/gwrt-agent
 	$(INSTALL_DATA) ./files/etc/gwrt-agent/gwrt-agent.pub $(1)/etc/gwrt-agent/gwrt-agent.pub
+	$(INSTALL_DATA) ./files/etc/gwrt-agent/build.pem $(1)/etc/gwrt-agent/build.pem
+	$(INSTALL_BIN) ./files/usr/sbin/gwrt-agent-update $(1)/usr/sbin/gwrt-agent-update
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/etc/init.d/gwrt-agent $(1)/etc/init.d/gwrt-agent
 	$(INSTALL_BIN) ./files/etc/init.d/gwrt-mesh-window $(1)/etc/init.d/gwrt-mesh-window

@@ -4,7 +4,9 @@
 Devices: SS-01, CS-07, Link NN6000 v2 and Redmi AX5 JDCloud.
 The application selection starts from the deployed SS-01 seed, removes every
 other proxy engine and enables the same Honk/EasyTier stack used by the
-dedicated SS-01 build.
+dedicated SS-01 build.  The legacy wifiroam mesh is replaced by ZWRT EasyMesh
+(zte-meshd + luci-app-zte-mesh), matching the AN7581 build; OAF/appfilter are
+kept because ipq60xx has no hardware DPI.
 """
 
 from pathlib import Path
@@ -92,7 +94,6 @@ PER_DEVICE_PACKAGES = {
     "jdcloud_re-ss-01": (
         *NSS_PACKAGES,
         "ipq-wifi-jdcloud_re-ss-01",
-        "gwrt-wifiroam-v5",
     ),
     "jdcloud_re-cs-07": (
         "-kmod-qca-nss-ecm",
@@ -116,6 +117,44 @@ PER_DEVICE_PACKAGES = {
         "ipq-wifi-redmi_ax5-jdcloud",
     ),
 }
+
+ZTE_MESH_PACKAGES = (
+    "zte-meshd",
+    "luci-app-zte-mesh",
+    "rpcd-mod-ucode",
+    "ucode-mod-fs",
+    "ucode-mod-ubus",
+    "ucode-mod-uci",
+    "ucode-mod-uloop",
+)
+
+# AN7581 uses ZWRT EasyMesh as the only mesh implementation.  The same applies
+# to the ipq6000 series; never ship the old wifiroam stack on these images.
+WIFIROAM_LEGACY_PACKAGES = (
+    "gwrt-mesh-apmode",
+    "gwrt-mesh-led",
+    "gwrt-wifiroam-v5",
+    "gwrt-wifiroam-v5-art",
+    "wifiroam",
+    "luci-app-wifiroam",
+    "luci-i18n-wifiroam-zh-cn",
+)
+
+USB_NET_PACKAGES = (
+    "kmod-usb-net",
+    "kmod-usb-net-rndis",
+    "kmod-usb-net-cdc-ether",
+    "kmod-usb-net-cdc-eem",
+    "kmod-usb-net-cdc-ncm",
+    "kmod-usb-net-cdc-mbim",
+    "kmod-usb-net-ipheth",
+    "kmod-usb-net-rtl8152",
+    "kmod-usb-net-asix",
+    "kmod-usb-net-asix-ax88179",
+    "kmod-usb-net-aqc111",
+    "kmod-usb-net-smsc95xx",
+    "kmod-usb-net-dm9601-ether",
+)
 
 DDNS_PACKAGES = (
     "ddns-scripts",
@@ -223,6 +262,10 @@ def main() -> int:
     ):
         source = set_value(source, name, "y")
 
+    # Android USB tethering (RNDIS) / Apple iPhone (ipheth) and common USB NICs.
+    for name in USB_NET_PACKAGES:
+        source = set_value(source, "PACKAGE_" + name, "y")
+
     if no_btf:
         for name in ("KERNEL_DEBUG_INFO", "KERNEL_DEBUG_INFO_BTF", "KERNEL_DEBUG_INFO_BTF_MODULES"):
             source = set_value(source, name, None)
@@ -230,6 +273,12 @@ def main() -> int:
 
     # DDNS: classic LuCI dynamic DNS with the common Chinese/global providers.
     for name in DDNS_PACKAGES:
+        source = set_value(source, "PACKAGE_" + name, "y")
+
+    # ZWRT EasyMesh replaces wifiroam (AN7581 line).  OAF/appfilter stay enabled.
+    for name in WIFIROAM_LEGACY_PACKAGES:
+        source = set_value(source, "PACKAGE_" + name, None)
+    for name in ZTE_MESH_PACKAGES:
         source = set_value(source, "PACKAGE_" + name, "y")
 
     # Multi-profile build: one rootfs per device, four device images.
@@ -252,7 +301,6 @@ def main() -> int:
     # wireless device gets its own ipq-wifi package through DEVICE_PACKAGES.
     # =m builds the package without installing it into every rootfs.
     source = set_value(source, "PACKAGE_ipq-wifi-jdcloud_re-ss-01", "m")
-    source = set_value(source, "PACKAGE_gwrt-wifiroam-v5", "m")
 
     # NSS/SSDK modules are selected per device; CS-07 and NN6000 use PPE/EDMA.
     for name in re.findall(r"^CONFIG_PACKAGE_([^=]+)=y$", source, re.M):

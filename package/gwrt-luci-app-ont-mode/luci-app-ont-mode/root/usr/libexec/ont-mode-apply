@@ -1,0 +1,263 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# ont-mode-apply - switch GWRT ONT images between the stock PON uplink and a
+# plain router uplink (one LAN panel port becomes WAN).
+#
+#   pon     stock behaviour: network.wan keeps (or regains) its stock device
+#           (pon0 on the AN758x ONT boards), br-lan keeps every panel port,
+#           and the luci-app-pon-wan VLAN service keeps managing the WAN.
+#   router  network.wan is rebound to the configured panel port (lan1 by
+#           default), that port leaves br-lan, and the pon-wan service is
+#           disabled so it cannot rebind the WAN to pon0 behind our back.
+#           The WAN protocol (DHCP / PPPoE / static) is whatever network.wan
+#           already carries and can be changed under Network -> Interfaces.
+#
+# Called by /etc/init.d/ont-mode (START=15, before netifd) at boot and by the
+# procd reload trigger whenever /etc/config/ont_mode is committed.  Only the
+# transition between modes touches services; same-mode runs just re-assert
+# the network config, so a firstboot regeneration (sysupgrade -n) is repaired
+# on the next boot.
+#
+# Test hooks (scripts/tests/test-gwrt-ont-mode.sh):
+#   SYSFS_NET    where physical ports are probed (default /sys/class/net)
+#   PONWAN_INIT  pon-wan init script          (default /etc/init.d/pon-wan)
+
+. /lib/functions.sh
+
+SYSFS_NET=${SYSFS_NET:-/sys/class/net}
+PONWAN_INIT=${PONWAN_INIT:-/etc/init.d/pon-wan}
+
+ACTION=${1:-apply}
+DIRTY=0
+FW_DIRTY=0
+
+MODE=pon
+WAN_PORT=lan1
+SAVED_WAN_DEVICE=
+ACTIVE_MODE=pon
+PONWAN_ENABLED=0
+CREATED_WAN=0
+
+log() { logger -t ont-mode "$*"; }
+fail() { log "$*"; echo "ont-mode: $*" >&2; exit 1; }
+
+mark_dirty() { uci set "ont_mode.settings.$1=$2"; DIRTY=1; }
+
+load_config() {
+	config_load ont_mode
+	config_get MODE settings mode pon
+	config_get WAN_PORT settings wan_port lan1
+	config_get SAVED_WAN_DEVICE settings saved_wan_device ""
+	config_get ACTIVE_MODE settings active_mode ""
+	config_get PONWAN_ENABLED settings ponwan_enabled 0
+	config_get CREATED_WAN settings created_wan 0
+}
+
+valid_mode() { [ "$1" = pon ] || [ "$1" = router ]; }
+
+valid_port() {
+	case "$1" in
+		''|*[!A-Za-z0-9_]*) return 1 ;;
+	esac
+	[ -d "$SYSFS_NET/$1" ]
+}
+
+bridge_section() {
+	local sid name
+
+	for sid in $(uci -q show network | sed -n 's/^network\.\([^.:=]*\)=device$/\1/p'); do
+		name="$(uci -q get "network.$sid.name")" || continue
+		[ "$name" = "br-lan" ] && { echo "$sid"; return 0; }
+	done
+
+	return 1
+}
+
+bridge_ports() { uci -q get "network.$1.ports"; }
+
+port_in() {
+	local p
+
+	for p in $2; do
+		[ "$p" = "$1" ] && return 0
+	done
+
+	return 1
+}
+
+set_bridge_ports() {
+	local sid="$1" ports="$2" p
+
+	uci -q delete "network.$sid.ports"
+	for p in $ports; do
+		uci add_list "network.$sid.ports=$p"
+	done
+}
+
+set_wan_device() {
+	uci set "network.wan.device=$1"
+	uci -q delete network.wan.ifname
+}
+
+snapshot_wan_device() {
+	[ -n "$SAVED_WAN_DEVICE" ] && return 0
+
+	SAVED_WAN_DEVICE="$(uci -q get network.wan.device)" || SAVED_WAN_DEVICE=""
+	mark_dirty saved_wan_device "$SAVED_WAN_DEVICE"
+	log "captured stock WAN binding: ${SAVED_WAN_DEVICE:-<none>}"
+}
+
+ponwan_present() { [ -x "$PONWAN_INIT" ]; }
+
+ponwan_enabled_now() { ponwan_present && "$PONWAN_INIT" enabled; }
+
+ponwan_disable() {
+	ponwan_present || return 0
+	"$PONWAN_INIT" disable
+	log "pon-wan service disabled (router mode owns the WAN binding)"
+}
+
+ponwan_restore() {
+	ponwan_present || return 0
+	if [ "$PONWAN_ENABLED" = "1" ]; then
+		"$PONWAN_INIT" enable
+		log "pon-wan service re-enabled"
+	else
+		"$PONWAN_INIT" enabled && "$PONWAN_INIT" disable
+	fi
+
+	return 0
+}
+
+zone_sections() { uci -q show firewall | sed -n 's/^firewall\.\([^.:=]*\)=zone$/\1/p'; }
+
+ensure_wan_zone() {
+	local sid found=0
+
+	for sid in $(zone_sections); do
+		[ "$(uci -q get "firewall.$sid.name")" = "wan" ] || continue
+		found=1
+		port_in wan "$(uci -q get "firewall.$sid.network")" && continue
+		uci add_list "firewall.$sid.network=wan"
+		FW_DIRTY=1
+	done
+
+	[ "$found" = 1 ] && return 0
+
+	sid="$(uci add firewall zone)" || fail "cannot create the wan firewall zone"
+	uci set "firewall.$sid.name=wan"
+	uci set "firewall.$sid.input=REJECT"
+	uci set "firewall.$sid.output=ACCEPT"
+	uci set "firewall.$sid.forward=REJECT"
+	uci set "firewall.$sid.masq=1"
+	uci set "firewall.$sid.mtu_fix=1"
+	uci add_list "firewall.$sid.network=wan"
+	FW_DIRTY=1
+	log "created the wan firewall zone"
+}
+
+apply_pon() {
+	snapshot_wan_device
+
+	if [ "$CREATED_WAN" = "1" ]; then
+		uci -q delete network.wan
+		mark_dirty created_wan 0
+		log "removed the router-mode WAN interface (stock config had none)"
+	elif [ -n "$SAVED_WAN_DEVICE" ]; then
+		uci -q get network.wan >/dev/null || {
+			uci set network.wan=interface
+			uci set network.wan.proto=dhcp
+		}
+		[ "$(uci -q get network.wan.device)" = "$SAVED_WAN_DEVICE" ] || {
+			set_wan_device "$SAVED_WAN_DEVICE"
+			log "WAN rebound to the stock device $SAVED_WAN_DEVICE"
+		}
+	fi
+
+	local br ports
+	br="$(bridge_section)" || br=""
+	if [ -n "$br" ] && valid_port "$WAN_PORT"; then
+		ports="$(bridge_ports "$br")"
+		port_in "$WAN_PORT" "$ports" || {
+			set_bridge_ports "$br" "$ports $WAN_PORT"
+			log "port $WAN_PORT returned to br-lan"
+		}
+	fi
+
+	[ "$ACTIVE_MODE" = "router" ] && ponwan_restore
+
+	return 0
+}
+
+apply_router() {
+	valid_port "$WAN_PORT" || fail "router mode: WAN port '$WAN_PORT' is not present"
+
+	snapshot_wan_device
+
+	if [ "$ACTIVE_MODE" != "router" ]; then
+		if ponwan_enabled_now; then
+			PONWAN_ENABLED=1
+		else
+			PONWAN_ENABLED=0
+		fi
+		mark_dirty ponwan_enabled "$PONWAN_ENABLED"
+		ponwan_disable
+	fi
+
+	if ! uci -q get network.wan >/dev/null; then
+		uci set network.wan=interface
+		uci set network.wan.proto=dhcp
+		mark_dirty created_wan 1
+		ensure_wan_zone
+		log "created the WAN interface (stock config had none)"
+	fi
+
+	[ "$(uci -q get network.wan.device)" = "$WAN_PORT" ] || {
+		set_wan_device "$WAN_PORT"
+		log "WAN bound to $WAN_PORT"
+	}
+
+	local br ports p rest
+	br="$(bridge_section)" || br=""
+	if [ -n "$br" ]; then
+		ports="$(bridge_ports "$br")"
+		if port_in "$WAN_PORT" "$ports"; then
+			rest=""
+			for p in $ports; do
+				[ "$p" = "$WAN_PORT" ] && continue
+				rest="${rest:+$rest }$p"
+			done
+			set_bridge_ports "$br" "$rest"
+			log "port $WAN_PORT removed from br-lan"
+		fi
+	fi
+
+	return 0
+}
+
+reload_runtime() {
+	[ "$ACTION" = "boot" ] && return 0
+	ubus call network reload >/dev/null 2>&1 || true
+	[ "$FW_DIRTY" = 1 ] && { /etc/init.d/firewall reload >/dev/null 2>&1 || true; }
+
+	return 0
+}
+
+load_config
+valid_mode "$MODE" || fail "invalid mode '$MODE' in /etc/config/ont_mode"
+
+case "$MODE" in
+	pon) apply_pon ;;
+	router) apply_router ;;
+esac
+
+[ "$ACTIVE_MODE" = "$MODE" ] || mark_dirty active_mode "$MODE"
+
+[ "$DIRTY" = 1 ] && uci commit ont_mode
+[ "$FW_DIRTY" = 1 ] && uci commit firewall
+
+reload_runtime
+
+log "mode=$MODE applied (wan_port=$WAN_PORT stock=${SAVED_WAN_DEVICE:-none})"
+exit 0

@@ -1,0 +1,33 @@
+GWRT: compile out the dev_fill_bridge_path() return-address probe.
+
+dev_fill_bridge_path() is not part of mainline 6.18 (it ships with the
+bridge-flowtable patch series). Without it, the bridge path resolver
+never reaches ndo_fill_forward_path, so the return-address probe can
+never match: compile it out and report false. Routed-path resolution
+(WAN <-> FTTR ONU hardware offload) is unaffected.
+diff --git a/fmcs_netdev.c b/fmcs_netdev.c
+index e094837..2cab964 100644
+--- a/fmcs_netdev.c
++++ b/fmcs_netdev.c
+@@ -602,14 +602,13 @@ static int fmcs_fttr_change_mtu(struct net_device *dev, int mtu)
+ 
+ static inline bool fmcs_in_bridge_path(void)
+ {
+-	void *ret0 = __builtin_return_address(0);
+-	void *ret1 = __builtin_return_address(1);
+-	void *fn = (void *)dev_fill_bridge_path;
+-
+-	if ((ret0 >= fn && ret0 < fn + 0x400) ||
+-	    (ret1 >= fn && ret1 < fn + 0x400))
+-		return true;
+-
++	/*
++	 * GWRT: dev_fill_bridge_path() is not part of mainline 6.18 (it ships
++	 * with the bridge-flowtable patch series). Without it, the bridge path
++	 * resolver never reaches ndo_fill_forward_path, so the return-address
++	 * probe can never match: compile it out and report false. Routed-path
++	 * resolution (WAN <-> FTTR ONU hardware offload) is unaffected.
++	 */
+ 	return false;
+ }
+ 

@@ -4,9 +4,10 @@ conntrack_table=/proc/net/nf_conntrack
 [ -r "$conntrack_table" ] || conntrack_table=/proc/net/ip_conntrack
 [ -r "$conntrack_table" ] || exit 1
 conntrack_routes="$(ip -4 route show scope link 2>/dev/null)"
+conntrack_neighbors="$(ip -6 neigh show 2>/dev/null)"
 
 # rpcd file.read stops after the first procfs read. Aggregate the entire stream here.
-exec awk -v routes="$conntrack_routes" '
+exec awk -v routes="$conntrack_routes" -v neighbors="$conntrack_neighbors" '
 function ipv4(ip, a, n, i, value) {
 	n = split(ip, a, ".")
 	if (n != 4) return -1
@@ -17,7 +18,30 @@ function ipv4(ip, a, n, i, value) {
 	}
 	return value
 }
+function ipv6_key(ip, halves, left, right, n, nl, nr, missing, i, key) {
+	ip = tolower(ip)
+	sub(/%.*/, "", ip)
+	if (ip !~ /^[0-9a-f:]+$/) return ""
+	n = split(ip, halves, "::")
+	if (n > 2) return ""
+	nl = split(halves[1], left, ":")
+	nr = n == 2 ? split(halves[2], right, ":") : 0
+	missing = n == 2 ? 8 - nl - nr : 0
+	if ((n == 2 && missing < 1) || nl + nr + missing != 8) return ""
+	key = ""
+	for (i = 1; i <= nl; i++) {
+		if (!length(left[i]) || length(left[i]) > 4) return ""
+		key = key substr("0000", 1, 4 - length(left[i])) left[i]
+	}
+	for (i = 1; i <= missing; i++) key = key "0000"
+	for (i = 1; i <= nr; i++) {
+		if (!length(right[i]) || length(right[i]) > 4) return ""
+		key = key substr("0000", 1, 4 - length(right[i])) right[i]
+	}
+	return key
+}
 function local_ip(ip, value, i, block, octets) {
+	if (index(ip, ":")) return macs6[ipv6_key(ip)] != ""
 	value = ipv4(ip)
 	if (value < 0) return 0
 	if (network_count) {
@@ -31,6 +55,16 @@ function local_ip(ip, value, i, block, octets) {
 	return octets[1] == 10 || (octets[1] == 172 && octets[2] >= 16 && octets[2] <= 31) || (octets[1] == 192 && octets[2] == 168) || (octets[1] == 100 && octets[2] >= 64 && octets[2] <= 127)
 }
 BEGIN {
+	neighbor_count = split(neighbors, neighbor_lines, "\n")
+	for (i = 1; i <= neighbor_count; i++) {
+		n = split(neighbor_lines[i], neighbor_fields, /[ \t]+/)
+		key = ipv6_key(neighbor_fields[1])
+		for (j = 2; key != "" && j < n; j++) {
+			mac = tolower(neighbor_fields[j + 1])
+			if (neighbor_fields[j] == "lladdr" && length(mac) == 17 && mac ~ /^[0-9a-f:]+$/)
+				macs6[key] = mac
+		}
+	}
 	line_count = split(routes, route_lines, "\n")
 	for (i = 1; i <= line_count; i++) {
 		split(route_lines[i], route_fields, /[ \t]+/)
@@ -51,18 +85,26 @@ NF {
 	for (i = 1; i <= NF; i++) {
 		if ($i !~ /^(src|dst)=/) continue
 		ip = substr($i, 5)
-		if (!local_ip(ip) || seen[ip] == NR) continue
-		seen[ip] = NR
-		counts[ip]++
-		if (protocol == "tcp") tcp_counts[ip]++
-		else if (protocol == "udp") udp_counts[ip]++
+		if (!local_ip(ip)) continue
+		key = index(ip, ":") ? ipv6_key(ip) : ip
+		if (seen[key] == NR) continue
+		seen[key] = NR
+		if (index(ip, ":")) {
+			if (seen_mac[macs6[key]] == NR) continue
+			seen_mac[macs6[key]] = NR
+		}
+		addresses[key] = ip
+		counts[key]++
+		if (protocol == "tcp") tcp_counts[key]++
+		else if (protocol == "udp") udp_counts[key]++
 	}
 }
 END {
 	printf "{\"g\":{\"total\":%d,\"tcp\":%d,\"udp\":%d},\"d\":[", total, tcp, udp
 	sep = ""
-	for (ip in counts) {
-		printf "%s{\"ip\":\"%s\",\"ip4\":\"%s\",\"total\":%d,\"tcp\":%d,\"udp\":%d}", sep, ip, ip, counts[ip], tcp_counts[ip], udp_counts[ip]
+	for (key in counts) {
+		ip = addresses[key]
+		printf "%s{\"ip\":\"%s\",\"ip4\":\"%s\",\"mac\":\"%s\",\"total\":%d,\"tcp\":%d,\"udp\":%d}", sep, ip, index(ip, ":") ? "" : ip, macs6[key], counts[key], tcp_counts[key], udp_counts[key]
 		sep = ","
 	}
 	print "]}"

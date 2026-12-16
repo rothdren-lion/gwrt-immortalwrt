@@ -28,8 +28,31 @@ REQUIRED_PACKAGES = {
     "luci-i18n-ddns-zh-cn",
     "gwrt-agent",
     "gwrt-device-defaults",
-    "gwrt-mesh-apmode",
-    "gwrt-mesh-led",
+    "zte-meshd",
+    "luci-app-zte-mesh",
+    "rpcd-mod-ucode",
+    "ucode-mod-fs",
+    "ucode-mod-ubus",
+    "ucode-mod-uci",
+    "ucode-mod-uloop",
+    # ipq60xx has no hardware DPI (unlike ZTE/RTL9617C); keep OAF/appfilter.
+    "appfilter",
+    "kmod-oaf",
+    "luci-app-oaf",
+    # Android/iPhone USB tethering and common USB network adapters.
+    "kmod-usb-net",
+    "kmod-usb-net-rndis",
+    "kmod-usb-net-cdc-ether",
+    "kmod-usb-net-cdc-eem",
+    "kmod-usb-net-cdc-ncm",
+    "kmod-usb-net-cdc-mbim",
+    "kmod-usb-net-ipheth",
+    "kmod-usb-net-rtl8152",
+    "kmod-usb-net-asix",
+    "kmod-usb-net-asix-ax88179",
+    "kmod-usb-net-aqc111",
+    "kmod-usb-net-smsc95xx",
+    "kmod-usb-net-dm9601-ether",
 }
 
 FORBIDDEN_PACKAGES = {
@@ -56,11 +79,19 @@ FORBIDDEN_PACKAGES = {
     "v2ray-core",
     "v2raya",
     "xray-core",
+    # Legacy wifiroam mesh is replaced by ZWRT EasyMesh on ipq60xx.
+    "gwrt-mesh-apmode",
+    "gwrt-mesh-led",
+    "gwrt-wifiroam-v5",
+    "gwrt-wifiroam-v5-art",
+    "wifiroam",
+    "luci-app-wifiroam",
+    "luci-i18n-wifiroam-zh-cn",
 }
 
 PER_DEVICE = {
     "jdcloud_re-ss-01": {
-        "present": {"ipq-wifi-jdcloud_re-ss-01", "kmod-qca-nss-dp", "gwrt-wifiroam-v5"},
+        "present": {"ipq-wifi-jdcloud_re-ss-01", "kmod-qca-nss-dp"},
         "absent": set(),
     },
     "jdcloud_re-cs-07": {

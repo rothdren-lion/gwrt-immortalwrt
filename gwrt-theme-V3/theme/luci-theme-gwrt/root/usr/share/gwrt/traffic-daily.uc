@@ -1,5 +1,5 @@
 import * as fs from 'fs';
-import { select_sample, new_state, update_state, checkpoint_due, public_state, restore_state, persistent_state, empty_bytes } from 'gwrt.traffic';
+import { select_sample, new_state, update_state, checkpoint_due, public_state, restore_state, persistent_state } from 'gwrt.traffic';
 
 const runtime = '/tmp/gwrt-theme';
 const memory_file = runtime + '/traffic-state.json';
@@ -57,37 +57,51 @@ function bandix_snapshot() {
 	return read_command('/usr/bin/curl -s -m 5 http://127.0.0.1:8787/api/snapshot 2>/dev/null');
 }
 function valid_num(n) { return type(n) == 'int' || type(n) == 'double' ? n >= 0 : false; }
-function sample_from_iface(item, now, uptime, boot) {
-	let c = item.cumulative, m = item.metrics || {};
-	let bytes = empty_bytes(), rates = {}, available = {};
-	for (let family in ['4', '6']) {
-		let up = c['up_v' + family + '_bytes'], down = c['down_v' + family + '_bytes'];
-		available['ipv' + family] = valid_num(up) && valid_num(down);
-		if (!available['ipv' + family]) continue;
-		bytes['up' + family] = up; bytes['down' + family] = down;
-		rates['up' + family] = valid_num(m['up_v' + family + '_bps']) ? m['up_v' + family + '_bps'] / 8.0 : null;
-		rates['down' + family] = valid_num(m['down_v' + family + '_bps']) ? m['down_v' + family + '_bps'] / 8.0 : null;
+function safe_device_name(value) {
+	return type(value) == 'string' && match(value, /^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/) != null;
+}
+function kernel_sample(dev, now, uptime, boot) {
+	let path = '/sys/class/net/' + dev + '/statistics/';
+	let rx_text = trim(fs.readfile(path + 'rx_bytes') || '');
+	let tx_text = trim(fs.readfile(path + 'tx_bytes') || '');
+	if (!match(rx_text, /^[0-9]+$/) || !match(tx_text, /^[0-9]+$/)) return null;
+	let rx = +rx_text, tx = +tx_text;
+	if (!valid_num(rx) || !valid_num(tx)) return null;
+	return { now, uptime, boot, source: 'kernel:' + dev,
+		bytes: { up4: 0, down4: 0, up6: 0, down6: 0, upOther: tx, downOther: rx },
+		rates: {}, available: { ipv4: false, ipv6: false, total: true } };
+}
+function uplink_sample(snapshot, network, now, uptime, boot) {
+	let devices = [];
+	for (let item in (network?.interface || [])) {
+		if (item.interface != 'wan') continue;
+		for (let dev in [ item.l3_device, item.device ])
+			if (safe_device_name(dev) && index(devices, dev) < 0) push(devices, dev);
 	}
-	if (!available.ipv4 && !available.ipv6) return null;
-	return { now, uptime, boot, source: 'bandix:' + item.ifname, bytes, rates, available };
+	/* GWRT:PON */
+	// An unprovisioned ONT may expose only a physical PON port. Never
+	// substitute another port for an existing WAN, even when its counters fail.
+	if (!length(devices)) {
+		for (let dev in (fs.lsdir('/sys/class/net', /^pon[0-9]*$/) || []))
+			if (trim(fs.readfile('/sys/class/net/' + dev + '/carrier') || '') == '1')
+				push(devices, dev);
+	}
+	/* /GWRT:PON */
+	let sample = select_sample(snapshot, network, now, uptime, boot, devices);
+	if (sample) return sample;
+	for (let dev in devices) {
+		if (dev == 'br-lan' || dev == 'lo') continue;
+		sample = kernel_sample(dev, now, uptime, boot);
+		if (sample) return sample;
+	}
+	return null;
 }
 function probe() {
 	let snapshot = bandix_snapshot();
 	let network = ubus_call('network.interface', 'dump');
 	let uptime = +split(fs.readfile('/proc/uptime') || '0', ' ')[0];
 	let boot = trim(fs.readfile('/proc/sys/kernel/random/boot_id') || '');
-	let sample = select_sample(snapshot, network, time(), uptime, boot);
-	if (!sample && snapshot?.ok == true && type(snapshot?.data?.interfaces) == 'array') {
-		// Bandix may not monitor WAN (e.g. only br-lan). Fall back to the first
-		// interface with cumulative data so the traffic chart still shows data.
-		for (let item in snapshot.data.interfaces) {
-			if (type(item.cumulative) == 'object') {
-				sample = sample_from_iface(item, time(), uptime, boot);
-				if (sample) break;
-			}
-		}
-	}
-	return sample;
+	return uplink_sample(snapshot, network, time(), uptime, boot);
 }
 
 if (action == 'read') {

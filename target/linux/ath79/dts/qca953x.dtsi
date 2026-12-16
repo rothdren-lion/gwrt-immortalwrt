@@ -115,7 +115,7 @@
 
 				interrupts = <4>;
 
-				clocks = <&pll ATH79_CLK_AHB>;
+				clocks = <&pll ATH79_CLK_REF>;
 				clock-names = "wdt";
 			};
 
@@ -183,6 +183,8 @@
 
 			interrupt-parent = <&intc2>;
 			interrupts = <0>;
+
+			clocks = <&pll ATH79_CLK_REF>;
 
 			status = "disabled";
 		};

@@ -51,6 +51,11 @@ on:
         required: false
         default: '1024'
         type: string
+      nezha_minimal:
+        description: 'IPQ5018 nezha only: minimal image (theme + route-tool + EasyTier UI + OAF)'
+        required: false
+        default: false
+        type: boolean
       release:
         description: 'Publish images to GitHub Releases'
         required: false
@@ -76,6 +81,9 @@ on:
       rootfs_mb:
         default: '1024'
         type: string
+      nezha_minimal:
+        default: false
+        type: boolean
       release:
         default: false
         type: boolean
@@ -200,6 +208,9 @@ jobs:
           GWRT_MODELS: ${{ inputs.models || inputs.model }}
           GWRT_ROOTFS_MB: ${{ inputs.rootfs_mb }}
         run: |
+          if [ "${{ inputs.nezha_minimal }}" = true ] && [ "${{ inputs.device }}" != nezha ]; then
+            echo 'nezha_minimal is restricted to nezha'; exit 1
+          fi
           VER="${{ inputs.version }}"
           [ -n "$VER" ] || VER="$(date -u +%y%m%d)-01"
           echo "VER=$VER" >> "$GITHUB_ENV"
@@ -223,7 +234,12 @@ jobs:
             xer5) cp configs/config.xer5-261011-built .config ;;
             cp02) OUT=.config VER="$VER" sh gwrt-mk-cp02-config.sh ;;
             pzl8) OUT=.config VER="$VER" sh gwrt-mk-pzl8-config.sh ;;
-            nezha) OUT=.config VER="$VER" sh gwrt-mk-nezha-config.sh ;;
+            nezha)
+              if [ "${{ inputs.nezha_minimal }}" = true ]; then
+                OUT=.config VER="$VER" sh gwrt-mk-nezha-minimal-config.sh
+              else
+                OUT=.config VER="$VER" sh gwrt-mk-nezha-config.sh
+              fi ;;
             bdy-g98-direct) OUT=.config VER="$VER" BOOT=direct sh gwrt-mk-bdy-g98-config.sh ;;
             bdy-g98-uefi) OUT=.config VER="$VER" BOOT=uefi sh gwrt-mk-bdy-g98-config.sh ;;
             mt7981) OUT=.config GWRT_NO_SELF_DEFCONFIG=1 VER="$VER" sh gwrt-mk-xingloo-ax3000-config.sh ;;
@@ -240,6 +256,9 @@ jobs:
           # 一个预设只允许一个 SoC 序列（多 board = make world 串台）
           sh gwrt-check-target.sh .config "${{ inputs.device }}"
           python3 scripts/gwrt-validate-build-config.py .config "${{ inputs.device }}" --models "$GWRT_MODELS"
+          if [ "${{ inputs.nezha_minimal }}" = true ]; then
+            python3 scripts/gwrt-verify-nezha-minimal.py .config
+          fi
           sh scripts/gwrt-source-preflight.sh
           grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|^CONFIG_VERSION_NUMBER|^CONFIG_PACKAGE_(gwrt-agent|gwrt-mesh-apmode|gwrt-device-defaults|ucode-mod-socket)' .config
 

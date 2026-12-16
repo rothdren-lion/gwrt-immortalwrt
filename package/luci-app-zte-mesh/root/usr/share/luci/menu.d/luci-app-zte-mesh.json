@@ -1,0 +1,45 @@
+{
+	"admin/network/zte-mesh": {
+		"title": "Wi-Fi Mesh 组网",
+		"order": 37,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-zte-mesh" ],
+			"uci": { "zte_mesh": true }
+		}
+	},
+	"admin/network/zte-mesh/overview": {
+		"title": "拓扑与总览",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "zte-mesh/overview"
+		}
+	},
+	"admin/network/zte-mesh/quick": {
+		"title": "Wi-Fi 与组网设置",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "zte-mesh/quick"
+		}
+	},
+	"admin/network/zte-mesh/nodes": {
+		"title": "节点与 FTTR 管理",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "zte-mesh/nodes"
+		}
+	},
+	"admin/network/zte-mesh/advanced": {
+		"title": "漫游、策略与多架构",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "zte-mesh/advanced"
+		}
+	}
+}

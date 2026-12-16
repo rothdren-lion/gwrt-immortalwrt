@@ -4,6 +4,7 @@ const path = require('node:path');
 const {chromium} = require(process.env.GWRT_PLAYWRIGHT || '/home/godsun/node_modules/playwright');
 const root = path.resolve(__dirname, '../..');
 const theme = process.env.GWRT_TEST_THEME || path.join(root, 'gwrt-theme-V3/theme/luci-theme-gwrt');
+const lite = fs.existsSync(path.join(theme, 'root/etc/uci-defaults/31_luci-theme-gwrt-lite'));
 const css = fs.readFileSync(path.join(theme, 'htdocs/luci-static/gwrt/css/cascade.css'), 'utf8');
 const template = fs.readFileSync(path.join(theme, 'root/usr/share/ucode/luci/template/admin_status/index_gwrt.ut'), 'utf8');
 const renderer = template.slice(template.indexOf('function renderPortStrip('), template.indexOf('function refreshPorts('));
@@ -23,7 +24,7 @@ const renderer = template.slice(template.indexOf('function renderPortStrip('), t
       function portTrendRef(){return 1000;}
       function portTrendPoints(){return '0,30 50,10 100,20';}
       function showPortSettings(p){window.openedPort=p.name;}
-      function showPonPanel(p){window.openedPort=p.name;}
+      function showPonPanel(p){window.openedPort='panel:'+p.name;}
       function ponCardHtml(p){return '<div class="gwrt-port wan pon" data-gwrt-port-name="'+p.name+'" data-gwrt-port-role="wan">PON</div>';}
       ${renderer}
       window.renderFixture=function(lanCount,wifiCount,pon){
@@ -77,7 +78,10 @@ const renderer = template.slice(template.indexOf('function renderPortStrip('), t
     assert.equal(await page.evaluate(()=>openedPort),'lan1','grouping preserves port settings clicks');
     assert((await page.locator('.gwrt-port-wifi-rate').allTextContents()).includes('2401 Mbps'));
     await page.evaluate(()=>renderFixture(4,2,true));
-    assert.equal(await page.locator('.group-wan .gwrt-port.pon').count(),1,'optical WAN keeps its PON card');
+    assert.equal(await page.locator('.group-wan .gwrt-port').count(),1,'the WAN card remains visible');
+    assert.equal(await page.locator('.group-wan .gwrt-port.pon').count(),lite ? 0 : 1,'only the full theme renders a PON card');
+    await page.locator('.group-wan .gwrt-port').click();
+    assert.equal(await page.evaluate(()=>openedPort),lite ? 'pon0' : 'panel:pon0','Lite uses the ordinary WAN settings handler');
     console.log('PASS WAN/LAN/WIFI groups, equal port widths, compact centering, rings, rates and clicks at 320–1440px');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
