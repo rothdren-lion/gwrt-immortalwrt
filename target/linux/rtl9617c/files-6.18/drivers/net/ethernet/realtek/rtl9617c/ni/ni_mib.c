@@ -31,6 +31,7 @@ static const char rtl_ni_extra_names[][ETH_GSTRING_LEN] = {
 	"ni_rx_zerocopy", "ni_rx_copybreak", "ni_rx_alloc_fallback",
 	"ni_tx_sg", "ni_tx_tso", "ni_tx_bounce",
 	"ni_rx_q0", "ni_rx_q1", "ni_rx_q2", "ni_rx_q3",
+	"ni_rx_drop_alloc", "ni_rx_drop_wifi", "ni_rx_drop_source", "ni_rx_drop_lan",
 };
 
 static bool rtl_ni_mib_skip(unsigned int dir, unsigned int index)
@@ -72,7 +73,8 @@ static int rtl_ni_mib_read_raw(struct rtl9617c_ni *ni, unsigned int port,
 #include <linux/u64_stats_sync.h>
 #include "ni_ext.h"
 
-#define RTL_NI_TOTAL_PORT_SLOTS		7
+#define RTL_NI_TOTAL_PORT_SLOTS		8
+#define RTL_NI_PORT_PON			7
 #define RTL_NI_MIB_ACCESS_BIT		BIT(31)
 #define RTL_NI_XGE_CNT_MASK		GENMASK_ULL(47, 0)
 
@@ -151,7 +153,7 @@ static int rtl_ni_mib_wait(struct rtl9617c_ni *ni, u32 reg)
 static int rtl_ni_ge_read_cnt_ro(struct rtl9617c_ni *ni, u32 access_reg,
 				 unsigned int port, u32 id, u64 *val)
 {
-	u32 hi, lo;
+	u32 hi = 0, lo;
 	int ret;
 
 	rtl_ni_write(ni, access_reg,
@@ -160,8 +162,9 @@ static int rtl_ni_ge_read_cnt_ro(struct rtl9617c_ni *ni, u32 access_reg,
 	if (ret)
 		return ret;
 
-	hi = rtl_ni_read(ni, access_reg + RTL_NI_MIB_DATA_HI);
 	lo = rtl_ni_read(ni, access_reg + RTL_NI_MIB_DATA_LO);
+	if (id >= MIB_RX_BYTES)
+		hi = rtl_ni_read(ni, access_reg + RTL_NI_MIB_DATA_HI);
 	*val = ((u64)hi << 32) | lo;
 
 	return 0;
@@ -231,15 +234,33 @@ static int rtl_ni_mib_p6_update_locked(struct rtl9617c_ni *ni)
 		if (ret)
 			return ret;
 
-		delta = (raw - c->p6_prev[id]) & RTL_NI_XGE_CNT_MASK;
+		if (!c->p6_init) {
+			c->p6_prev[id] = raw;
+			c->p6_mib[id] = raw;
+			continue;
+		}
+
+		if (raw >= c->p6_prev[id]) {
+			delta = raw - c->p6_prev[id];
+		} else if (c->p6_prev[id] >= BIT_ULL(47) && raw < BIT_ULL(46)) {
+			/* Genuine 48-bit wraparound */
+			delta = (raw - c->p6_prev[id]) & RTL_NI_XGE_CNT_MASK;
+		} else {
+			/* Hardware counter reset (e.g. SerDes/QXGMII reset) */
+			delta = raw;
+		}
 		c->p6_prev[id] = raw;
 		c->p6_mib[id] += delta;
 	}
 
 	crc_err = c->p6_mib[0x06];
 	align_err = c->p6_mib[0x07];
+	/*
+	 * Exclude p6_mib[0x15] (rx_giant_frames): XGE RMON counts valid >1518 B
+	 * frames (e.g. 1522 B 802.1Q VLAN / Baby Jumbo) there, not errors.
+	 */
 	len_err = c->p6_mib[0x12] + c->p6_mib[0x13] + c->p6_mib[0x14] +
-		  c->p6_mib[0x15] + c->p6_mib[0x16];
+		  c->p6_mib[0x16];
 	err_total = max_t(u64, c->p6_mib[0x0f], crc_err + align_err + len_err);
 
 	if (!c->p6_init) {
@@ -298,7 +319,7 @@ void rtl_ni_mib_record_ge(unsigned int port, const u64 *v)
 	struct rtl_ni_mib_stats_cache *c;
 	u64 rx_pkts, tx_pkts, rx_crc, rx_len, rx_err, tx_err;
 
-	if (port >= RTL_NI_GE_PORTS)
+	if (port >= RTL_NI_GE_PORTS && port != RTL_NI_PORT_PON)
 		return;
 
 	c = &rtl_ni_stats_cache[port];
@@ -309,10 +330,15 @@ void rtl_ni_mib_record_ge(unsigned int port, const u64 *v)
 
 	rx_pkts = v[0] + v[1] + v[2];
 	rx_crc = v[3];
-	rx_len = v[4] + v[5] + v[6] + v[7];
+	/*
+	 * Exclude v[6] (RXMIB 0x0b rx_oversize) and v[14] (TXMIB 0x08
+	 * tx_oversize): these RMON counters increment for valid >1518 B frames
+	 * such as 1522 B 802.1Q VLAN frames, not real frame errors.
+	 */
+	rx_len = v[4] + v[5] + v[7];
 	rx_err = rx_crc + rx_len + v[8];
 	tx_pkts = v[10] + v[11] + v[12];
-	tx_err = v[13] + v[14];
+	tx_err = v[13];
 
 	u64_stats_update_begin(&c->syncp);
 	if (c->ge_clr_on_rd) {
@@ -361,6 +387,23 @@ void rtl_ni_get_stats64(struct net_device *dev,
 		start = u64_stats_fetch_begin(&c->syncp);
 		*stats = c->stats;
 	} while (u64_stats_fetch_retry(&c->syncp, start));
+}
+
+int rtl_ni_mib_port_stats64(struct rtl9617c_ni *ni, unsigned int port,
+			    struct rtnl_link_stats64 *stats)
+{
+	struct rtl_ni_mib_stats_cache *c;
+	u64 v[16];
+
+	if (!ni || !stats || (port >= RTL_NI_GE_PORTS && port != RTL_NI_PORT_PON))
+		return -EINVAL;
+
+	lockdep_assert_held(&ni->mib_lock);
+	rtl_ni_ge_snapshot_read(ni, port, v);
+	rtl_ni_mib_record_ge(port, v);
+	c = &rtl_ni_stats_cache[port];
+	*stats = c->stats;
+	return 0;
 }
 
 int rtl_ni_mib_update(struct rtl9617c_ni *ni, unsigned int port)
@@ -419,13 +462,13 @@ static void rtl_ni_mib_work(struct work_struct *work)
 					    port, ret);
 	}
 	mutex_unlock(&ni->mib_lock);
-	schedule_delayed_work(&ni->mib_work, HZ);
+	schedule_delayed_work(&ni->mib_work, msecs_to_jiffies(250));
 }
 
 void rtl_ni_mib_init(struct rtl9617c_ni *ni)
 {
 	INIT_DELAYED_WORK(&ni->mib_work, rtl_ni_mib_work);
-	schedule_delayed_work(&ni->mib_work, HZ);
+	schedule_delayed_work(&ni->mib_work, msecs_to_jiffies(250));
 }
 
 void rtl_ni_mib_exit(struct rtl9617c_ni *ni)
@@ -489,8 +532,13 @@ void rtl_ni_get_ethtool_stats(struct net_device *dev,
 	data[count + 6] = atomic_long_read(&ni->tx_tso_pkts);
 	data[count + 7] = atomic_long_read(&ni->tx_bounce_pkts);
 	BUILD_BUG_ON(RTL_NI_RX_QUEUES != 4);
+	BUILD_BUG_ON(ARRAY_SIZE(rtl_ni_extra_names) != 16);
 	data[count + 8] = atomic_long_read(&ni->qm.rxq[0].rx_pkts);
 	data[count + 9] = atomic_long_read(&ni->qm.rxq[1].rx_pkts);
 	data[count + 10] = atomic_long_read(&ni->qm.rxq[2].rx_pkts);
 	data[count + 11] = atomic_long_read(&ni->qm.rxq[3].rx_pkts);
+	data[count + 12] = atomic_long_read(&ni->rx_drop_alloc);
+	data[count + 13] = atomic_long_read(&ni->rx_drop_wifi);
+	data[count + 14] = atomic_long_read(&ni->rx_drop_source);
+	data[count + 15] = atomic_long_read(&ni->rx_drop_lan);
 }

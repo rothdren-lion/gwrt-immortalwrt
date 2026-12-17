@@ -2,6 +2,8 @@
 /* XGTC health watchdog: grant/FEC/serial-number observation and restart. */
 #include <linux/io.h>
 #include <linux/jiffies.h>
+#include <linux/minmax.h>
+#include <linux/netdevice.h>
 #include "pon/pon.h"
 #include "pon/pon_priv.h"
 #include "pon/itu/xgpon_hw.h"
@@ -77,9 +79,22 @@ void rtl_pon_xgpon_health(struct work_struct *work)
 	mutex_lock(&pon->control_lock);
 	mutex_lock(&pon->lock);
 	if (!pon->xgpon_enabled) {
+		unsigned int delay_ms;
+		u8 retries;
+
 		if (!pon->xgpon_auto_recover ||
 		    (pon->mode != RTL_PON_XGPON && pon->mode != RTL_PON_XGSPON))
 			goto unlock;
+		retries = pon->xgpon_auto_recover_retries;
+		/* Avoid resetting XGTC/PUC/PDC while OMCI is down; retry with backoff. */
+		if (!pon->omci_device || !netif_running(pon->omci_device)) {
+			delay_ms = min_t(unsigned int, 60000U,
+					 5000U << min_t(u8, retries, 4));
+			pon->xgpon_auto_recover_retries = min_t(u8, retries + 1, 4);
+			schedule_delayed_work(&pon->xgpon_health_work,
+					      msecs_to_jiffies(delay_ms));
+			goto unlock;
+		}
 		mutex_unlock(&pon->lock);
 		ret = rtl_pon_xgpon_prepare_locked(pon);
 		if (!ret)
@@ -92,9 +107,12 @@ void rtl_pon_xgpon_health(struct work_struct *work)
 		if (ret) {
 			pon->xgpon_auto_recover = true;
 			pon->xgpon_activation_error = ret;
+			delay_ms = min_t(unsigned int, 60000U,
+					 5000U << min_t(u8, retries, 4));
+			pon->xgpon_auto_recover_retries = min_t(u8, retries + 1, 4);
 			if (pon->mode == RTL_PON_XGPON || pon->mode == RTL_PON_XGSPON)
 				schedule_delayed_work(&pon->xgpon_health_work,
-						      msecs_to_jiffies(5000));
+						      msecs_to_jiffies(delay_ms));
 		}
 		goto unlock;
 	}
@@ -152,6 +170,31 @@ void rtl_pon_xgpon_health(struct work_struct *work)
 	if (!reason && time_after_eq(jiffies, pon->xgpon_health_at)) {
 		pon->xgpon_health_at = jiffies + HZ;
 		reason = rtl_xgpon_health_check(pon, state);
+	}
+	if (!reason && state == 3 && pon->xgpon_aes.error &&
+	    time_after_eq(jiffies, pon->xgpon_aes.retry_at) &&
+	    !(readl(pon->mac + RTL_XGTC_4D28) & readl(pon->mac + RTL_XGTC_4D2C))) {
+		int error = pon->xgpon_aes.error;
+
+		ret = rtl_xgpon_update_omcc_aes(pon, &io, false);
+		if (ret) {
+			if (++pon->xgpon_aes.retries < 5) {
+				dev_err(pon->dev, "XGTC OMCC AES mode update retry failed: %d\n", ret);
+				goto reschedule;
+			}
+			dev_err(pon->dev, "XGTC OMCC AES mode update abandoned after five retries: %d\n", ret);
+			pon->xgpon_aes = (struct rtl_xgpon_omcc_aes){};
+			pon->xgpon_activation_error = ret;
+		} else {
+			dev_info(pon->dev, "XGTC OMCC AES mode update recovered\n");
+			if (pon->xgpon_activation_error == error)
+				pon->xgpon_activation_error = 0;
+			if (pon->xgpon_omcc_ready && pon->xgpon_key_ready) {
+				netif_carrier_on(pon->omci_device);
+				rtl_pon_dying_gasp_prepare(pon);
+			}
+			rtl_pon_itu_carrier(pon);
+		}
 	}
 	if (reason) {
 		pon->xgpon_reset_reason = reason;

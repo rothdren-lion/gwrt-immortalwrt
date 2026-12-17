@@ -67,16 +67,23 @@ static int rtl_pdc_access(struct rtl9617c_pon *pon, unsigned int index, bool wri
 int rtl_pon_pdc_refresh(struct rtl9617c_pon *pon)
 {
 	unsigned int index, bank;
+	bool force = false;
 	int ret;
 
 	lockdep_assert_held(&pon->lock);
 	if (!pon->pdc_configured || !rtl_pon_mode_is_epon(pon->mode))
 		return 0;
+	if (pon->pdc_error) {
+		if (time_before(jiffies, pon->pdc_retry_at) ||
+		    readl(pon->mac + PDC_ACCESS) & BIT(31))
+			return pon->pdc_error;
+		force = true;
+	}
 	for (index = 0; index < 64; index++) {
 		u32 source = rtl_pon_data_source(index,
 						 readl(pon->mac + rtl_pdc_source_reg(index)));
 
-		if (pon->pdc_source[index] == source)
+		if (!force && pon->pdc_source[index] == source)
 			continue;
 		for (bank = 0; bank < 2; bank++) {
 			writel(rtl_pdc_word(RTL_PDC_DEST_FE, RTL_PDC_SOURCE_NI,
@@ -86,12 +93,14 @@ int rtl_pon_pdc_refresh(struct rtl9617c_pon *pon)
 			ret = rtl_pdc_access(pon, index | (bank << 7), true);
 			if (ret) {
 				pon->pdc_error = ret;
-				pon->pdc_configured = false;
+				pon->pdc_retry_at = jiffies + HZ;
+				dev_err_ratelimited(pon->dev, "PDC table refresh failed: %d\n", ret);
 				return ret;
 			}
 		}
 		pon->pdc_source[index] = source;
 	}
+	pon->pdc_error = 0;
 	return 0;
 }
 
@@ -194,6 +203,10 @@ ssize_t rtl_pon_pdc_state(struct rtl9617c_pon *pon, char *buf)
 	unsigned int i;
 	int ret;
 
+	lockdep_assert_held(&pon->lock);
+	if (!rtl_pon_pdc_ready(pon))
+		return sysfs_emit(buf, "configured=%u error=%d state=reset\n",
+				  pon->pdc_configured, pon->pdc_error);
 	length = sysfs_emit(buf, "configured=%u error=%d control=%08x counter_cfg=%08x\n",
 		pon->pdc_configured, pon->pdc_error, readl(pon->mac + PDC_CTRL), readl(pon->mac + PDC_COUNTER));
 	for (i = 0; i < ARRAY_SIZE(sample); i++) {
