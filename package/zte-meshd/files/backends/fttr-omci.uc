@@ -117,9 +117,41 @@ export default {
 			if (is_on)
 				push(online_onu_ids, entry);
 
+			const raw_unis = (type(o.unis) == 'array') ? o.unis : [];
+			const fttr_ports = [
+				{
+					slot: 0,
+					ifname: 'pon',
+					label: 'PON',
+					role: 'uplink',
+					up: is_on,
+					speed_mbps: is_on ? 2500 : 0,
+					max_speed_mbps: 2500,
+					duplex: 'full'
+				}
+			];
+			let uidx = 0;
+			for (let u in raw_unis) {
+				uidx++;
+				const u_up = !!(u?.up || u?.link == 'up' || +(u?.speed_mbps || u?.speed || 0) > 0);
+				const u_spd = u_up ? +(u?.speed_mbps || u?.speed || 1000) : 0;
+				const u_max = +(u?.max_speed_mbps || (u_spd >= 2500 ? 2500 : 1000));
+				push(fttr_ports, {
+					slot: uidx,
+					ifname: u?.ifname || sprintf('uni%d', uidx),
+					label: u?.name || u?.label || sprintf('LAN%d', uidx),
+					role: 'lan',
+					up: u_up,
+					speed_mbps: u_spd,
+					max_speed_mbps: u_max,
+					duplex: u?.duplex || 'full'
+				});
+			}
+
 			push(fttr_nodes, {
 				node_id: nid,
 				proto: 'fttr-omci',
+				vendor: 'ZTE',
 				is_fttr_onu: true,
 				online: is_on,
 				blocked: !!o.blocked,
@@ -129,6 +161,7 @@ export default {
 				alias: o.alias || sn_clean,
 				hostname: sn_clean,
 				model: o.model || 'ZTE FTTR Sub-ONU',
+				fw_ver: o.fw_ver || o.version || '',
 				ip: 'L2-OMCI',
 				driver: 'fttr-omci',
 				backhaul_type: 'fttr',
@@ -139,7 +172,19 @@ export default {
 				onu_tx_dbm: o.onu_tx_dbm,
 				distance_m: o.distance_m,
 				optical_health: health,
-				fttr_unis: (type(o.unis) == 'array') ? o.unis : [],
+				fttr_unis: raw_unis,
+				ports: fttr_ports,
+				light_state: -1,
+				led_state: 'unknown',
+				capabilities: {
+					led: false,
+					locate: false,
+					reboot: true,
+					radio_cfg: false,
+					ports: true,
+					steer: false,
+					kick: false
+				},
 				uptime_s: +(o.uptime_s || 0),
 				link_tx_mbps: 2488,
 				link_rx_mbps: 1244,

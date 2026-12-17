@@ -8,12 +8,12 @@
 |---|---|
 | 仓库 | https://github.com/fxfall/ZWRT |
 | 分支 | `next` |
-| 提交 | `68d00b7e824d1e29e5483904d0c79e1abf408d89`（2026-12-14） |
+| 提交 | `ba90ad2c4ffa6a7d6ef784bf2fbf19761127202d`（2026-12-17 `next`） |
 | 原路径 | `package/zte/zte-meshd` |
-| 版本 | `2.2.0-r3` |
+| 版本 | `3.0.0-r11` |
 | 许可 | GPL-2.0-only（各文件保留 SPDX 头） |
 
-配套 LuCI 界面同样移植：`package/luci-app-zte-mesh`（原 `package/zte/luci-app-zte-mesh`，`2.2.0-r4`）。
+配套 LuCI 界面同样移植：`package/luci-app-zte-mesh`（原 `package/zte/luci-app-zte-mesh`，`3.0.0-r6`）。
 
 ## 它是什么
 
@@ -50,7 +50,7 @@ IEEE 1905.1 / Wi-Fi EasyMesh 控制器与代理合一的守护进程：
 - `src/zte_mesh_transport.c`：以符号存在性（`#ifndef ZTE_NPU_CTL_IOC_MESH_ROAM`）
   判断是否使用本地 fallback 定义，而不是只看 `linux/zte_npu_ctl.h` 是否存在；
   运行时把 `ENOTTY` / `ENOSYS` 视为「无硬件 NPU 漫游」，软件记录降级，不报错。
-- 编译验证：GWRT ZWRT 树（ZX279133 / aarch64）`zte-meshd-2.2.0-r3.apk` 实编通过，
+- 编译验证：GWRT ZWRT 树（ZX279133 / aarch64）`zte-meshd-3.0.0-r11.apk` 实编通过，
   122,761 字节；同一份源码用于 AN7581，仅工具链不同。
 
 ## 已知冲突

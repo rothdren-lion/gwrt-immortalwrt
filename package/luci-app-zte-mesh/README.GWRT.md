@@ -5,9 +5,9 @@
 | 项 | 值 |
 |---|---|
 | 仓库 | https://github.com/fxfall/ZWRT |
-| 分支 / 提交 | `next` / `68d00b7e824d1e29e5483904d0c79e1abf408d89` |
+| 分支 / 提交 | `next` / `ba90ad2c4ffa6a7d6ef784bf2fbf19761127202d`（2026-12-17） |
 | 原路径 | `package/zte/luci-app-zte-mesh` |
-| 版本 | `2.2.0-r4` |
+| 版本 | `3.0.0-r6` |
 | 许可 | GPL-2.0-only |
 
 页面：`网络 → Wi-Fi Mesh 组网`，下含
