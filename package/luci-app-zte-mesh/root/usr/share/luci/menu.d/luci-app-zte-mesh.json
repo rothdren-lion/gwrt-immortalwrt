@@ -1,6 +1,6 @@
 {
 	"admin/network/zte-mesh": {
-		"title": "Wi-Fi Mesh 组网",
+		"title": "Mesh 组网",
 		"order": 37,
 		"action": {
 			"type": "firstchild"
@@ -11,7 +11,7 @@
 		}
 	},
 	"admin/network/zte-mesh/overview": {
-		"title": "拓扑与总览",
+		"title": "网络拓扑",
 		"order": 10,
 		"action": {
 			"type": "view",
@@ -19,7 +19,7 @@
 		}
 	},
 	"admin/network/zte-mesh/quick": {
-		"title": "Wi-Fi 与组网设置",
+		"title": "无线与组网",
 		"order": 20,
 		"action": {
 			"type": "view",
@@ -27,7 +27,7 @@
 		}
 	},
 	"admin/network/zte-mesh/nodes": {
-		"title": "节点与 FTTR 管理",
+		"title": "节点管理",
 		"order": 30,
 		"action": {
 			"type": "view",
@@ -35,7 +35,7 @@
 		}
 	},
 	"admin/network/zte-mesh/advanced": {
-		"title": "漫游、策略与多架构",
+		"title": "高级设置",
 		"order": 40,
 		"action": {
 			"type": "view",

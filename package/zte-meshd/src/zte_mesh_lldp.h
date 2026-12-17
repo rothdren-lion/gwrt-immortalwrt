@@ -27,6 +27,8 @@ struct lldp_neighbor {
 	uint16_t caps_supported;
 	uint16_t caps_enabled;
 	uint16_t ttl_sec;
+	uint32_t link_mbps;
+	uint8_t duplex;		/* 0 = unknown, 1 = half, 2 = full */
 	int64_t first_seen_mono;
 	int64_t last_seen_mono;
 };
@@ -44,6 +46,7 @@ int lldp_forget_neighbor(struct lldp_ctx *ctx, const uint8_t mac[6]);
 size_t lldp_build_frame(const uint8_t chassis_mac[6], const char *port_ifname,
 			const char *sys_name, const char *sys_desc,
 			const uint8_t ipv4[4], bool is_router, bool is_ap,
-			uint16_t ttl_sec, uint8_t *out_payload, size_t out_cap);
+			uint32_t port_speed_mbps, uint16_t ttl_sec,
+			uint8_t *out_payload, size_t out_cap);
 
 #endif /* ZTE_MESH_LLDP_H */
