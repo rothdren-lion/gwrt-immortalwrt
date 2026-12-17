@@ -15,6 +15,7 @@ const headerLogin = read('root/usr/share/ucode/luci/template/themes/gwrt/header_
 const footer = read('root/usr/share/ucode/luci/template/themes/gwrt/footer.ut');
 const footerLogin = read('root/usr/share/ucode/luci/template/themes/gwrt/footer_login.ut');
 const socinfo = read('root/usr/libexec/gwrt-socinfo');
+const release = read('Makefile').match(/^PKG_RELEASE:=(\d+)$/m)[1];
 
 for (const id of [
   'gwrtWanTrend', 'gwrtWan4Down', 'gwrtWan4Up',
@@ -51,13 +52,11 @@ assert.match(css, /\.stat-card\[data-gwrt="netspeed"\],\.stat-card\[data-gwrt="d
 assert.match(css, /\.gwrt-wan-line-ipv4\{stroke:#22b8cf\}/);
 assert.match(css, /\.gwrt-wan-line-ipv6\{stroke:#a78bfa\}/);
 assert.match(header, /id="gwrtNavbarUptime"/);
-const versions = new Set();
-for (const asset of [header, headerLogin, footer, footerLogin]) {
-  for (const m of asset.matchAll(/\?v=(20[0-9]{6}r[0-9]+)/g)) versions.add(m[1]);
+for (const asset of [header, headerLogin]) {
+  assert.match(asset, new RegExp('cascade\\.css\\?v=\\d{8}r' + release), 'dashboard CSS uses the current release cache');
 }
-assert.equal(versions.size, 1, 'header/footer assets must share one cache-bust version');
-const [themeVersion] = versions;
-assert.match(themeVersion, /^2026[0-9]{4}r1[0-9]{2}$/, 'cache-bust version must follow the 20261128rNNN scheme');
+assert.match(footer, /gwrt-navbar\.js\?v=20261209r128/, 'navbar monitor must invalidate its previous cache');
+assert.match(footerLogin, /gwrt\.js\?v=20261118r123/, 'login page invalidates its updated runtime asset');
 
 assert.match(socinfo, /machine_file=.*device/);
 assert.match(socinfo, /compatible_file=.*device/);
@@ -105,7 +104,7 @@ function sandbox() {
   const nodes = new Map();
   function node() { return { textContent: '', innerHTML: '', title: '', clientWidth: 340, clientHeight: 55, appendChild() {}, querySelector() { return null; } }; }
   const document = { getElementById(id) { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id); }, createElement: node, createTextNode(text) { return { textContent: text }; } };
-  const context = { Date, document, window: {}, localStorage: { getItem: k => values.get(k), setItem: (k,v) => values.set(k,v) }, F: n => n + ' B', fmtSpeed: n => n + ' B/s', S: (id,t) => { document.getElementById(id).textContent = t; } };
+  const context = { Date, document, window: {}, localStorage: { getItem: k => values.get(k), setItem: (k,v) => values.set(k,v) }, F: n => n + ' B', fmtSpeed: n => n + ' B/s', renderTrafficTablesFull() {}, S: (id,t) => { document.getElementById(id).textContent = t; } };
   vm.runInNewContext(template.slice(uiStart, uiEnd), context);
   return { context, nodes };
 }

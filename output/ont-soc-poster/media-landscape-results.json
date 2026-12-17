@@ -1,0 +1,20 @@
+{
+  "blog-soc-models-1920x1200.png": {
+    "id": 1501,
+    "source_url": "https://godsun.pro/wp-content/uploads/2026/12/blog-soc-models-1920x1200-1.png",
+    "media_type": "image",
+    "mime_type": "image/png",
+    "filesize": 211466,
+    "alt_text": "五个 SoC 与 27 款光猫机型总表（横屏）",
+    "edit_url": "https://godsun.pro/wp-admin/post.php?post=1501&action=edit"
+  },
+  "blog-cover-1600x900.png": {
+    "id": 1502,
+    "source_url": "https://godsun.pro/wp-content/uploads/2026/12/blog-cover-1600x900-1.png",
+    "media_type": "image",
+    "mime_type": "image/png",
+    "filesize": 131591,
+    "alt_text": "光猫也能刷 OpenWrt？27 款机型一次看懂",
+    "edit_url": "https://godsun.pro/wp-admin/post.php?post=1502&action=edit"
+  }
+}

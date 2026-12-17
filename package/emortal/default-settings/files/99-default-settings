@@ -14,17 +14,15 @@ if ! uci -q get system.@imm_init[0].lang > "/dev/null"; then
 	EOF
 fi
 
-# Do not append log-facility=/dev/null to /etc/dnsmasq.conf: dnsmasq reads
-# both the UCI-generated config and /etc/dnsmasq.conf and rejects a repeated
-# log-facility keyword; GWRT manages log settings via UCI instead.
+sed -i "/log-facility/d" "/etc/dnsmasq.conf"
+echo "log-facility=/dev/null" >> "/etc/dnsmasq.conf"
 
 ln -sf "/sbin/ip" "/usr/bin/ip"
 
 case "$DISTRIB_TARGET" in
 "bcm4908"/*|\
 "bcm53xx"/*|\
-"ramips/mt7621"|\
-"x86"/*)
+"ramips/mt7621")
 	if ! uci -q get system.@imm_init[0].packet_steering > "/dev/null"; then
 	uci -q batch <<-EOF
 		set network.globals="globals"

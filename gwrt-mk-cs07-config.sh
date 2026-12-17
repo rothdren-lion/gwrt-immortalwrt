@@ -39,16 +39,11 @@
 set -e
 
 TOP=$(cd "$(dirname "$0")" && pwd)
-SRC=${SRC:-$TOP/config.ss01-261101-01-nss}
+SRC=${SRC:-$TOP/config.ss01-261018-01}
 OUT=${OUT:-$TOP/config.cs07-261021-01}
 VER=${VER:-261021-01}
 
-if [ ! -f "$SRC" ]; then
-	echo "missing source config: $SRC" >&2
-	echo "available seeds:" >&2
-	ls "$TOP"/config.ss01-* 2>/dev/null >&2 || true
-	exit 1
-fi
+[ -f "$SRC" ] || { echo "missing source config: $SRC" >&2; exit 1; }
 
 cp "$SRC" "$OUT"
 
@@ -110,7 +105,7 @@ sed -i "s|^CONFIG_VERSION_NUMBER=\"[0-9-]*\"\$|CONFIG_VERSION_NUMBER=\"$VER\"|" 
 
 # --- 3b. GWRT 广告拦截（电视 + 国内通用, 纯文本规则库）---
 # cs07 流程只减不增, 这里直接追加; 后面 make defconfig 会收敛依赖
-for p in gwrt-tv-adblock luci-app-gwrt-tvadblock coremark; do
+for p in gwrt-tv-adblock luci-app-gwrt-tvadblock; do
   grep -q "^CONFIG_PACKAGE_${p}=y$" "$OUT" && continue
   sed -i "/^# CONFIG_PACKAGE_${p} is not set$/d" "$OUT"
   echo "CONFIG_PACKAGE_${p}=y" >> "$OUT"

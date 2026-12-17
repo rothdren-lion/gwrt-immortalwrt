@@ -1,0 +1,39 @@
+From: GWRT <gwrt@example.invalid>
+Subject: [PATCH] qca-nss-dp: use netif_napi_add_weight() on Linux 6.1+
+
+The 4-argument netif_napi_add() was replaced by netif_napi_add_weight() in
+Linux 6.1. The Synopsys GMAC flavour still used the old form, which no
+longer builds on 6.18 (too many arguments), so mirror the version guard
+already used by the EDMA v2 data plane.
+
+--- a/hal/dp_ops/syn_gmac_dp/syn_dp.c
++++ b/hal/dp_ops/syn_gmac_dp/syn_dp.c
+@@ -182,22 +182,27 @@ static int syn_dp_if_init(struct nss_dp_data_plane_ctx *dpc)
+ 	/*
+ 	 * Initialize the Tx ring
+ 	 */
+ 	if (syn_dp_cfg_tx_setup_rings(dev_info)) {
+ 		syn_dp_cfg_rx_cleanup_rings(dev_info);
+ 		netdev_err(netdev, "nss_dp_gmac: Error initializing GMAC Tx rings %px\n", netdev);
+ 		return NSS_DP_FAILURE;
+ 	}
+ 
+ 	if (!dev_info->napi_added) {
++#if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 1, 0))
+ 		netif_napi_add(netdev, &rx_info->napi_rx, syn_dp_napi_poll_rx, SYN_DP_NAPI_BUDGET_RX);
+ 		netif_napi_add(netdev, &tx_info->napi_tx, syn_dp_napi_poll_tx, SYN_DP_NAPI_BUDGET_TX);
++#else
++		netif_napi_add_weight(netdev, &rx_info->napi_rx, syn_dp_napi_poll_rx, SYN_DP_NAPI_BUDGET_RX);
++		netif_napi_add_weight(netdev, &tx_info->napi_tx, syn_dp_napi_poll_tx, SYN_DP_NAPI_BUDGET_TX);
++#endif
+ 
+ 		/*
+ 		 * Requesting irq. Set IRQ_DISABLE_UNLAZY flag, this flag
+ 		 * can be used for devices which cannot disable the interrupt
+ 		 * at the device level under certain circumstances
+ 		 * and have to use disable_irq[_nosync] instead.
+ 		 */
+ 		netdev->irq = platform_get_irq(gmac_dev->pdev, 0);
+ 		irq_set_status_flags(netdev->irq, IRQ_DISABLE_UNLAZY);
+ 		err = request_irq(netdev->irq, syn_dp_handle_irq, 0, "nss-dp-gmac", &gmac_dev->dp_info.syn_info);
+

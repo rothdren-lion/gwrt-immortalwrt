@@ -1,6 +1,5 @@
-From a7c6debfec17381329b094bd75560a1e57a5533a Mon Sep 17 00:00:00 2001
 From: Lorenzo Bianconi <lorenzo@kernel.org>
-Date: Thu, 25 Jun 2026 08:49:23 +0200
+Date: Sun, 15 Nov 2026 11:25:33 +0800
 Subject: [PATCH 32/50] net: airoha: fix max receive size configuration
 
 Set the GDM maximum receive size to AIROHA_MAX_RX_SIZE unconditionally
@@ -20,16 +19,12 @@ Tested-by: Madhur Agrawal <madhur.agrawal@airoha.com>
 Signed-off-by: Lorenzo Bianconi <lorenzo@kernel.org>
 Link: https://patch.msgid.link/20260625-airoha-fix-rx-max-len-v1-1-45b9b827358d@kernel.org
 Signed-off-by: Paolo Abeni <pabeni@redhat.com>
----
- drivers/net/ethernet/airoha/airoha_eth.c  | 68 ++++++++---------------
- drivers/net/ethernet/airoha/airoha_eth.h  |  2 +
- drivers/net/ethernet/airoha/airoha_ppe.c  | 39 +++++++++----
- drivers/net/ethernet/airoha/airoha_regs.h |  9 ++-
- 4 files changed, 58 insertions(+), 60 deletions(-)
+
+Signed-off-by: ViKing <viking.yfy@qq.com>
 
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -178,10 +178,15 @@ static void airoha_fe_maccr_init(struct
+@@ -178,10 +178,15 @@
  {
  	int p;
  
@@ -46,7 +41,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
  
  	airoha_fe_rmw(eth, REG_CDM_VLAN_CTRL(1), CDM_VLAN_MASK,
  		      FIELD_PREP(CDM_VLAN_MASK, 0x8100));
-@@ -1846,13 +1851,24 @@ static void airoha_update_hw_stats(struc
+@@ -1846,13 +1851,24 @@
  	spin_unlock(&port->stats_lock);
  }
  
@@ -73,7 +68,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
  
  	netif_tx_start_all_queues(netdev);
  	err = airoha_set_vip_for_gdm_port(dev, true);
-@@ -1866,19 +1882,7 @@ static int airoha_dev_open(struct net_de
+@@ -1866,19 +1882,7 @@
  		airoha_fe_clear(qdma->eth, REG_GDM_INGRESS_CFG(port->id),
  				GDM_STAG_EN_MASK);
  
@@ -94,7 +89,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
  	port->users++;
  
  	if (!airoha_is_lan_gdm_dev(dev) &&
-@@ -1890,30 +1894,6 @@ static int airoha_dev_open(struct net_de
+@@ -1890,30 +1894,6 @@
  	return 0;
  }
  
@@ -125,7 +120,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
  static int airoha_dev_stop(struct net_device *netdev)
  {
  	struct airoha_gdm_dev *dev = netdev_priv(netdev);
-@@ -1924,7 +1904,7 @@ static int airoha_dev_stop(struct net_de
+@@ -1924,7 +1904,7 @@
  	airoha_set_vip_for_gdm_port(dev, false);
  
  	if (--port->users)
@@ -134,7 +129,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
  	else
  		airoha_set_gdm_port_fwd_cfg(qdma->eth,
  					    REG_GDM_FWD_CFG(port->id),
-@@ -1977,10 +1957,6 @@ static int airoha_enable_gdm2_loopback(s
+@@ -1977,10 +1957,6 @@
  		      FIELD_PREP(LPBK_CHAN_MASK, chan) |
  		      LBK_GAP_MODE_MASK | LBK_LEN_MODE_MASK |
  		      LBK_CHAN_MODE_MASK | LPBK_EN_MASK);
@@ -145,7 +140,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
  	/* Forward the traffic to the proper GDM port */
  	pse_port = port->id == AIROHA_GDM3_IDX ? FE_PSE_PORT_GDM3
  					       : FE_PSE_PORT_GDM4;
-@@ -2113,7 +2089,7 @@ static int airoha_dev_change_mtu(struct
+@@ -2113,7 +2089,7 @@
  
  	WRITE_ONCE(netdev->mtu, mtu);
  	if (port->users)
@@ -164,7 +159,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
  #define AIROHA_MAX_PACKET_SIZE		2048
  #define AIROHA_NUM_QOS_CHANNELS		4
  #define AIROHA_NUM_QOS_QUEUES		8
-@@ -686,6 +687,7 @@ int airoha_get_fe_port(struct airoha_gdm
+@@ -686,6 +687,7 @@
  bool airoha_is_valid_gdm_dev(struct airoha_eth *eth,
  			     struct airoha_gdm_dev *dev);
  
@@ -174,7 +169,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
  void airoha_ppe_check_skb(struct airoha_ppe_dev *dev, struct sk_buff *skb,
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -97,6 +97,33 @@ void airoha_ppe_set_cpu_port(struct airo
+@@ -97,6 +97,33 @@
  		      __field_prep(DFT_CPORT_MASK(fport), fe_cpu_port));
  }
  
@@ -208,7 +203,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
  static void airoha_ppe_hw_init(struct airoha_ppe *ppe)
  {
  	u32 sram_ppe_num_data_entries = PPE_SRAM_NUM_ENTRIES, sram_num_entries;
-@@ -115,8 +142,6 @@ static void airoha_ppe_hw_init(struct ai
+@@ -115,8 +142,6 @@
  		PPE_RAM_NUM_ENTRIES_SHIFT(sram_ppe_num_data_entries);
  
  	for (i = 0; i < eth->soc->num_ppe; i++) {
@@ -217,7 +212,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
  		airoha_fe_wr(eth, REG_PPE_TB_BASE(i),
  			     ppe->foe_dma + sram_tb_size);
  
-@@ -166,15 +191,6 @@ static void airoha_ppe_hw_init(struct ai
+@@ -166,15 +191,6 @@
  		airoha_fe_wr(eth, REG_PPE_HASH_SEED(i), PPE_HASH_SEED);
  		airoha_fe_clear(eth, REG_PPE_PPE_FLOW_CFG(i),
  				PPE_FLOW_CFG_IP6_6RD_MASK);
@@ -233,7 +228,7 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
  	}
  
  	for (i = 0; i < ARRAY_SIZE(eth->ports); i++) {
-@@ -196,6 +212,7 @@ static void airoha_ppe_hw_init(struct ai
+@@ -196,6 +212,7 @@
  				 airoha_ppe_is_enabled(eth, 1);
  			fport = airoha_get_fe_port(dev);
  			airoha_ppe_set_cpu_port(dev, ppe_id, fport);
@@ -255,14 +250,14 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
  
  #define REG_PPE_RAM_CTRL(_n)			(((_n) ? PPE2_BASE : PPE1_BASE) + 0x31c)
  #define PPE_SRAM_CTRL_ACK_MASK			BIT(31)
-@@ -377,6 +376,10 @@
+@@ -376,6 +375,10 @@
+ 
  #define REG_SRC_PORT_FC_MAP6		0x2298
  #define FC_ID_OF_SRC_PORT_MASK(_n)	GENMASK(4 + ((_n) << 3), ((_n) << 3))
- 
++
 +#define REG_WAN_MTU0			0x2300
 +#define WAN_MTU1_MASK			GENMASK(29, 16)
 +#define WAN_MTU0_MASK			GENMASK(13, 0)
-+
+ 
  #define REG_CDM5_RX_OQ1_DROP_CNT	0x29d4
  
- /* QDMA */

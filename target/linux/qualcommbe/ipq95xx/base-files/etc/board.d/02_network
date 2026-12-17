@@ -11,27 +11,27 @@ ipq95xx_setup_interfaces()
 	local board="$1"
 
 	case "$board" in
+	arista,c-460)
+		ucidef_set_interface_lan "lan1 lan2" "dhcp"
+		;;
 	8devices,kiwi-dvk)
 		ucidef_set_interfaces_lan_wan "lan1 lan2" "wan"
 		;;
 	askey,sbe1v1k|\
-	nokia,beacon10|\
+	nokia,beacon-10|\
 	xiaomi,be7000|\
-	xiaomi,be7000-pro)
+	xiaomi,be7000-es)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3" "wan"
 		;;
 	linksys,ln6001)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "wan"
 		;;
 	xiaomi,be10000|\
-	xiaomi,be10000-pro)
+	xiaomi,be10000-es)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4 sfp" "wan"
 		;;
 	qcom,ipq9574-ap-al02-c7)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4 lan5" "wan"
-		;;
-	xfinity,xer5)
-		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan5" "wan"
 		;;
 	*)
 		echo "Unsupported hardware. Network interfaces not initialized"
@@ -39,6 +39,7 @@ ipq95xx_setup_interfaces()
 	esac
 }
 
+DEV_PATH_AHB=platform/soc@0/c000000.wifi
 DEV_PATH_PCIE0=soc@0/10000000.pcie/pci0001:00/0001:00:00.0/0001:01:00.0
 DEV_PATH_PCIE1=soc@0/18000000.pcie/pci0003:00/0003:00:00.0/0003:01:00.0
 DEV_PATH_PCIE2=soc@0/20000000.pcie/pci0002:00/0002:00:00.0/0002:01:00.0
@@ -48,25 +49,24 @@ ipq95xx_setup_wlan()
 	local board="$1"
 
 	case "$board" in
-	askey,sbe1v1k|\
-	xiaomi,be10000|\
-	xiaomi,be10000-pro)
+	askey,sbe1v1k)
 		ucidef_add_wlan "$DEV_PATH_PCIE0" "$DEV_PATH_PCIE1" "$DEV_PATH_PCIE2"
 		;;
-	xiaomi,be7000|\
-	xiaomi,be7000-pro)
-		ucidef_add_wlan "platform/soc@0/c000000.wifi"
+	xiaomi,be10000|\
+	xiaomi,be10000-es)
+		ucidef_add_wlan "$DEV_PATH_PCIE0"
+		ucidef_add_wlan "$DEV_PATH_PCIE1"
 		ucidef_add_wlan "$DEV_PATH_PCIE2"
 		;;
-	nokia,beacon10)
-		ucidef_add_wlan "platform/soc@0/c000000.wifi"
+	xiaomi,be7000|\
+	xiaomi,be7000-es)
+		ucidef_add_wlan "$DEV_PATH_AHB"
+		ucidef_add_wlan "$DEV_PATH_PCIE2"
+		;;
+	nokia,beacon-10)
+		ucidef_add_wlan "$DEV_PATH_AHB"
 		ucidef_add_wlan "$DEV_PATH_PCIE2"
 		ucidef_add_wlan "$DEV_PATH_PCIE1"
-		;;
-	xfinity,xer5)
-		# pcie1 (@10000000, bus 0001) = QCN9224 #1 5GHz
-		# pcie2 (@20000000, bus 0002) = QCN9224 #2 (2/6GHz)
-		ucidef_add_wlan "$DEV_PATH_PCIE0" "$DEV_PATH_PCIE2"
 		;;
 	esac
 }

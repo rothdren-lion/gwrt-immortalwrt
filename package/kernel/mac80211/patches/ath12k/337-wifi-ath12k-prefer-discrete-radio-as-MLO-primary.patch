@@ -1,5 +1,5 @@
 From: JiaY-shi <shi05275@163.com>
-Date: Thu, 27 Aug 2026 18:20:00 +0800
+Date: Sun, 08 Nov 2026 10:27:29 +0800
 Subject: [PATCH] wifi: ath12k: prefer discrete radio as MLO primary
 
 Qualcomm's driver marks IPQ5332 as unsuitable for automatic primary-link
@@ -20,7 +20,8 @@ primary after association because this backport does not include TIP's live
 UMAC migration machinery.
 
 Signed-off-by: JiaY-shi <shi05275@163.com>
----
+Signed-off-by: ViKing <viking.yfy@qq.com>
+
 --- a/drivers/net/wireless/ath/ath12k/core.h
 +++ b/drivers/net/wireless/ath/ath12k/core.h
 @@ -514,7 +514,7 @@ struct ath12k_link_sta {

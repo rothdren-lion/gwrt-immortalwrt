@@ -7,7 +7,6 @@
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/leds/common.h>
 #include "an7581.dtsi"
-#include "an7581-npu-mt7916.dtsi"
 
 / {
 	model = "H3C HM2004-DU";
@@ -63,7 +62,7 @@
 
 	leds {
 		compatible = "gpio-leds";
-		
+
 		led_power: led-power {
 			color = <LED_COLOR_ID_GREEN>;
 			function = LED_FUNCTION_POWER;
@@ -120,23 +119,6 @@
 		regulator-name = "fixed-3.3V";
 	};
 
-	/* USB VBUS is hard-wired on this board; model it for xhci-mtk. */
-	reg_usb_vbus: regulator-usb-vbus {
-		compatible = "regulator-fixed";
-		regulator-always-on;
-		regulator-boot-on;
-		regulator-min-microvolt = <5000000>;
-		regulator-max-microvolt = <5000000>;
-		regulator-name = "fixed-5V USB VBUS";
-	};
-
-	/*
-	 * Downstream FTTR Micro-OLT FPGA (FMCS). Register transport is the
-	 * SNFI SPI engine's chip select 1; the driver arbitrates that bus
-	 * against the SPI-NAND through the spi-controller phandle. The
-	 * bitstream loader's fpga-config/enable/init/done GPIOs (5/22/27/28)
-	 * are provided by the kmod-h3c-fmcs board lookup table.
-	 */
 	fmcs: fmcs {
 		compatible = "h3c,fmcs";
 		spi-controller = <&snfi>;
@@ -340,7 +322,6 @@
 	status = "okay";
 	mediatek,u3p-dis-msk = <0x1>;
 	phys = <&usb1_phy PHY_TYPE_USB2>;
-	vbus-supply = <&reg_usb_vbus>;
 	vusb33-supply = <&reg_3p3v>;
 	#address-cells = <1>;
 	#size-cells = <0>;
@@ -413,7 +394,6 @@
 		pcs-handle = <&eth_pcs>;
 		phy-handle = <&en8811>;
 		phy-mode = "2500base-x";
-		/* lan1 carries the plain label MAC. */
 		nvmem-cell-names = "mac-address";
 		nvmem-cells = <&base_mac 0>;
 		openwrt,netdev-name = "lan1";
@@ -574,7 +554,7 @@
 	pcie@0,0 {
 		reg = <0x0000 0 0 0 0>;
 
-		wifi_hm2004: wifi@0,0 {
+		wifi@0,0 {
 			compatible = "mediatek,mt76";
 			reg = <0x0000 0 0 0 0>;
 			nvmem-cells = <&wifi_eeprom>;
@@ -582,7 +562,6 @@
 			mediatek,eeprom-merge-otp;
 			airoha,npu = <&npu>;
 			airoha,eth = <&eth>;
-			#thermal-sensor-cells = <1>;
 			band@0 {
 				reg = <0>;
 				nvmem-cells = <&mac_24g>;
@@ -594,24 +573,6 @@
 				nvmem-cells = <&mac_5g>;
 				nvmem-cell-names = "mac-address";
 			};
-		};
-	};
-};
-
-/ {
-	thermal-zones {
-		wifi_hm2004_0: wifi-0-thermal {
-			polling-delay-passive = <0>;
-			polling-delay = <0>;
-
-			thermal-sensors = <&wifi_hm2004 0>;
-		};
-
-		wifi_hm2004_1: wifi-1-thermal {
-			polling-delay-passive = <0>;
-			polling-delay = <0>;
-
-			thermal-sensors = <&wifi_hm2004 1>;
 		};
 	};
 };

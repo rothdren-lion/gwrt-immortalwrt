@@ -28,6 +28,9 @@ ubootenv_mtdinfo () {
 
 case "$board" in
 aliyun,ap8220|\
+arista,c-230|\
+arista,c-260|\
+arista,c-360|\
 compex,wpq873|\
 edgecore,eap102|\
 zyxel,nbg7815|\
@@ -35,7 +38,8 @@ zyxel,nwa110ax|\
 zyxel,nwa210ax)
 	ubootenv_add_mtd "0:appsblenv" "0x0" "0x10000" "0x10000"
 	;;
-asus,rt-ax89x|\
+asus,rt-ax89x-b1|\
+asus,rt-ax89x-b2|\
 qnap,301w)
 	ubootenv_add_mtd "0:appsblenv" "0x0" "0x20000" "0x20000"
 	;;
@@ -51,8 +55,8 @@ netgear,wax218|\
 netgear,wax620|\
 netgear,wax630|\
 tplink,deco-x80-5g|\
-tplink,eap620hd-v1|\
-tplink,eap660hd-v1)
+tplink,eap620-hd-v1|\
+tplink,eap660-hd-v1)
 	ubootenv_add_mtd "0:appsblenv" "0x0" "0x40000" "0x20000"
 	;;
 edimax,cax1800|\
@@ -83,8 +87,9 @@ xiaomi,ax9000-stock)
 	ubootenv_add_mtd "0:appsblenv" "0x0" "0x10000" "0x20000"
 	ubootenv_add_sys_mtd "bdata" "0x0" "0x10000" "0x20000"
 	;;
-spectrum,sax1v1k)
-	ubootenv_add_mmc "0:APPSBLENV" "" "0x0" "0x40000" "0x40000" "1"
+spectrum,sax1v1k|\
+verizon,cr1000a)
+	ubootenv_add_mmc "0:APPSBLENV" "" "0x0" "0x40000" "0x40000"
 	;;
 tcl,linkhub-hh500v)
 	ubootenv_add_uci_config $(ubootenv_mtdinfo)

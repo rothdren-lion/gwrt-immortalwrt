@@ -3,7 +3,13 @@ From: Felix Fietkau <nbd@nbd.name>
 Date: Sun, 16 Jul 2017 16:56:10 +0200
 Subject: lib: add broadcast_uevent()
 
+Provide an exported helper for broadcasting a prepared kobject uevent to
+userspace listeners.
+
 Signed-off-by: Felix Fietkau <nbd@nbd.name>
+
+[viking.yfy@qq.com: complete imported patch metadata]
+Signed-off-by: ViKing <viking.yfy@qq.com>
 ---
  include/linux/kobject.h |  5 +++++
  lib/kobject_uevent.c    | 37 +++++++++++++++++++++++++++++++++++++
@@ -30,7 +36,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
  #endif /* _KOBJECT_H_ */
 --- a/lib/kobject_uevent.c
 +++ b/lib/kobject_uevent.c
-@@ -699,6 +699,43 @@ int add_uevent_var(struct kobj_uevent_en
+@@ -702,6 +702,43 @@ int add_uevent_var(struct kobj_uevent_en
  EXPORT_SYMBOL_GPL(add_uevent_var);
  
  #if defined(CONFIG_NET)

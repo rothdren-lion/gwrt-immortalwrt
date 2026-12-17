@@ -1,6 +1,6 @@
 SUBTARGET:=ipq60xx
 BOARDNAME:=Qualcomm Atheros IPQ60xx
-DEFAULT_PACKAGES += ath11k-firmware-ipq6018 kmod-qca-nss-ecm kmod-qca-nss-drv kmod-qca-nss-drv-bridge-mgr
+DEFAULT_PACKAGES += ath11k-firmware-ipq6018-ddwrt kmod-nss-wifi-drv
 
 define Target/Description
 	Build firmware images for Qualcomm Atheros IPQ60xx based boards.

@@ -1,0 +1,72 @@
+{
+  "socs": {
+    "an7581": {
+      "engine": "8核 RISC-V NPU + 双 PPE",
+      "offload": "双栈 · 二层桥 · PPPoE 卸载",
+      "dpi": "未见独立硬 DPI 公开资料",
+      "capability_note": "NPU 管理 PPE / WDMA｜EIP93 硬件加密｜不是高通 NSS",
+      "models": {
+        "HG5382A": {"network": "2.5G", "wifi": "无 Wi-Fi"},
+        "HG5585F": {"network": "2.5G", "wifi": "Wi-Fi 6"},
+        "XG2010G": {"network": "2.5G + 10G×2", "wifi": "无 Wi-Fi"},
+        "HM2004-DU": {"network": "2.5G", "wifi": "Wi-Fi 6"},
+        "XG-040G-MD": {"network": "2.5G", "wifi": "无 Wi-Fi"},
+        "XG-040G-TF": {"network": "2.5G", "wifi": "无 Wi-Fi"},
+        "UNG00A": {"network": "2.5G", "wifi": "无 Wi-Fi"},
+        "ZN504XG-D": {"network": "2.5G", "wifi": "无 Wi-Fi"},
+        "ZN515XG-D": {"network": "2.5G", "wifi": "Wi-Fi 6"}
+      }
+    },
+    "an7583": {
+      "engine": "RISC-V NPU + 单 PPE",
+      "offload": "双栈 · 二层桥 · PPPoE 卸载",
+      "dpi": "未见独立硬 DPI 公开资料",
+      "capability_note": "AN7583 当前驱动为 1 个 PPE｜EIP93 硬件加密｜不是 NSS",
+      "models": {
+        "XG-040G-MF": {"network": "2.5G", "wifi": "无 Wi-Fi"}
+      }
+    },
+    "rtl9617c": {
+      "engine": "双核 800MHz Taroko PE",
+      "offload": "L2/L3 FE · 8-VoQ · WFO",
+      "dpi": "首包七层 DPI + 硬件 QoS",
+      "capability_note": "PE 可跑 IPSec / SRv6 / FQ-CoDel｜POL1/POL2｜片上加密引擎",
+      "models": {
+        "TYFZA1": {"network": "2.5G*", "wifi": "Wi-Fi 6"},
+        "PT1500": {"network": "2.5G", "wifi": "无 Wi-Fi"},
+        "PT1570": {"network": "2.5G*", "wifi": "Wi-Fi 6"}
+      }
+    },
+    "zx279132": {
+      "engine": "8核 NPU / PPU 数据面",
+      "offload": "双栈 · NAT66 · 隧道卸载",
+      "dpi": "硬件 DPI + BTTL SEC 加密",
+      "capability_note": "1000 槽硬件 DPI｜2028 桶 PLCR 限速｜8 队列 DWRR / SQM",
+      "models": {
+        "G7615": {"network": "2.5G", "wifi": "Wi-Fi 6†"}
+      }
+    },
+    "zx279133": {
+      "engine": "8核 NPU / PPU 数据面",
+      "offload": "双栈 · NAT66 · 隧道卸载",
+      "dpi": "硬件 DPI + BTTL SEC 加密",
+      "capability_note": "1000 槽硬件 DPI｜2028 桶 PLCR 限速｜Wi-Fi WOE 卸载",
+      "models": {
+        "HX5-9saLite": {"network": "2.5G", "wifi": "无 Wi-Fi"},
+        "SK-D849N CU": {"network": "2.5G", "wifi": "Wi-Fi 6†"},
+        "SK-D840N": {"network": "2.5G", "wifi": "无 Wi-Fi"},
+        "SG350H": {"network": "2.5G", "wifi": "无 Wi-Fi"},
+        "F7005MV3": {"network": "2.5G", "wifi": "无 Wi-Fi"},
+        "F7005TV3": {"network": "2.5G", "wifi": "无 Wi-Fi"},
+        "F7015TV3": {"network": "2.5G", "wifi": "无 Wi-Fi"},
+        "F7015UV3b": {"network": "2.5G", "wifi": "无 Wi-Fi"},
+        "F7615UV3b": {"network": "2.5G", "wifi": "Wi-Fi 6"},
+        "F7615MV30": {"network": "2.5G", "wifi": "Wi-Fi 6"},
+        "G7615AV5": {"network": "2.5G", "wifi": "Wi-Fi 6"},
+        "G7615V2": {"network": "2.5G", "wifi": "Wi-Fi 6"},
+        "G7715V5": {"network": "2.5G", "wifi": "Wi-Fi 7†"}
+      }
+    }
+  },
+  "legend": "* 仅部分硬件版本带 2.5G；† 板载无线硬件，但当前驱动/固件支持状态需看对应项目。"
+}

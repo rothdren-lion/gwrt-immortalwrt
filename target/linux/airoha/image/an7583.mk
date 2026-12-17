@@ -20,31 +20,23 @@ define Device/FitImageLzma
   KERNEL_NAME := Image
 endef
 
-define Device/airoha_an7583-evb
+define Device/airoha_an7583-evb-multievb
   $(call Device/FitImageLzma)
   DEVICE_VENDOR := Airoha
-  DEVICE_MODEL := AN7583 Evaluation Board (SNAND)
+  DEVICE_MODEL := AN7583 Evaluation Board (Multi-evb)
   DEVICE_PACKAGES := aeonsemi-as21xxx-firmware kmod-leds-pwm \
-	kmod-pwm-airoha kmod-input-gpio-keys-polled
-  DEVICE_DTS := an7583-evb
+	kmod-pwm-airoha kmod-input-gpio-keys-polled kmod-phy-airoha-en8811h
+  DEVICE_DTS := an7583-evb-multievb
+  DEVICE_DTS_OVERLAY := an7583-evb an7583-evb-emmc
   IMAGE/sysupgrade.bin := append-kernel | pad-to 128k | append-rootfs | \
 	pad-rootfs | append-metadata
   ARTIFACT/preloader.bin := an7583-preloader rfb
   ARTIFACT/bl31-uboot.fip := an7583-bl31-uboot rfb
   ARTIFACTS := preloader.bin bl31-uboot.fip
+  DEVICE_PACKAGES += -kmod-airoha-pon-frontend -kmod-airoha-xpon \
+    -airoha-ponctl -airoha-pond -luci-app-pon -luci-i18n-pon-zh-cn
 endef
-TARGET_DEVICES += airoha_an7583-evb
-
-define Device/airoha_an7583-evb-emmc
-  DEVICE_VENDOR := Airoha
-  DEVICE_MODEL := AN7583 Evaluation Board (EMMC)
-  DEVICE_DTS := an7583-evb-emmc
-  DEVICE_PACKAGES := kmod-phy-airoha-en8811h sgdisk
-  ARTIFACT/preloader.bin := an7583-preloader rfb
-  ARTIFACT/bl31-uboot.fip := an7583-bl31-uboot rfb
-  ARTIFACTS := preloader.bin bl31-uboot.fip
-endef
-TARGET_DEVICES += airoha_an7583-evb-emmc
+TARGET_DEVICES += airoha_an7583-evb-multievb
 
 define Device/nokia_xg-040g-mf-common
   $(call Device/FitImageLzma)
@@ -54,18 +46,20 @@ define Device/nokia_xg-040g-mf-common
   PAGESIZE := 2048
   UBINIZE_OPTS := -E 5
   DEVICE_PACKAGES := kmod-phy-airoha-en8811h \
-	kmod-regulator-userspace-consumer kmod-usb-ledtrig-usbport kmod-usb3 \
+	kmod-regulator-userspace-consumer kmod-usb-ledtrig-usbport \
 	kmod-airoha-en7572 kmod-airoha-xpon airoha-ponctl airoha-pond \
+	luci-app-pon luci-i18n-pon-zh-cn i2c-tools \
 	$(AIROHA_USB_STORAGE_PACKAGES)
 endef
 
 define Device/nokia_xg-040g-mf
   $(call Device/nokia_xg-040g-mf-common)
   DEVICE_DTS := an7583-nokia_xg-040g-mf
+  IMAGE_SIZE := 131968k
   KERNEL_SIZE := 8192k
   IMAGES += factory-kernel.bin factory-rootfs.bin
   IMAGE/factory-kernel.bin := append-kernel
-  IMAGE/factory-rootfs.bin := append-ubi
+  IMAGE/factory-rootfs.bin := append-ubi | check-size
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
 endef
 TARGET_DEVICES += nokia_xg-040g-mf
@@ -76,7 +70,7 @@ define Device/nokia_xg-040g-mf-ubi
   DEVICE_DTS := an7583-nokia_xg-040g-mf-ubi
   UBOOTENV_IN_UBI := 1
   KERNEL_IN_UBI := 1
-  KERNEL := kernel-bin | gzip
+  KERNEL := kernel-bin | libdeflate-gzip
   KERNEL_INITRAMFS := kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 128k
   KERNEL_INITRAMFS_SUFFIX := -recovery.itb

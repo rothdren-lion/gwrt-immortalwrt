@@ -16,17 +16,6 @@ hardware mapping defect, nor change device-tree or user configuration.
 
 Signed-off-by: ViKing <viking.yfy@qq.com>
 ---
---- a/drivers/net/wireless/ath/ath12k/wifi7/hw.c
-+++ b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
-@@ -679,7 +679,7 @@ static const struct ath12k_hw_params ath
- 		.supports_shadow_regs = false,
- 
- 		.num_tcl_banks = 48,
--		.max_tx_ring = 4,
-+		.max_tx_ring = 3,
- 
- 		.wmi_init = &ath12k_wifi7_wmi_init_qcn9274,
- 
 --- a/drivers/net/wireless/ath/ath12k/wifi7/dp.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/dp.c
 @@ -30,7 +30,8 @@ static int ath12k_wifi7_dp_service_srng(
@@ -39,6 +28,17 @@ Signed-off-by: ViKing <viking.yfy@qq.com>
  	}
  
  	if (dp->hw_params->ring_mask->rx_err[grp_id]) {
+--- a/drivers/net/wireless/ath/ath12k/wifi7/hw.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
+@@ -679,7 +679,7 @@ static const struct ath12k_hw_params ath
+ 		.supports_shadow_regs = false,
+ 
+ 		.num_tcl_banks = 48,
+-		.max_tx_ring = 4,
++		.max_tx_ring = 3,
+ 
+ 		.wmi_init = &ath12k_wifi7_wmi_init_qcn9274,
+ 
 --- a/drivers/net/wireless/ath/ath12k/ahb.c
 +++ b/drivers/net/wireless/ath/ath12k/ahb.c
 @@ -685,7 +685,7 @@ static int ath12k_ahb_config_ext_irq(str

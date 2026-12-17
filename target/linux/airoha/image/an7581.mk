@@ -52,44 +52,23 @@ define Device/FitImageLzma
 	KERNEL_NAME := Image
 endef
 
-define Device/airoha_an7581-evb
+define Device/airoha_an7581-evb-multievb
   $(call Device/FitImageLzma)
   DEVICE_VENDOR := Airoha
-  DEVICE_MODEL := AN7581 Evaluation Board (SNAND)
-  DEVICE_PACKAGES := kmod-leds-pwm kmod-pwm-airoha kmod-input-gpio-keys-polled
-  DEVICE_DTS := an7581-evb
+  DEVICE_MODEL := AN7581 Evaluation Board (Multi-evb)
+  DEVICE_PACKAGES := kmod-leds-pwm kmod-pwm-airoha kmod-input-gpio-keys-polled airoha-en7581-npu-firmware \
+    kmod-mt7992-firmware airoha-en7581-mt7996-npu-firmware kmod-mt7996-firmware wpad-openssl \
+    audio-support kmod-sound-soc-an7581-wm8960
+  DEVICE_DTS := an7581-evb-multievb
+  DEVICE_DTS_OVERLAY := an7581-evb an7581-evb-emmc-eagle an7581-evb-emmc-kite
   IMAGE/sysupgrade.bin := append-kernel | pad-to 128k | append-rootfs | pad-rootfs | append-metadata
   ARTIFACT/preloader.bin := an7581-preloader rfb
   ARTIFACT/bl31-uboot.fip := an7581-bl31-uboot rfb
   ARTIFACTS := preloader.bin bl31-uboot.fip
+  DEVICE_PACKAGES += -kmod-airoha-pon-frontend -kmod-airoha-xpon \
+    -airoha-ponctl -airoha-pond -luci-app-pon -luci-i18n-pon-zh-cn
 endef
-TARGET_DEVICES += airoha_an7581-evb
-
-define Device/airoha_an7581-evb-emmc-eagle
-  DEVICE_VENDOR := Airoha
-  DEVICE_MODEL := AN7581 Evaluation Board (eMMC + Eagle)
-  DEVICE_DTS := an7581-evb-emmc-eagle
-  DEVICE_PACKAGES := airoha-en7581-mt7996-npu-firmware \
-		    kmod-mt7996-firmware wpad-openssl \
-		    $(AIROHA_EMMC_STORAGE_PACKAGES)
-  ARTIFACT/preloader.bin := an7581-preloader rfb
-  ARTIFACT/bl31-uboot.fip := an7581-bl31-uboot rfb
-  ARTIFACTS := preloader.bin bl31-uboot.fip
-endef
-TARGET_DEVICES += airoha_an7581-evb-emmc-eagle
-
-define Device/airoha_an7581-evb-emmc-kite
-  DEVICE_VENDOR := Airoha
-  DEVICE_MODEL := AN7581 Evaluation Board (eMMC + Kite)
-  DEVICE_DTS := an7581-evb-emmc-kite
-  DEVICE_PACKAGES := airoha-en7581-npu-firmware \
-		    kmod-mt7992-firmware wpad-openssl \
-		    $(AIROHA_EMMC_STORAGE_PACKAGES)
-  ARTIFACT/preloader.bin := an7581-preloader rfb
-  ARTIFACT/bl31-uboot.fip := an7581-bl31-uboot rfb
-  ARTIFACTS := preloader.bin bl31-uboot.fip
-endef
-TARGET_DEVICES += airoha_an7581-evb-emmc-kite
+TARGET_DEVICES += airoha_an7581-evb-multievb
 
 define Device/gemtek_w1700k-ubi
   DEVICE_VENDOR := Gemtek
@@ -117,7 +96,7 @@ define Device/gemtek_w1700k-ubi
   PAGESIZE := 2048
   UBOOTENV_IN_UBI := 1
   KERNEL_IN_UBI := 1
-  KERNEL := kernel-bin | gzip
+  KERNEL := kernel-bin | libdeflate-gzip
   KERNEL_INITRAMFS := kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 128k
   KERNEL_INITRAMFS_SUFFIX := -recovery.itb
@@ -139,7 +118,7 @@ define Device/gemtek_xg2010g
   UBOOTENV_IN_UBI := 1
   KERNEL_IN_UBI := 1
   UBINIZE_OPTS := -E 5
-  KERNEL := kernel-bin | gzip
+  KERNEL := kernel-bin | libdeflate-gzip
   KERNEL_INITRAMFS := kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 128k
   KERNEL_INITRAMFS_SUFFIX := -recovery.itb
@@ -148,11 +127,40 @@ define Device/gemtek_xg2010g
 	fit gzip $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-static-with-rootfs | \
 	append-metadata
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-	kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-phy-realtek rtl826x-firmware \
-	kmod-airoha-en7572 kmod-airoha-xpon airoha-ponctl airoha-pond \
+	kmod-phy-airoha-en8811h kmod-phy-realtek rtl826x-firmware \
+	kmod-airoha-en7572 kmod-airoha-xpon airoha-ponctl airoha-pond i2c-tools \
 	fitblk nand-utils ubi-utils
 endef
 TARGET_DEVICES += gemtek_xg2010g
+
+define Device/gemtek_xr1710g-ubi
+  DEVICE_VENDOR := Gemtek
+  DEVICE_MODEL := XR1710G
+  DEVICE_VARIANT := (UBI)
+  DEVICE_ALT0_VENDOR := Brightspeed
+  DEVICE_ALT0_MODEL := XR1710G
+  DEVICE_ALT0_VARIANT := (UBI)
+  DEVICE_DTS := an7581-gemtek_xr1710g-ubi
+  DEVICE_PACKAGES := airoha-en7581-mt7996-npu-firmware fitblk \
+		    kmod-hwmon-nct7802 kmod-mt7996-firmware -wpad-openssl wpad-basic-mbedtls \
+		    rtl826x-firmware
+  UBINIZE_OPTS := -E 5
+  BLOCKSIZE := 128k
+  PAGESIZE := 2048
+  UBOOTENV_IN_UBI := 1
+  KERNEL_IN_UBI := 1
+  KERNEL := kernel-bin | libdeflate-gzip
+  KERNEL_INITRAMFS := kernel-bin | lzma | \
+	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 128k
+  KERNEL_INITRAMFS_SUFFIX := -recovery.itb
+  IMAGES := sysupgrade.itb
+  IMAGE/sysupgrade.itb := append-kernel | \
+	fit gzip $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-static-with-rootfs | append-metadata
+  ARTIFACTS := chainload-uboot.itb
+  ARTIFACT/chainload-uboot.itb := an7581-chainloader gemtek_xr1710g
+  SOC := an7581
+endef
+TARGET_DEVICES += gemtek_xr1710g-ubi
 
 define Device/nokia_valyrian
   DEVICE_VENDOR := Nokia
@@ -179,7 +187,7 @@ define Device/fiberhome_hg5382a
   PAGESIZE := 2048
   UBOOTENV_IN_UBI := 1
   KERNEL_IN_UBI := 1
-  KERNEL := kernel-bin | gzip
+  KERNEL := kernel-bin | libdeflate-gzip
   KERNEL_INITRAMFS := kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb with-initrd | pad-to 128k
   KERNEL_INITRAMFS_SUFFIX := -recovery.itb
@@ -189,7 +197,7 @@ define Device/fiberhome_hg5382a
 	append-metadata
   # The external 2.5G copper port uses MaxLinear GPY211.
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio kmod-phy-maxlinear \
-    kmod-airoha-paged-bosa kmod-airoha-xpon airoha-ponctl airoha-pond \
+    kmod-airoha-paged-bosa kmod-airoha-xpon airoha-ponctl airoha-pond i2c-tools \
     fitblk nand-utils ubi-utils
 endef
 TARGET_DEVICES += fiberhome_hg5382a
@@ -203,14 +211,13 @@ define Device/fiberhome_hg5585f-common
   PAGESIZE := 2048
   UBOOTENV_IN_UBI := 1
   KERNEL_IN_UBI := 1
-  KERNEL := kernel-bin | gzip
+  KERNEL := kernel-bin | libdeflate-gzip
   KERNEL_INITRAMFS_SUFFIX := -recovery.itb
   IMAGES := sysupgrade.itb
   # PON and MT7916D read per-device calibration from factory UBI NVMEM cells.
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio kmod-usb3 \
-    kmod-airoha-paged-bosa kmod-airoha-xpon airoha-ponctl airoha-pond \
-	 kmod-mt7915e kmod-mt7916-firmware airoha-en7581-mt7916-npu-firmware \
-	 wpad-openssl \
+    kmod-airoha-paged-bosa kmod-airoha-xpon airoha-ponctl airoha-pond i2c-tools \
+	 kmod-mt7915e kmod-mt7916-firmware wpad-openssl \
 	 fitblk nand-utils ubi-utils $(AIROHA_USB_STORAGE_PACKAGES)
 endef
 
@@ -233,17 +240,6 @@ define Device/fiberhome_hg5585f-ct
   $(call Device/fiberhome_hg5585f-images)
 endef
 TARGET_DEVICES += fiberhome_hg5585f-ct
-
-define Device/fiberhome_hg5585f-ct-usb3
-  $(call Device/fiberhome_hg5585f-common)
-  DEVICE_MODEL := HG5585F
-  DEVICE_VARIANT := CT-USB3
-  DEVICE_DTS := an7581-fiberhome-hg5585f-ct-usb3
-  DEVICE_PACKAGES += kmod-phy-maxlinear
-  SUPPORTED_DEVICES += fiberhome,hg5585f-ct
-  $(call Device/fiberhome_hg5585f-images)
-endef
-TARGET_DEVICES += fiberhome_hg5585f-ct-usb3
 
 define Device/fiberhome_hg5585f-cu
   $(call Device/fiberhome_hg5585f-common)
@@ -286,7 +282,7 @@ define Device/znxt_zn50xg-d-common
   PAGESIZE := 2048
   UBOOTENV_IN_UBI := 1
   KERNEL_IN_UBI := 1
-  KERNEL := kernel-bin | gzip
+  KERNEL := kernel-bin | libdeflate-gzip
   KERNEL_INITRAMFS = kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb with-initrd | pad-to 128k
   KERNEL_INITRAMFS_SUFFIX := -recovery.itb
@@ -301,22 +297,24 @@ define Device/znxt_zn515xg-d
   DEVICE_MODEL := ZN515XG-D
   DEVICE_DTS := an7581-znxt-zn515xg-d
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-    kmod-usb3 kmod-usb-ledtrig-usbport kmod-phy-airoha-en8811h airoha-en8811h-firmware \
-    kmod-airoha-en7572 kmod-airoha-xpon airoha-ponctl airoha-pond \
-    kmod-mt7915e kmod-mt7916-firmware airoha-en7581-mt7916-npu-firmware \
-    wpad-openssl \
+    kmod-usb3 kmod-usb-ledtrig-usbport kmod-phy-airoha-en8811h \
+    kmod-airoha-en7572 kmod-airoha-xpon airoha-ponctl airoha-pond i2c-tools \
+    kmod-mt7915e kmod-mt7916-firmware znxt-zn515-mt7916-eeprom \
+    wpad-openssl autocore \
     nand-utils ubi-utils $(AIROHA_USB_STORAGE_PACKAGES)
   DEVICE_PACKAGES += fitblk
 endef
 TARGET_DEVICES += znxt_zn515xg-d
 
+# ZN504XG-D provides four Ethernet ports and USB1; ZN515 adds radio and USB2.
 define Device/znxt_zn504xg-d
   $(call Device/znxt_zn50xg-d-common)
   DEVICE_MODEL := ZN504XG-D
   DEVICE_DTS := an7581-znxt-zn504xg-d
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-    kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-airoha-en7572 kmod-airoha-xpon \
-    airoha-ponctl airoha-pond nand-utils ubi-utils
+    kmod-usb3 kmod-usb-ledtrig-usbport kmod-phy-airoha-en8811h \
+    kmod-airoha-en7572 kmod-airoha-xpon airoha-ponctl airoha-pond i2c-tools \
+    autocore nand-utils ubi-utils $(AIROHA_USB_STORAGE_PACKAGES)
   DEVICE_PACKAGES += fitblk
 endef
 TARGET_DEVICES += znxt_zn504xg-d
@@ -332,7 +330,7 @@ define Device/unionman_ung00a
   PAGESIZE := 2048
   UBOOTENV_IN_UBI := 1
   KERNEL_IN_UBI := 1
-  KERNEL := kernel-bin | gzip
+  KERNEL := kernel-bin | libdeflate-gzip
   KERNEL_INITRAMFS = kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb with-initrd | pad-to 128k
   KERNEL_INITRAMFS_SUFFIX := -recovery.itb
@@ -341,8 +339,8 @@ define Device/unionman_ung00a
 	fit gzip $$(KDIR)/image-$$(DEVICE_DTS).dtb external-static-with-rootfs | \
 	append-metadata
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-	 kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-airoha-en7572 kmod-airoha-xpon \
-	 airoha-ponctl airoha-pond fitblk nand-utils ubi-utils
+	 kmod-phy-airoha-en8811h kmod-airoha-en7572 kmod-airoha-xpon \
+	 airoha-ponctl airoha-pond i2c-tools autocore fitblk nand-utils ubi-utils
 endef
 TARGET_DEVICES += unionman_ung00a
 
@@ -356,7 +354,7 @@ define Device/h3c_hm2004-du
   PAGESIZE := 2048
   UBOOTENV_IN_UBI := 1
   KERNEL_IN_UBI := 1
-  KERNEL := kernel-bin | gzip
+  KERNEL := kernel-bin | libdeflate-gzip
   KERNEL_INITRAMFS = kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb with-initrd | pad-to 128k
   KERNEL_INITRAMFS_SUFFIX := -recovery.itb
@@ -366,12 +364,9 @@ define Device/h3c_hm2004-du
 	append-metadata
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
 	 kmod-usb3 kmod-usb-ledtrig-usbport \
-	 kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-airoha-en7572 kmod-airoha-xpon \
+	 kmod-phy-airoha-en8811h kmod-airoha-en7572 kmod-airoha-xpon \
 	 airoha-ponctl airoha-pond \
-	 kmod-mt7915e kmod-mt7916-firmware airoha-en7581-mt7916-npu-firmware \
-	 wpad-openssl \
-	 kmod-libphy kmod-h3c-fmcs h3c-fmcs-firmware openwrt-fttr luci-app-fttr \
-	 luci-i18n-fttr-zh-cn \
+	 kmod-mt7915e kmod-mt7916-firmware wpad-openssl \
 	 fitblk nand-utils ubi-utils $(AIROHA_USB_STORAGE_PACKAGES)
 endef
 TARGET_DEVICES += h3c_hm2004-du
@@ -384,9 +379,11 @@ define Device/nokia_xg-040g-md-common
   PAGESIZE := 2048
   UBINIZE_OPTS := -E 5
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-    kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-regulator-userspace-consumer \
+    kmod-phy-airoha-en8811h kmod-regulator-userspace-consumer \
     kmod-usb-ledtrig-usbport kmod-usb3 kmod-airoha-en7572 \
-    kmod-airoha-xpon airoha-ponctl airoha-pond \
+    kmod-airoha-xpon airoha-ponctl airoha-pond i2c-tools \
+    luci-app-pon luci-i18n-pon-zh-cn \
+    luci-app-iptv luci-i18n-iptv-zh-cn \
     $(AIROHA_USB_STORAGE_PACKAGES)
 endef
 
@@ -401,7 +398,7 @@ endef
 define Device/nokia_xg-040g-md-ubi-images
   UBOOTENV_IN_UBI := 1
   KERNEL_IN_UBI := 1
-  KERNEL := kernel-bin | gzip
+  KERNEL := kernel-bin | libdeflate-gzip
   KERNEL_INITRAMFS := kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb with-initrd | pad-to 128k
   KERNEL_INITRAMFS_SUFFIX := -recovery.itb
@@ -418,6 +415,9 @@ define Device/nokia_xg-040g-md-ubi
   DEVICE_DTS := an7581-nokia_xg-040g-md-ubi
   SUPPORTED_DEVICES += nokia,xg-040g-md-ubi-usb-sfp
   $(call Device/nokia_xg-040g-md-ubi-images)
+  ARTIFACT/bl31-uboot.fip := an7581-bl31-uboot nokia_xg-040g-md
+  ARTIFACT/preloader.bin := an7581-preloader nokia_xg-040g-md
+  ARTIFACTS := bl31-uboot.fip preloader.bin
 endef
 TARGET_DEVICES += nokia_xg-040g-md-ubi
 
@@ -429,20 +429,6 @@ define Device/nokia_xg-040g-md-ubi-usb-sfp
   $(call Device/nokia_xg-040g-md-ubi-images)
 endef
 TARGET_DEVICES += nokia_xg-040g-md-ubi-usb-sfp
-
-# Stock partition layout kept for reference: the vendor bootloader owns the
-# original NAND map, so the firmware is split into a kernel and a rootfs blob.
-define Device/nokia_xg-040g-md
-  $(call Device/nokia_xg-040g-md-common)
-  DEVICE_DTS := an7581-nokia_xg-040g-md
-  IMAGE_SIZE := 131968k
-  KERNEL_SIZE := 8192k
-  IMAGES += factory-kernel.bin factory-rootfs.bin
-  IMAGE/factory-kernel.bin := append-kernel
-  IMAGE/factory-rootfs.bin := append-ubi | check-size
-  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
-endef
-TARGET_DEVICES += nokia_xg-040g-md
 
 define Device/quantum_q1000k-ubi
   DEVICE_VENDOR := Quantum Fiber
@@ -456,12 +442,14 @@ define Device/quantum_q1000k-ubi
   DEVICE_ALT1_VARIANT := UBI
   DEVICE_DTS := an7581-q1000k
   DEVICE_PACKAGES := fitblk nand-utils rtl826x-firmware
+  DEVICE_PACKAGES += -kmod-airoha-pon-frontend -kmod-airoha-xpon \
+    -airoha-ponctl -airoha-pond -luci-app-pon -luci-i18n-pon-zh-cn
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
   UBOOTENV_IN_UBI := 1
   KERNEL_IN_UBI := 1
-  KERNEL := kernel-bin | gzip
+  KERNEL := kernel-bin | libdeflate-gzip
   KERNEL_INITRAMFS := kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 128k
   KERNEL_INITRAMFS_SUFFIX := -recovery.itb
@@ -481,7 +469,7 @@ define Device/nokia_xg-040g-tf-ubi
   DEVICE_DTS := an7581-nokia_xg-040g-tf-ubi
   UBOOTENV_IN_UBI := 1
   KERNEL_IN_UBI := 1
-  KERNEL := kernel-bin | gzip
+  KERNEL := kernel-bin | libdeflate-gzip
   KERNEL_INITRAMFS := kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 128k
   KERNEL_INITRAMFS_SUFFIX := -recovery.itb

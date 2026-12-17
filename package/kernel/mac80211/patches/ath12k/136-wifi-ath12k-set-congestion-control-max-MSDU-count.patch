@@ -1,6 +1,5 @@
-From e23d90cfcbe2ed9bf0662e478ab3985a852aefc4 Mon Sep 17 00:00:00 2001
 From: Thiraviyam Mariyappan <thiraviyam.mariyappan@oss.qualcomm.com>
-Date: Mon, 22 Jun 2026 11:56:14 +0530
+Date: Sun, 08 Nov 2026 10:27:29 +0800
 Subject: [PATCH] wifi: ath12k: Set congestion control max MSDU count
 
 Currently when running 128 clients UDP DL test in 5 GHz HE80 (NSS 2x2),
@@ -19,17 +18,13 @@ the WMI parameter only on supported platforms.
 
 Tested-on: QCN9274 hw2.0 PCI WLAN.WBE.1.6-01181-QCAHKSWPL_SILICONZ-1
 
-Signed-off-by: Thiraviyam Mariyappan <thiraviyam.mariyappan@oss.qualcomm.com>
 Reviewed-by: Baochen Qiang <baochen.qiang@oss.qualcomm.com>
 Reviewed-by: Rameshkumar Sundaram <rameshkumar.sundaram@oss.qualcomm.com>
 Link: https://patch.msgid.link/20260622062614.760166-1-thiraviyam.mariyappan@oss.qualcomm.com
+
+Signed-off-by: Thiraviyam Mariyappan <thiraviyam.mariyappan@oss.qualcomm.com>
 Signed-off-by: Jeff Johnson <jeff.johnson@oss.qualcomm.com>
----
- drivers/net/wireless/ath/ath12k/hw.h       |  1 +
- drivers/net/wireless/ath/ath12k/mac.c      | 13 +++++++++++++
- drivers/net/wireless/ath/ath12k/wifi7/hw.c |  6 ++++++
- drivers/net/wireless/ath/ath12k/wmi.h      |  1 +
- 4 files changed, 21 insertions(+)
+Signed-off-by: ViKing <viking.yfy@qq.com>
 
 --- a/drivers/net/wireless/ath/ath12k/hw.h
 +++ b/drivers/net/wireless/ath/ath12k/hw.h

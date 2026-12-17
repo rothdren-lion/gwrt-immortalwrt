@@ -1,18 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# Claim /etc/rc.wps dispatch only while EasyMesh is switched on, so
-# wifi-scripts 40-wps_ap / 50-wps_sta do not misfire on <2s touches,
-# Guest/Agent VAPs, or >=8s unbind holds.
-#
-# The daemon itself always runs (transport + controller, enabled=0 only
-# means "do not build a mesh"), so the ubus object alone cannot be used as
-# the "active" test: doing that silently swallowed the GWRT pairing button
-# (/etc/rc.wps/50-gwrt-mesh never ran on the default enabled=0 image) and a
-# press could even put LAN into temporary DHCP for ZWRT agent onboarding.
-# With enabled != 1 fall through (exit 1) so the next rc.wps script runs.
+# Claim /etc/rc.wps dispatch while zte-meshd is active so wifi-scripts
+# 40-wps_ap / 50-wps_sta do not misfire on <2s touches, Guest/Agent VAPs,
+# or >=8s unbind holds. Falls through to standard WPS scripts when stopped.
 
-if [ "$(uci -q get zte_mesh.global.enabled 2>/dev/null)" != "1" ]; then
-	exit 1
-fi
 ubus -S list zte.mesh >/dev/null 2>&1 && exit 0
 exit 1

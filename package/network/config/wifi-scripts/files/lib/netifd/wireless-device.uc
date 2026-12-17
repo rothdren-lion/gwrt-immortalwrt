@@ -2,7 +2,9 @@
 import * as ubus from "ubus";
 import * as uloop from "uloop";
 import { is_equal } from "./utils.uc";
-import { access } from "fs";
+import { access, lsdir } from "fs";
+
+const wds_sta_re = /^(.+)\.sta[0-9]+$/;
 
 const NOTIFY_CMD_UP = 0;
 const NOTIFY_CMD_SET_DATA = 1;
@@ -16,8 +18,9 @@ let wdev_cur;
 let wdev_handler = {};
 let wdev_script_task, wdev_script_timeout;
 let handler_timer;
+let round_start_cb;
 
-function wireless_config_done()
+function supplicant_mld_start()
 {
 	ubus.call({
 		object: "wpa_supplicant",
@@ -25,6 +28,11 @@ function wireless_config_done()
 		return: "ignore",
 		data: { },
 	});
+}
+
+function wireless_config_done()
+{
+	supplicant_mld_start();
 
 	ubus.call({
 		object: "service",
@@ -63,7 +71,7 @@ function handle_link(dev, data, up)
 	if (ap && config.multicast_to_unicast != null)
 		dev_data.multicast_to_unicast = config.multicast_to_unicast ? 1 : 0;
 
-	if (data.type == "vif" && config.mode == "ap") {
+	if (data.type == "vif" && ap) {
 		dev_data.wireless_proxyarp = !!config.proxy_arp;
 		dev_data.wireless_isolate = !!config.isolate;
 	}
@@ -79,6 +87,18 @@ function handle_link(dev, data, up)
 			link_ext: true,
 			up,
 		});
+}
+
+function handle_wds_sta_links(data, netdevs)
+{
+	if (data.type != "vif" && data.type != "vlan")
+		return;
+
+	for (let dev in netdevs) {
+		let m = match(dev, wds_sta_re);
+		if (m && m[1] == data.ifname)
+			handle_link(dev, data, true);
+	}
 }
 
 function wdev_config_init(wdev)
@@ -132,30 +152,14 @@ function wdev_config_init(wdev)
 		config,
 		interfaces,
 	};
-
-	let prev = wdev.handler_data;
-	wdev.handler_data = {};
-
-	if (prev && prev[wdev.name])
-		wdev.handler_data[wdev.name] = prev[wdev.name];
 }
 
-function wdev_setup_cb(wdev)
+function wdev_reset(wdev)
 {
-	if (wdev.state != "setup") {
-		if (wdev.state == "up" && wdev.config_change) {
-			wdev_config_init(wdev);
-			wdev.setup();
-		}
-		return;
-	}
-
-	if (wdev.retry > 0)
-		wdev.retry--;
-	else
-		wdev.retry_setup_failed = true;
-
-	wdev.teardown();
+	wdev.retry = DEFAULT_RETRY;
+	delete wdev.retry_setup_failed;
+	delete wdev.retry_setup_pending;
+	delete wdev.setup_error;
 }
 
 function wdev_teardown_cb(wdev)
@@ -175,6 +179,9 @@ function wdev_teardown_cb(wdev)
 
 	if (wdev.config_change)
 		wdev_config_init(wdev);
+
+	if (wdev.retry_setup_pending)
+		wdev_reset(wdev);
 
 	wdev.setup();
 }
@@ -225,6 +232,7 @@ function __run_next_handler()
 
 	wdev.dbg("run " + op);
 	wdev.handler_config.data = wdev.handler_data[wdev.name] ?? {};
+	wdev.handler_config.running = op == "setup" && !!wdev.setup_previous;
 	wdev_script_task = netifd.process({
 		cb: () => run_handler_cb(wdev, cb),
 		dir: netifd.wireless.path,
@@ -251,6 +259,9 @@ function run_next_handler()
 
 function run_handler(wdev, op, cb)
 {
+	if (!wdev_cur && !length(wdev_handler) && round_start_cb)
+		round_start_cb();
+
 	wdev.dbg("queue " + op);
 	wdev_handler[wdev.name] = {
 		op, wdev, cb,
@@ -298,6 +309,40 @@ function wdev_proc_add(wdev, data)
 		wdev.proc_timer = uloop.interval(1000, () => wdev_proc_check(wdev));
 }
 
+function wdev_setup_cb(wdev)
+{
+	let previous = wdev.setup_previous;
+	delete wdev.setup_previous;
+
+	if (wdev.state == "setup" && previous?.rejected) {
+		wdev.handler_data = previous.data;
+		wdev_proc_reset(wdev);
+		for (let proc in previous.procs)
+			wdev_proc_add(wdev, proc);
+
+		if (wdev.cancel_setup || !wdev.autostart || wdev.delete) {
+			wdev.teardown();
+			return;
+		}
+		wdev.state = "up";
+	}
+
+	if (wdev.state != "setup") {
+		if (wdev.state == "up" && wdev.config_change) {
+			wdev_config_init(wdev);
+			wdev.setup();
+		}
+		return;
+	}
+
+	if (wdev.retry > 0)
+		wdev.retry--;
+	else
+		wdev.retry_setup_failed = true;
+
+	wdev.teardown();
+}
+
 
 function setup()
 {
@@ -308,6 +353,10 @@ function setup()
 	if (!this.autostart || this.retry_setup_failed)
 		return;
 
+	if (this.state == "up")
+		this.setup_previous = { data: this.handler_data, procs: this.procs };
+	let device_data = this.handler_data[this.name];
+	this.handler_data = device_data ? { [this.name]: device_data } : {};
 	wdev_proc_reset(this);
 	delete this.config_change;
 	this.state = "setup";
@@ -372,12 +421,6 @@ function wdev_update_disabled_vifs(wdev)
 	return wdev.config_change;
 }
 
-function wdev_reset(wdev)
-{
-	wdev.retry = DEFAULT_RETRY;
-	delete wdev.retry_setup_failed;
-}
-
 function update(data)
 {
 	if (is_equal(this.data, data))
@@ -392,7 +435,6 @@ function update(data)
 
 	wdev_reset(this);
 	this.config_change = true;
-	this.check();
 }
 
 function start()
@@ -416,13 +458,16 @@ function start()
 
 function retry_setup()
 {
-	if (this.delete)
+	if (this.delete || !this.autostart)
 		return;
 
-	if (this.state != "down" || !this.autostart)
+	if (this.state == "down")
+		return this.start();
+
+	if (this.state != "setup" && this.state != "teardown")
 		return;
 
-	this.start();
+	this.retry_setup_pending = true;
 }
 
 
@@ -472,9 +517,13 @@ function wdev_mark_up(wdev)
 
 	wdev_reset(wdev);
 
+	let netdevs = lsdir("/sys/class/net") ?? [];
 	for (let section, data in wdev.handler_data) {
-		if (data.ifname)
-			handle_link(data.ifname, data, true);
+		if (!data.ifname)
+			continue;
+
+		handle_link(data.ifname, data, true);
+		handle_wds_sta_links(data, netdevs);
 	}
 	wdev.state = "up";
 
@@ -542,10 +591,14 @@ function notify(req)
 		wdev_proc_add(this, data);
 		return 0;
 	case NOTIFY_CMD_SET_RETRY:
+		if (data.retain && this.setup_previous && this.state == "setup")
+			this.setup_previous.rejected = true;
 		if (data.retry != null)
 			this.retry = data.retry;
 		else
 			this.retry = DEFAULT_RETRY;
+		if (data.error)
+			this.setup_error = data.error;
 		return 0;
 	default:
 		return ubus.STATUS_INVALID_ARGUMENT;
@@ -555,7 +608,7 @@ function notify(req)
 function hotplug(name, add)
 {
 	let dev = name;
-	let m = match(name, /^(.+)\.sta[0-9]+$/);
+	let m = match(name, wds_sta_re);
 	if (m)
 		name = m[1];
 
@@ -581,6 +634,8 @@ function get_status_data(wdev, vif, parent_vif)
 	};
 	if (hdata && hdata.ifname)
 		data.ifname = hdata.ifname;
+	if (hdata?.error)
+		data.error = hdata.error;
 	return data;
 }
 
@@ -618,6 +673,9 @@ function status()
 		autostart: this.autostart,
 		disabled: !!this.data.config.disabled,
 		retry_setup_failed: !!this.retry_setup_failed,
+		error: this.setup_error,
+		phy: this.handler_data[this.name]?.phy,
+		channel_plan: this.handler_data[this.name]?.channel_plan,
 		config: this.data.config,
 		interfaces
 	};
@@ -656,17 +714,32 @@ const wdev_proto = {
 	dbg,
 };
 
+export function round_start_set(cb)
+{
+	round_start_cb = cb;
+};
+
+export function mld_start_idle()
+{
+	if (wdev_cur || length(wdev_handler) > 0)
+		return;
+
+	supplicant_mld_start();
+};
+
 export function new(data, script, driver)
 {
 	let wdev = {
 		name: data.name,
 		script, data,
 		procs: [],
+		handler_data: {},
 		vifs: {},
 		disabled_vifs: {},
 		ifindex_cache: {},
 
 		autostart: true,
+		config_change: true,
 		state: "down",
 	};
 	wdev_update_disabled_vifs(wdev);

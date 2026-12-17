@@ -1,6 +1,5 @@
-From b0d62ed164247b55dc39f4f9f668e6e8e067763c Mon Sep 17 00:00:00 2001
 From: "Wayen.Yan" <win847@gmail.com>
-Date: Sun, 14 Jun 2026 07:52:39 +0800
+Date: Sun, 15 Nov 2026 11:25:33 +0800
 Subject: [PATCH 23/50] net: airoha: Fix MODULE_LICENSE to match SPDX
  GPL-2.0-only identifier
 
@@ -18,14 +17,12 @@ license.
 Signed-off-by: Wayen <win847@gmail.com>
 Link: https://patch.msgid.link/6a2ded59.63d39acb.391892.7632@mx.google.com
 Signed-off-by: Jakub Kicinski <kuba@kernel.org>
----
- drivers/net/ethernet/airoha/airoha_eth.c | 2 +-
- drivers/net/ethernet/airoha/airoha_npu.c | 2 +-
- 2 files changed, 2 insertions(+), 2 deletions(-)
+
+Signed-off-by: ViKing <viking.yfy@qq.com>
 
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -3716,6 +3716,6 @@ static struct platform_driver airoha_dri
+@@ -3716,6 +3716,6 @@
  };
  module_platform_driver(airoha_driver);
  
@@ -35,7 +32,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
  MODULE_DESCRIPTION("Ethernet driver for Airoha SoC");
 --- a/drivers/net/ethernet/airoha/airoha_npu.c
 +++ b/drivers/net/ethernet/airoha/airoha_npu.c
-@@ -822,6 +822,6 @@ MODULE_FIRMWARE(NPU_EN7581_7996_FIRMWARE
+@@ -822,6 +822,6 @@
  MODULE_FIRMWARE(NPU_EN7581_7996_FIRMWARE_RV32);
  MODULE_FIRMWARE(NPU_AN7583_FIRMWARE_DATA);
  MODULE_FIRMWARE(NPU_AN7583_FIRMWARE_RV32);

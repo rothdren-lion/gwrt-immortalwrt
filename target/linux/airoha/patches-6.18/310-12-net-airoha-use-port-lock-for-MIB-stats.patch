@@ -1,12 +1,15 @@
 From: pbs05 <27010143+pbs05@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 11:25:34 +0800
 Subject: [PATCH] net: airoha: use the shared port lock for MIB stats
 
 The AN7581 phylink patch uses the port lock for MIB reads and GDM4
 fragment register updates. Keep the lossless MIB reader on that lock.
 
+Signed-off-by: ViKing <viking.yfy@qq.com>
+
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -2075,7 +2075,7 @@ static void airoha_update_hw_stats(struct airoha_gdm_dev *dev)
+@@ -1942,7 +1942,7 @@
  	u32 val, i = 0;
  	u64 data;
  
@@ -15,7 +18,8 @@ fragment register updates. Keep the lossless MIB reader on that lock.
  
  	/* Read relevant MIB for GDM with multiple port attached */
  	if (port->id == AIROHA_GDM3_IDX || port->id == AIROHA_GDM4_IDX)
-@@ -2269,6 +2269,6 @@ static void airoha_update_hw_stats(struct airoha_gdm_dev *dev)
+@@ -2136,7 +2136,7 @@
+ 
  	u64_stats_update_end(&dev->stats.syncp);
  
 -	spin_unlock(&port->stats_lock);

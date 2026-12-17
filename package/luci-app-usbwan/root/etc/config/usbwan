@@ -1,5 +1,0 @@
-config usbwan 'global'
-	option enabled '0'
-	option iface 'usbwan'
-	option ifname 'usb0'
-	option metric ''

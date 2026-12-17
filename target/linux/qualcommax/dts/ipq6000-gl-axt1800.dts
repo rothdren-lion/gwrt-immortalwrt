@@ -8,10 +8,6 @@
 	model = "GL.iNet GL-AXT1800";
 	compatible = "glinet,gl-axt1800", "qcom,ipq6018";
 
-	aliases {
-		label-mac-device = &swport1;
-	};
-
 	vcc_sd: regulator-vcc-sd {
 		compatible = "regulator-fixed";
 		regulator-name = "vcc_sd";
@@ -107,85 +103,39 @@
 	};
 };
 
-&partitions {
-	partition@a00000 {
-		label = "rootfs";
-		reg = <0x0a00000 0x7280000>;
-		linux,rootfs;
-	};
-
-	partition@7c80000 {
-		label = "log";
-		reg = <0x7c80000 0x0080000>;
-	};
-};
-
 &pwm {
+	status = "okay";
 	pinctrl-0 = <&pwm_pins>;
 	pinctrl-names = "default";
-	status = "okay";
 };
 
 &sdhc {
-	mmc-ddr-1_8v;
-	bus-width = <4>;
-	cd-gpios = <&tlmm 62 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
 	pinctrl-0 = <&sd_pins>;
 	pinctrl-names = "default";
+
+	cd-gpios = <&tlmm 62 GPIO_ACTIVE_LOW>;
 	vqmmc-supply = <&vcc_sd>;
-	status = "okay";
+	bus-width = <4>;
 };
 
-&switch {
+&swport1 {
 	status = "okay";
+	label = "wan";
+};
 
-	ports {
-		#address-cells = <1>;
-		#size-cells = <0>;
+&swport2 {
+	status = "okay";
+	label = "lan2";
+};
 
-		port@0 {
-			reg = <0>;
-			ethernet = <&edma>;
-			phy-mode = "internal";
-
-			fixed-link {
-				speed = <1000>;
-				full-duplex;
-			};
-		};
-
-		swport1: port@1 {
-			reg = <1>;
-			label = "wan";
-			phy-mode = "psgmii";
-			phy-handle = <&qca8075_0>;
-			pcs-handle = <&uniphy0 0>;
-			nvmem-cells = <&macaddr_wan>;
-			nvmem-cell-names = "mac-address";
-		};
-
-		swport2: port@2 {
-			reg = <2>;
-			label = "lan2";
-			phy-mode = "psgmii";
-			phy-handle = <&qca8075_1>;
-			pcs-handle = <&uniphy0 1>;
-			nvmem-cells = <&macaddr_lan>;
-			nvmem-cell-names = "mac-address";
-		};
-
-		swport3: port@3 {
-			reg = <3>;
-			label = "lan1";
-			phy-mode = "psgmii";
-			phy-handle = <&qca8075_2>;
-			pcs-handle = <&uniphy0 2>;
-			nvmem-cells = <&macaddr_lan>;
-			nvmem-cell-names = "mac-address";
-		};
-	};
+&swport3 {
+	status = "okay";
+	label = "lan1";
 };
 
 &wifi {
-	qcom,ath11k-calibration-variant = "GL-iNet-GL-AXT1800";
+	status = "okay";
+	qcom,calibration-variant = "GL-iNet-GL-AXT1800";
 };

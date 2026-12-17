@@ -2,7 +2,6 @@
 # Dual-theme setup: GWRT theme on port 80 (global default), native LuCI
 # theme on ports 81/444. The theme-per-port lookup is done by the patched
 # luci-base runtime via gwrt.theme.port_<port> in /etc/config/gwrt.
-# All listeners are bound to the LAN address (and loopback), never 0.0.0.0.
 
 uci -q get uhttpd.main >/dev/null || exit 0
 
@@ -24,22 +23,13 @@ has_listen() {
 	return 1
 }
 
-lan_ip=$(uci -q get network.lan.ipaddr 2>/dev/null | head -n 1)
-lan_ip=${lan_ip%%/*}
-case "$lan_ip" in
-	''|*[!0-9.]*|.*|*.) lan_ip=192.168.1.1 ;;
-esac
-
-for addr in "$lan_ip" "127.0.0.1"; do
-	has_listen 'uhttpd.main.listen_http' "$addr:81" || uci -q add_list uhttpd.main.listen_http="$addr:81"
-	has_listen 'uhttpd.main.listen_https' "$addr:443" || uci -q add_list uhttpd.main.listen_https="$addr:443"
-	has_listen 'uhttpd.main.listen_https' "$addr:444" || uci -q add_list uhttpd.main.listen_https="$addr:444"
-done
+has_listen 'uhttpd.main.listen_http' '0.0.0.0:81' || uci -q add_list uhttpd.main.listen_http='0.0.0.0:81'
+has_listen 'uhttpd.main.listen_http' '[::]:81' || uci -q add_list uhttpd.main.listen_http='[::]:81'
+has_listen 'uhttpd.main.listen_https' '0.0.0.0:443' || uci -q add_list uhttpd.main.listen_https='0.0.0.0:443'
+has_listen 'uhttpd.main.listen_https' '[::]:443' || uci -q add_list uhttpd.main.listen_https='[::]:443'
+has_listen 'uhttpd.main.listen_https' '0.0.0.0:444' || uci -q add_list uhttpd.main.listen_https='0.0.0.0:444'
+has_listen 'uhttpd.main.listen_https' '[::]:444' || uci -q add_list uhttpd.main.listen_https='[::]:444'
 
 uci -q commit uhttpd
-
-# Normalize any pre-existing wildcard/default listeners to LAN + loopback while
-# preserving configured ports.
-[ -x /usr/libexec/gwrt-uhttpd-listen ] && /usr/libexec/gwrt-uhttpd-listen --quiet || true
 
 exit 0

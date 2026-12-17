@@ -1,0 +1,102 @@
+{
+  "scope": "运营商光猫 / ONU；同一物理机型的运营商、分区、USB/SFP 等 DTS 变体合并；排除开发板和纯路由器。",
+  "socs": [
+    {
+      "slug": "an7581",
+      "name": "AN7581",
+      "vendor": "AIROHA",
+      "color": [47, 231, 204],
+      "cpu": "4 × Cortex-A53",
+      "frequency": "最高 1.2 GHz · DTS OPP",
+      "pon": "XG-PON / GPON / EPON*",
+      "acceleration": "NPU / PPE 硬件卸载",
+      "coremark": "≈ 15000",
+      "score_note": "AN7581 四核参考约值",
+      "models": [
+        {"vendor": "FiberHome 烽火", "name": "HG5382A", "dts": "target/linux/airoha/dts/an7581-fiberhome-hg5382a.dts"},
+        {"vendor": "FiberHome 烽火", "name": "HG5585F", "note": "CT / CU 等变体合并", "dts": "target/linux/airoha/dts/an7581-fiberhome-hg5585f-ct.dts"},
+        {"vendor": "Gemtek", "name": "XG2010G", "dts": "target/linux/airoha/dts/an7581-gemtek-xg2010g.dts"},
+        {"vendor": "H3C", "name": "HM2004-DU", "dts": "target/linux/airoha/dts/an7581-h3c-hm2004-du.dts"},
+        {"vendor": "Nokia", "name": "XG-040G-MD", "note": "原厂 / UBI 等变体合并", "dts": "target/linux/airoha/dts/an7581-nokia_xg-040g-md.dts"},
+        {"vendor": "Nokia", "name": "XG-040G-TF", "dts": "target/linux/airoha/dts/an7581-nokia_xg-040g-tf-ubi.dts"},
+        {"vendor": "Unionman 九联", "name": "UNG00A", "dts": "target/linux/airoha/dts/an7581-unionman-ung00a.dts"},
+        {"vendor": "ZNXT 兆能", "name": "ZN504XG-D", "dts": "target/linux/airoha/dts/an7581-znxt-zn504xg-d.dts"},
+        {"vendor": "ZNXT 兆能", "name": "ZN515XG-D", "dts": "target/linux/airoha/dts/an7581-znxt-zn515xg-d.dts"}
+      ]
+    },
+    {
+      "slug": "an7583",
+      "name": "AN7583",
+      "vendor": "AIROHA",
+      "color": [47, 231, 204],
+      "cpu": "2 × Cortex-A53",
+      "frequency": "最高 1.2 GHz · DTS OPP",
+      "pon": "XG-PON / GPON / EPON*",
+      "acceleration": "NPU / PPE 硬件卸载",
+      "coremark": "未测",
+      "score_note": "尚无实测 · 不沿用 AN7581",
+      "models": [
+        {"vendor": "Nokia", "name": "XG-040G-MF", "note": "原厂 / UBI 变体合并", "dts": "target/linux/airoha/dts/an7583-nokia_xg-040g-mf.dts"}
+      ]
+    },
+    {
+      "slug": "rtl9617c",
+      "name": "RTL9617C",
+      "vendor": "REALTEK · TAURUS",
+      "color": [63, 186, 255],
+      "cpu": "4 × Cortex-A55",
+      "frequency": "最高 1.2 GHz · DTS OPP",
+      "pon": "XG-PON / 10G-EPON*",
+      "acceleration": "PON / PE 硬件加速",
+      "coremark": "≈ 14000",
+      "score_note": "RTL9617C 四核参考约值",
+      "models": [
+        {"vendor": "Tianyi 天邑", "name": "TYFZA1", "note": "2.5G / 4GE 等变体合并", "dts": "rtl9617c-tianyi-tyfza1-2p5g.dts"},
+        {"vendor": "Youhua 友华", "name": "PT1500", "note": "H01 / H10 变体合并", "dts": "rtl9617c-pt1500-h01-2p5g.dts"},
+        {"vendor": "Youhua 友华", "name": "PT1570", "note": "H10 / R10 变体合并", "dts": "rtl9617c-pt1570-h10-cu.dts"}
+      ]
+    },
+    {
+      "slug": "zx279132",
+      "name": "ZX279132",
+      "vendor": "ZTE MICROELECTRONICS",
+      "color": [118, 145, 255],
+      "cpu": "4 × Cortex-A53",
+      "frequency": "1.1 GHz · DTS 固定时钟",
+      "pon": "XG-PON / 10G-EPON*",
+      "acceleration": "NPU 硬件转发 / 卸载",
+      "coremark": "未测",
+      "score_note": "尚无实测 · 不沿用 ZX279133",
+      "models": [
+        {"vendor": "ZTE 中兴", "name": "G7615", "note": "CU / CT 变体合并", "dts": "zx279132-zte-g7615.dts"}
+      ]
+    },
+    {
+      "slug": "zx279133",
+      "name": "ZX279133",
+      "vendor": "ZTE MICROELECTRONICS",
+      "color": [118, 145, 255],
+      "cpu": "2 × Cortex-A53",
+      "frequency": "最高 1.4 GHz · DTS OPP",
+      "pon": "XG-PON / GPON / 10G-EPON*",
+      "acceleration": "NPU 硬件转发 / 卸载",
+      "coremark": "≈ 6000",
+      "score_note": "ZX279133 参考约值",
+      "models": [
+        {"vendor": "CMDC 中国移动", "name": "HX5-9saLite", "dts": "zx279133-cmdc-hx5-9salite.dts"},
+        {"vendor": "Skyworth 创维", "name": "SK-D849N CU", "dts": "zx279133-skyworth-d849n-cu.dts"},
+        {"vendor": "Skyworth 创维", "name": "SK-D840N", "dts": "zx279133-skyworth-sk-d840n.dts"},
+        {"vendor": "STAR", "name": "SG350H", "note": "兼容 SG351 / SG350 v1.1", "dts": "zx279133-star-sg350h.dts"},
+        {"vendor": "ZTE 中兴", "name": "F7005MV3", "dts": "zx279133-zte-f7005mv3.dts"},
+        {"vendor": "ZTE 中兴", "name": "F7005TV3", "dts": "zx279133-zte-f7005tv3.dts"},
+        {"vendor": "ZTE 中兴", "name": "F7015TV3", "dts": "zx279133-zte-f7015tv3.dts"},
+        {"vendor": "ZTE 中兴", "name": "F7015UV3b", "dts": "zx279133-zte-f7015uv3b.dts"},
+        {"vendor": "ZTE 中兴", "name": "F7615UV3b", "dts": "zx279133-zte-f7615uv3b.dts"},
+        {"vendor": "ZTE 中兴", "name": "F7615MV30", "dts": "dts/zx279133-zte-f7615mv30.dts"},
+        {"vendor": "ZTE 中兴", "name": "G7615AV5", "dts": "zx279133-zte-g7615av5.dts"},
+        {"vendor": "ZTE 中兴", "name": "G7615V2", "dts": "zx279133-zte-g7615v2.dts"},
+        {"vendor": "ZTE 中兴", "name": "G7715V5", "dts": "zx279133-zte-g7715v5.dts"}
+      ]
+    }
+  ]
+}

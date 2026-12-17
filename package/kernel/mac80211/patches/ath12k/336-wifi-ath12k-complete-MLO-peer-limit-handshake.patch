@@ -1,5 +1,5 @@
 From: JiaY-shi <shi05275@163.com>
-Date: Thu, 27 Aug 2026 15:10:00 +0800
+Date: Wed, 28 Oct 2026 13:34:14 +0800
 Subject: [PATCH] wifi: ath12k: complete MLO peer limit handshake
 
 Recent firmware reports its per-device ML peer capacity in the WMI ready
@@ -14,6 +14,7 @@ legacy ready layout, keep the original 12-byte MLO setup fixed TLV instead
 of appending a field that old firmware does not know about.
 
 Signed-off-by: JiaY-shi <shi05275@163.com>
+Signed-off-by: ViKing <viking.yfy@qq.com>
 ---
 --- a/drivers/net/wireless/ath/ath12k/core.h
 +++ b/drivers/net/wireless/ath/ath12k/core.h
@@ -67,7 +68,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  	if (ret) {
 --- a/drivers/net/wireless/ath/ath12k/wmi.c
 +++ b/drivers/net/wireless/ath/ath12k/wmi.c
-@@ -7137,6 +7137,20 @@ static int ath12k_wmi_rdy_parse(struct a
+@@ -7135,6 +7135,20 @@ static int ath12k_wmi_rdy_parse(struct a
  				fixed_param.ready_event_min.mac_addr.addr);
  		ab->pktlog_defs_checksum = le32_to_cpu(fixed_param.pktlog_defs_checksum);
  		ab->wmi_ready = true;
@@ -88,7 +89,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  		break;
  	case WMI_TAG_ARRAY_FIXED_STRUCT:
  		addr_list = (struct ath12k_wmi_mac_addr_params *)ptr;
-@@ -11659,14 +11673,17 @@ int ath12k_wmi_mlo_setup(struct ath12k *
+@@ -11657,14 +11671,17 @@ int ath12k_wmi_mlo_setup(struct ath12k *
  	struct wmi_mlo_setup_cmd *cmd;
  	struct ath12k_wmi_pdev *wmi = ar->wmi;
  	u32 *partner_links, num_links;
@@ -108,7 +109,7 @@ Signed-off-by: JiaY-shi <shi05275@163.com>
  
  	skb = ath12k_wmi_alloc_skb(wmi->wmi_ab, buf_len);
  	if (!skb)
-@@ -11674,10 +11691,13 @@ int ath12k_wmi_mlo_setup(struct ath12k *
+@@ -11672,10 +11689,13 @@ int ath12k_wmi_mlo_setup(struct ath12k *
  
  	cmd = (struct wmi_mlo_setup_cmd *)skb->data;
  	cmd->tlv_header = ath12k_wmi_tlv_cmd_hdr(WMI_TAG_MLO_SETUP_CMD,

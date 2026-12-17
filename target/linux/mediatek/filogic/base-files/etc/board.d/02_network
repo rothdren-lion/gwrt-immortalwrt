@@ -8,11 +8,14 @@ mediatek_setup_interfaces()
 	local board="$1"
 
 	case $board in
+	ruijie,rg-eg310mg-p)
+		ucidef_set_interfaces_lan_wan "lan0 lan1 lan2 lan3 lan4 lan5 lan6 lan7" "wan0" "wan1"
+		;;
 	abt,asr3000|\
 	buffalo,wsr-6000ax8|\
 	cmcc,rax3000m|\
 	cmcc,rax3000me|\
-	h3c,magic-nx30-pro|\
+	h3c,magic-nx30-pro-ubootmod|\
 	imou,hx21|\
 	konka,komi-a31|\
 	netis,nx30v2|\
@@ -31,22 +34,11 @@ mediatek_setup_interfaces()
 		;;
 	acelink,ew-7886cax|\
 	tplink,eap683-lr)
-		ucidef_set_interface_lan "eth0" "dhcp"
+		ucidef_set_interface_lan "eth0" dhcp
 		;;
 	acer,predator-w6|\
 	acer,predator-w6d)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 game" eth1
-		;;
-	clx,s20p)
-		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4 lan5 lan6" eth1
-		;;
-	clx,s20l|\
-	clx,s20m)
-		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" wan
-		;;
-	acer,predator-w6x-stock|\
-	acer,predator-w6x-ubootmod)
-		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" eth1
 		;;
 	acer,vero-w6m)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3" internet
@@ -59,10 +51,11 @@ mediatek_setup_interfaces()
 		;;
 	asus,rt-ax52|\
 	asus,rt-ax59u|\
+	asus,rt-ax59u-ubi|\
 	asus,zenwifi-bt8|\
 	asus,zenwifi-bt8-ubootmod|\
 	buffalo,wsr-3000ax4p|\
-	cetron,ct3003|\
+	cetron,ct3003-stock|\
 	cetron,ct3003-ubootmod|\
 	cmcc,a10-stock|\
 	cmcc,a10-ubootmod|\
@@ -77,7 +70,7 @@ mediatek_setup_interfaces()
 	keenetic,kn-3711|\
 	keenetic,kn-3811|\
 	livinet,li320|\
-	livinet,zr-3020|\
+	livinet,zr-3020-stock|\
 	livinet,zr-3020-ubootmod|\
 	mercusys,mr85x|\
 	mercusys,mr85x-ubi|\
@@ -90,9 +83,12 @@ mediatek_setup_interfaces()
 	routerich,be7200|\
 	tenbay,wr3000k|\
 	teralink,tl3020-256mb|\
-	tplink,tl-7dr7250-v1)
+	tplink,tl-7dr7250-v1|\
+	tplink,wma301-v2)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3" wan
 		;;
+	acer,predator-w6x-stock|\
+	acer,predator-w6x-ubootmod|\
 	asus,tuf-ax4200|\
 	iptime,ax3000sm|\
 	iptime,ax7800m-6e|\
@@ -102,18 +98,22 @@ mediatek_setup_interfaces()
 	netcore,n60-pro|\
 	nradio,c8-668gl|\
 	ruijie,rg-x60-pro|\
+	tplink,ex820v|\
 	unielec,u7981-01*|\
 	wavlink,wl-wn536ax6-a|\
 	zbtlink,zbt-z8102ax|\
 	zbtlink,zbt-z8102ax-v2|\
 	zbtlink,zbt-z8106ax-s)
-		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "eth1"
+		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" eth1
 		;;
 	zbtlink,zbt-z8105ax-c)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3" "eth1"
 		;;
 	zbtlink,zbt-z8106ax-t)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "eth1 wwan"
+		;;
+	zbtlink,zbt-z8114ax-ds)
+		ucidef_set_interfaces_lan_wan "lan1" "eth1 wwan"
 		;;
 	asiarf,ap7986-003|\
 	asus,tuf-ax4200q|\
@@ -137,6 +137,9 @@ mediatek_setup_interfaces()
 	bananapi,bpi-r4-poe)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "wan sfp-wan"
 		;;
+	bananapi,bpi-r4-pro-4e)
+		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4 lan5 lan6 sfp-lan" "wan"
+		;;
 	bananapi,bpi-r4-pro-8x)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4 lan5 lan6" "wan"
 		;;
@@ -144,15 +147,14 @@ mediatek_setup_interfaces()
 		ucidef_set_interfaces_lan_wan "lan1" eth1
 		;;
 	comfast,cf-wa933|\
-	comfast,cf-wa933-128m)
+	comfast,cf-wa933-ubi)
 		ucidef_set_interfaces_lan_wan "lan1 lan2" eth1
-		;;
-	xingloo,ax3000|\
-	comfast,cf-wr630ax)
-		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3" eth1
 		;;
 	cudy,ap3000wall-v1)
 		ucidef_set_interface_lan "lan1 lan2 lan3 lan4 lan5"
+		;;
+	glinet,gl-be14000)
+		ucidef_set_interfaces_lan_wan "lan2 lan3 lan4 lan5 lan6 lan7 lan8 lan9 sfp" wan
 		;;
 	comfast,cf-xr186|\
 	cudy,ap3000outdoor-v1|\
@@ -172,10 +174,11 @@ mediatek_setup_interfaces()
 	ubnt,unifi-6-plus|\
 	wavlink,wl-wn573hx3|\
 	widelantech,wap430x|\
-	zyxel,nwa50ax-pro)
+	zyxel,nwa50ax-pro|\
+	zyxel,nwa55ax-pro|\
+	zyxel,nwa55ax-ptp)
 		ucidef_set_interface_lan "eth0"
 		;;
-	airpi,ap3000m|\
 	bananapi,bpi-r3-mini|\
 	edgecore,eap111|\
 	hiveton,h5000m|\
@@ -184,17 +187,19 @@ mediatek_setup_interfaces()
 	huasifei,wh3000-pro-nand|\
 	wavlink,wl-wnt100x3|\
 	wavlink,wl-wnt100x3-ubootmod)
-		ucidef_set_interfaces_lan_wan eth0 eth1
+		ucidef_set_interfaces_lan_wan "eth0" eth1
 		;;
+	airpi,ap3000m|\
 	bazis,ax3000wm|\
 	cudy,m3000-v1|\
 	cudy,m3000-v1-ubootmod|\
 	cudy,m3000-v2-yt8821|\
 	cudy,m3000-v2-yt8821-ubootmod|\
-	cudy,tr3000-256mb-v1|\
+	cudy,tr3000-v1-256mb|\
 	cudy,tr3000-v1|\
 	cudy,tr3000-v1-ubootmod|\
 	glinet,gl-be10000|\
+	glinet,gl-be10000-ubootmod|\
 	glinet,gl-mt2500|\
 	glinet,gl-mt2500-airoha|\
 	glinet,gl-mt3000|\
@@ -202,7 +207,8 @@ mediatek_setup_interfaces()
 	glinet,gl-x3000|\
 	glinet,gl-xe3000|\
 	openembed,som7981|\
-	openwrt,one)
+	openwrt,one|\
+	oray,pgy-x1pro)
 		ucidef_set_interfaces_lan_wan eth1 eth0
 		;;
 	dlink,aquila-pro-ai-e30-a1|\
@@ -226,7 +232,7 @@ mediatek_setup_interfaces()
 		;;
 	keenetic,kn-1812|\
 	netcraze,nc-1812)
-		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4 lan5" "wan"
+		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4 lan5" wan
 		;;
 	ltc,vl7m19k)
 		ucidef_set_interfaces_lan_wan "lan0 lan1 lan2 lan3 eth1" eth2
@@ -248,12 +254,20 @@ mediatek_setup_interfaces()
 	smartrg,sdg-8732)
 		ucidef_set_interfaces_lan_wan "lan1 lan2" wan
 		;;
+	supergateway,s20p)
+		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4 lan5 lan6" eth1
+		;;
+	smartrg,sdg-9000)
+		ucidef_set_interfaces_lan_wan "aux lan1 lan2 lan3 lan4 lan5 lan6 lan7 lan8 lan9" wan
+		;;
 	tenda,be12-pro)
 		ucidef_set_interfaces_lan_wan "lan3 lan4 lan5 eth1" eth2
 		;;
 	tplink,fr365-v1)
-		ucidef_set_interfaces_lan_wan "port1 port3 port4 port5 port6" "port2"
+		ucidef_set_interfaces_lan_wan "port1 port3 port4 port5 port6" port2
 		;;
+	mercusys,h90x-v1|\
+	mercusys,h90x-v1-ubi|\
 	tplink,tl-xdr6086|\
 	wavlink,wl-wn551x3|\
 	wavlink,wl-wn586x3|\
@@ -271,21 +285,25 @@ mediatek_setup_interfaces()
 	tplink,re6000xd)
 		ucidef_set_interface_lan "lan1 lan2 eth1"
 		;;
+	supergateway,s20l|\
+	supergateway,s20m|\
 	tplink,tl-7dr7230-v1|\
 	tplink,tl-7dr7230-v2)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" wan
 		;;
-
 	tplink,tl-7dr7299-v1)
 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4 lan5 lan6 sfp" "eth1"
 		;;
-	xiaomi,mi-router-ax3000t|\
+	xiaomi,mi-router-ax3000t-stock|\
 	xiaomi,mi-router-ax3000t-ubootmod|\
 	xiaomi,mi-router-wr30u-stock|\
 	xiaomi,mi-router-wr30u-ubootmod|\
 	xiaomi,redmi-router-ax6000-stock|\
 	xiaomi,redmi-router-ax6000-ubootmod)
 		ucidef_set_interfaces_lan_wan "lan2 lan3 lan4" wan
+		;;
+	zyxel,wax300h)
+		ucidef_set_interface_lan "uplink lan1 lan2 lan3"
 		;;
 	zyxel,wx5600-t0-ubootmod)
 		ucidef_set_interface_lan "lan1 lan2"
@@ -304,10 +322,16 @@ mediatek_setup_macs()
 	local label_mac=""
 
 	case $board in
+	ruijie,rg-eg310mg-p)
+		lan_mac=$(mtd_get_mac_ascii product_info ethaddr)
+		ucidef_set_interface_macaddr "wan0" "$(macaddr_add "$lan_mac" 2)"
+		ucidef_set_interface_macaddr "wan1" "$(macaddr_add "$lan_mac" 1)"
+		label_mac=$lan_mac
+		;;
 	airpi,ap3000m)
 		base_mac=$(macaddr_generate_from_mmc_cid mmcblk0)
-		lan_mac="$base_mac"
-		wan_mac="$(macaddr_add "$base_mac" 1)"
+		lan_mac=$base_mac
+		wan_mac=$(macaddr_add "$base_mac" 1)
 		;;
 	acer,predator-w6|\
 	acer,predator-w6d|\
@@ -327,7 +351,7 @@ mediatek_setup_macs()
 	bananapi,bpi-r4-lite)
 		wan_mac=$(macaddr_add $(cat /sys/class/net/eth0/address) 1)
 		;;
-	h3c,magic-nx30-pro)
+	h3c,magic-nx30-pro-ubootmod)
 		wan_mac=$(mtd_get_mac_ascii pdt_data_1 ethaddr)
 		lan_mac=$(macaddr_add "$wan_mac" 1)
 		label_mac=$wan_mac
@@ -366,6 +390,11 @@ mediatek_setup_macs()
 		wan_mac=$label_mac
 		lan_mac=$(macaddr_add "$label_mac" 1)
 		;;
+	mercusys,h90x-v1)
+		label_mac=$(get_mac_binary "/tmp/factory_data/default-mac" 0)
+		lan_mac=$label_mac
+		wan_mac=$(macaddr_add "$lan_mac" 1)
+		;;
 	mercusys,mr80x-v3|\
 	mercusys,mr85x)
 		mac_dirty=$(cat "/tmp/tp_data/default-mac" | sed -n 's/^'"MAC"'://p')
@@ -391,37 +420,27 @@ mediatek_setup_macs()
 		label_mac=$lan_mac
 		;;
 	qihoo,360t7)
-		# The non-UBI 360T7 DTS labels this partition "Factory". A lowercase
-		# lookup returned an empty MAC, and macaddr_add turned that into ":".
-		lan_mac=$(mtd_get_mac_ascii Factory lanMac)
-		case "$lan_mac" in
-			[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F])
-				first_octet=$((0x${lan_mac%%:*}))
-				if [ $((first_octet & 1)) -eq 0 ] &&
-				   [ "$lan_mac" != "00:00:00:00:00:00" ]; then
-					wan_mac=$(macaddr_add "$lan_mac" 1)
-					label_mac=$wan_mac
-				else
-					echo "invalid Qihoo 360T7 factory LAN MAC '$lan_mac'; keeping kernel addresses" >&2
-					lan_mac=""
-				fi
-				;;
-			*)
-				echo "missing or invalid Qihoo 360T7 factory LAN MAC; keeping kernel addresses" >&2
-				lan_mac=""
-				;;
-		esac
+		lan_mac=$(mtd_get_mac_ascii factory lanMac)
+		wan_mac=$(macaddr_add "$lan_mac" 1)
+		label_mac=$wan_mac
+		;;
+	smartrg,sdg-9000)
+		lan_mac=$(macaddr_add "$(mmc_get_mac_ascii mfginfo MFG_MAC)" 1)
 		;;
 	tplink,eap683-lr|\
 	tplink,f65-v1)
 		label_mac=$(get_mac_binary "/tmp/factory/default-mac" 0)
 		lan_mac=$label_mac
 		;;
+	tplink,ex820v)
+		lan_mac=$(mtd_get_mac_ascii u-boot-env flashmac)
+		wan_mac=$(macaddr_add "$lan_mac" 1)
+		;;
 	tplink,fr365-v1)
 		lan_mac=$(strings /dev/mtd11 | grep 'option macaddr' | awk -F"'" '{print $2}')
-		wan_mac="$(macaddr_add $lan_mac 1)"
+		wan_mac=$(macaddr_add $lan_mac 1)
 		;;
-	xiaomi,mi-router-ax3000t|\
+	xiaomi,mi-router-ax3000t-stock|\
 	xiaomi,mi-router-ax3000t-ubootmod|\
 	xiaomi,mi-router-wr30u-stock|\
 	xiaomi,mi-router-wr30u-ubootmod|\
@@ -440,10 +459,22 @@ mediatek_setup_macs()
 	[ -n "$label_mac" ] && ucidef_set_label_macaddr $label_mac
 }
 
+mediatek_setup_poe()
+{
+	local board="$1"
+
+	case $board in
+	smartrg,sdg-9000)
+		ucidef_set_poe 200 "lan1 lan2 lan3 lan4 lan5 lan6 lan7 lan8"
+		;;
+	esac
+}
+
 board_config_update
 board=$(board_name)
 mediatek_setup_interfaces $board
 mediatek_setup_macs $board
+mediatek_setup_poe $board
 board_config_flush
 
 exit 0

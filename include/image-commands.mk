@@ -198,6 +198,7 @@ define Build/append-ubi
 		$(if $(UBOOTENV_IN_UBI),--uboot-env) \
 		$(if $(KERNEL_IN_UBI),--kernel $(IMAGE_KERNEL)) \
 		$(foreach part,$(UBINIZE_PARTS),--part $(part)) \
+		$(foreach part,$(UBINIZE_PARTS_AFTER),--part-after $(part)) \
 		--rootfs $(IMAGE_ROOTFS) \
 		$@.tmp \
 		-p $(BLOCKSIZE:%k=%KiB) -m $(PAGESIZE) \
@@ -476,11 +477,6 @@ define Build/libdeflate-gzip
 	@mv $@.new $@
 endef
 
-define Build/gzip
-	$(STAGING_DIR_HOST)/bin/gzip -f -9n -c $@ $(1) > $@.new
-	@mv $@.new $@
-endef
-
 define Build/gzip-filename
 	@mkdir -p $@.tmp
 	@cp $@ $@.tmp/$(word 1,$(1))
@@ -580,12 +576,13 @@ define Build/kernel-pack-npk
 endef
 
 define Build/linksys-image
-	let \
-		size="$$(stat -c%s $@)" \
-		pad="$(call exp_units,$(PAGESIZE))" \
-		offset="256" \
-		pad="(pad - ((size + offset) % pad)) % pad"; \
-		dd if=/dev/zero bs=$$pad count=1 | tr '\000' '\377' >> $@
+	$(if $(PAGESIZE), \
+		size="$$(stat -c%s $@)"; \
+		pad="$(call exp_units,$(PAGESIZE))"; \
+		offset="256"; \
+		pad="$$(( (pad - ((size + offset) % pad)) % pad ))"; \
+		[ "$$pad" -eq 0 ] || \
+			dd if=/dev/zero bs=$$pad count=1 | tr '\000' '\377' >> $@)
 	printf ".LINKSYS.01000409%-15s%08X%-8s%-16s" \
 		"$(call param_get_default,type,$(1),$(DEVICE_NAME))" \
 		"$$(cksum $@ | cut -d ' ' -f1)" \

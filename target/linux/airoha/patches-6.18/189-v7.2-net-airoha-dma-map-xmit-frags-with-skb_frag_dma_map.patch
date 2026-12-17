@@ -1,6 +1,5 @@
-From 32f1c2bbb26ae2be476c8b66e3b41789b6b97bfc Mon Sep 17 00:00:00 2001
 From: Lorenzo Bianconi <lorenzo@kernel.org>
-Date: Thu, 25 Jun 2026 11:42:46 +0200
+Date: Sun, 15 Nov 2026 11:25:33 +0800
 Subject: [PATCH 31/50] net: airoha: dma map xmit frags with skb_frag_dma_map()
 
 Map xmit skb fragments using skb_frag_dma_map() instead of
@@ -20,14 +19,12 @@ Signed-off-by: Lorenzo Bianconi <lorenzo@kernel.org>
 Reviewed-by: Harshitha Ramamurthy <hramamurthy@google.com>
 Link: https://patch.msgid.link/20260625-airoha-eth-skb_frag_dma_map-v1-1-31d9e460aae6@kernel.org
 Signed-off-by: Jakub Kicinski <kuba@kernel.org>
----
- drivers/net/ethernet/airoha/airoha_eth.c | 61 +++++++++++++++---------
- drivers/net/ethernet/airoha/airoha_eth.h |  7 +++
- 2 files changed, 45 insertions(+), 23 deletions(-)
+
+Signed-off-by: ViKing <viking.yfy@qq.com>
 
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -944,6 +944,25 @@ static void airoha_qdma_wake_netdev_txqs
+@@ -944,6 +944,25 @@
  	q->txq_stopped = false;
  }
  
@@ -53,7 +50,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
  static int airoha_qdma_tx_napi_poll(struct napi_struct *napi, int budget)
  {
  	struct airoha_tx_irq_queue *irq_q;
-@@ -1006,9 +1025,7 @@ static int airoha_qdma_tx_napi_poll(stru
+@@ -1006,9 +1025,7 @@
  		skb = e->skb;
  		e->skb = NULL;
  
@@ -64,7 +61,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
  		list_add_tail(&e->list, &q->tx_list);
  
  		WRITE_ONCE(desc->msg0, 0);
-@@ -1177,12 +1194,10 @@ static void airoha_qdma_tx_cleanup(struc
+@@ -1177,12 +1194,10 @@
  			struct airoha_qdma_desc *desc = &q->desc[j];
  			struct sk_buff *skb = e->skb;
  
@@ -79,7 +76,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
  			list_add_tail(&e->list, &q->tx_list);
  
  			WRITE_ONCE(desc->ctrl, 0);
-@@ -2193,8 +2208,8 @@ static netdev_tx_t airoha_dev_xmit(struc
+@@ -2193,8 +2208,8 @@
  	struct netdev_queue *txq;
  	struct airoha_queue *q;
  	LIST_HEAD(tx_list);
@@ -89,7 +86,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
  	u16 index;
  	u8 fport;
  
-@@ -2250,24 +2265,22 @@ static netdev_tx_t airoha_dev_xmit(struc
+@@ -2250,23 +2265,21 @@
  		return NETDEV_TX_BUSY;
  	}
  
@@ -112,16 +109,15 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
  		skb_frag_t *frag = &skb_shinfo(skb)->frags[i];
 -		dma_addr_t addr;
  		u32 val;
- 
+-
 -		addr = dma_map_single(netdev->dev.parent, data, len,
 -				      DMA_TO_DEVICE);
 -		if (unlikely(dma_mapping_error(netdev->dev.parent, addr)))
 -			goto error_unmap;
--
+ 
  		list_move_tail(&e->list, &tx_list);
  		e->skb = i == nr_frags - 1 ? skb : NULL;
- 		e->dma_addr = addr;
-@@ -2291,8 +2304,13 @@ static netdev_tx_t airoha_dev_xmit(struc
+@@ -2291,8 +2304,13 @@
  		if (++i == nr_frags)
  			break;
  
@@ -136,7 +132,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
  	}
  	q->queued += i;
  
-@@ -2313,11 +2331,8 @@ static netdev_tx_t airoha_dev_xmit(struc
+@@ -2313,11 +2331,8 @@
  	return NETDEV_TX_OK;
  
  error_unmap:
@@ -152,7 +148,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
  	spin_unlock_bh(&q->lock);
 --- a/drivers/net/ethernet/airoha/airoha_eth.h
 +++ b/drivers/net/ethernet/airoha/airoha_eth.h
-@@ -173,12 +173,19 @@ enum trtcm_param {
+@@ -173,12 +173,19 @@
  
  #define TRTCM_CONFIG_RETRY_MAX			2
  

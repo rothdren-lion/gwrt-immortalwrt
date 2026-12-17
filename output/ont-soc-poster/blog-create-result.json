@@ -1,0 +1,46 @@
+{
+  "ok": true,
+  "site": "godsun",
+  "post": {
+    "id": 1499,
+    "title": "光猫也能刷 OpenWrt？27 款机型一次看懂",
+    "slug": "openwrt-pon-soc-models-guide",
+    "status": "draft",
+    "date": "2026-12-11T02:56:00",
+    "modified": "2026-12-11T02:56:00",
+    "link": "https://godsun.pro/?p=1499",
+    "expected_permalink": "https://godsun.pro/blog/openwrt-pon-soc-models-guide.html",
+    "author": 1,
+    "featured_media": 1492,
+    "categories": [
+      26,
+      13
+    ],
+    "tags": [
+      236,
+      638,
+      630,
+      361,
+      237
+    ],
+    "edit_url": "https://godsun.pro/wp-admin/post.php?post=1499&action=edit",
+    "excerpt": "汇总 AN7581、AN7583、RTL9617C、ZX279132、ZX279133 的社区适配机型、2.5G/Wi-Fi 硬件、NPU/PPE/PE、DPI 与 CoreMark 参考信息。"
+  },
+  "checks": {
+    "ok": true,
+    "errors": [],
+    "warnings": [],
+    "stats": {
+      "title_chars": 24,
+      "slug_chars": 28,
+      "text_chars": 5377,
+      "html_chars": 16100,
+      "images": 7,
+      "tables": 6,
+      "h2": 8,
+      "code_blocks": 0,
+      "tags": 5,
+      "featured_media": 1492
+    }
+  }
+}

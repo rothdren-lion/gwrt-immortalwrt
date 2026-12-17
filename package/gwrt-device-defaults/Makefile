@@ -15,69 +15,55 @@ define Package/gwrt-device-defaults
   SECTION:=base
   CATEGORY:=Base system
   TITLE:=GWRT cross-platform first-boot defaults
-  DEPENDS:=+jshn +gwrt-wifi-defaults +gwrt-emmc-storage +ucode-mod-struct \
-	+kmod-usb-net \
-	+kmod-usb-net-rndis \
-	+kmod-usb-net-cdc-ether \
-	+kmod-usb-net-cdc-eem \
-	+kmod-usb-net-cdc-ncm \
-	+kmod-usb-net-cdc-mbim \
-	+kmod-usb-net-ipheth \
-	+kmod-usb-net-rtl8152 \
-	+kmod-usb-net-asix \
-	+kmod-usb-net-asix-ax88179 \
-	+kmod-usb-net-aqc111 \
-	+kmod-usb-net-smsc95xx \
-	+kmod-usb-net-dm9601-ether
+  DEPENDS:=+jshn +gwrt-wifi-defaults +gwrt-emmc-storage +ucode-mod-struct
   PKGARCH:=all
 endef
 
 define Package/gwrt-device-defaults/description
   Cross-platform GWRT wireless generation policy, first-boot defaults,
-  eMMC data/swap preparation and LAN/WAN sanity checks.  Offline wifiroam
-  provisioning is kept for non-Airoha targets; an7581 uses ZWRT EasyMesh.
+  offline wifiroam provisioning, eMMC data/swap preparation and LAN/WAN
+  sanity checks.
 endef
 
 define Build/Compile
 endef
 
 define Package/gwrt-device-defaults/install
-	$(INSTALL_DIR) $(1)/etc/uci-defaults $(1)/etc/init.d $(1)/usr/libexec
+	$(INSTALL_DIR) $(1)/etc/uci-defaults $(1)/etc/init.d \
+		$(1)/usr/libexec $(1)/usr/share/gwrt/apk $(1)/usr/share/gwrt/wifiroam
+	$(INSTALL_BIN) ./files/92_gwrt-wifiroam-fw $(1)/etc/uci-defaults/92_gwrt-wifiroam-fw
 	$(INSTALL_BIN) ./files/93_gwrt-lang $(1)/etc/uci-defaults/93_gwrt-lang
 	$(INSTALL_BIN) ./files/94_gwrt-invalid-mac $(1)/etc/uci-defaults/94_gwrt-invalid-mac
 	$(INSTALL_BIN) ./files/94_gwrt-360t7-factory-mac $(1)/etc/uci-defaults/94_gwrt-360t7-factory-mac
 	$(INSTALL_BIN) ./files/94_gwrt-lan-ip $(1)/etc/uci-defaults/94_gwrt-lan-ip
 	$(INSTALL_BIN) ./files/95_gwrt-wifi-compat $(1)/etc/uci-defaults/95_gwrt-wifi-compat
 	$(INSTALL_BIN) ./files/95_gwrt-wifi-defaults $(1)/etc/uci-defaults/95_gwrt-wifi-defaults
+# 预置离线 apk：wifiroam 三件是纯脚本，全架构通用，常装；
+# ucode-mod-socket 仅 aarch64 目标附带（mipsel 等由 ucode 包直接编入固件）。
+	$(INSTALL_BIN) ./files/96_gwrt-preset-apk $(1)/etc/uci-defaults/96_gwrt-preset-apk
 	$(INSTALL_BIN) ./files/96_gwrt-lite-panels $(1)/etc/uci-defaults/96_gwrt-lite-panels
+	$(INSTALL_BIN) ./files/97_gwrt-wifiroam-defaults $(1)/etc/uci-defaults/97_gwrt-wifiroam-defaults
 	$(INSTALL_BIN) ./files/98_gwrt-agent-defaults $(1)/etc/uci-defaults/98_gwrt-agent-defaults
 	$(INSTALL_BIN) ./files/99_gwrt-data-part $(1)/etc/uci-defaults/99_gwrt-data-part
 	$(INSTALL_BIN) ./files/99_gwrt-services-off $(1)/etc/uci-defaults/99_gwrt-services-off
 	$(INSTALL_BIN) ./files/99_gwrt-led-defaults $(1)/etc/uci-defaults/99_gwrt-led-defaults
 	$(INSTALL_BIN) ./files/gwrt-ssid-name $(1)/usr/libexec/gwrt-ssid-name
 	$(INSTALL_BIN) ./files/gwrt-ss01-firstboot $(1)/usr/libexec/gwrt-ss01-firstboot
+	$(INSTALL_DATA) ./files/apk/luci-app-wifiroam-*.apk ./files/apk/luci-i18n-wifiroam-*.apk ./files/apk/wifiroam-*.apk $(1)/usr/share/gwrt/apk/
+ifneq ($(findstring aarch64,$(ARCH)),)
+	$(INSTALL_DATA) ./files/apk/ucode-mod-socket*.apk $(1)/usr/share/gwrt/apk/
+endif
+	$(INSTALL_BIN) ./files/gwrt-wifiroam-autopair $(1)/usr/libexec/gwrt-wifiroam-autopair
+	$(INSTALL_BIN) ./files/gwrt-wifiroam-autopair.init $(1)/etc/init.d/gwrt-wifiroam-autopair
 	$(INSTALL_BIN) ./files/gwrt-wifi-late $(1)/usr/libexec/gwrt-wifi-late
 	$(INSTALL_BIN) ./files/gwrt-wifi-late.init $(1)/etc/init.d/gwrt-wifi-late
 	$(INSTALL_DIR) $(1)/etc/rc.d
 	$(LN) ../init.d/gwrt-wifi-late $(1)/etc/rc.d/S99gwrt-wifi-late
-# an7581 用 ZWRT EasyMesh（zte-meshd）取代旧 wifiroam 无线漫游，不装其离线 APK 与首启覆盖层。
-	if [ "$(CONFIG_TARGET_airoha)" != "y" ]; then \
-		$(INSTALL_DIR) $(1)/usr/share/gwrt/apk $(1)/usr/share/gwrt/wifiroam; \
-		$(INSTALL_BIN) ./files/92_gwrt-wifiroam-fw $(1)/etc/uci-defaults/92_gwrt-wifiroam-fw; \
-		$(INSTALL_BIN) ./files/96_gwrt-preset-apk $(1)/etc/uci-defaults/96_gwrt-preset-apk; \
-		$(INSTALL_BIN) ./files/97_gwrt-wifiroam-defaults $(1)/etc/uci-defaults/97_gwrt-wifiroam-defaults; \
-		$(INSTALL_DATA) ./files/apk/luci-app-wifiroam-*.apk ./files/apk/luci-i18n-wifiroam-*.apk ./files/apk/wifiroam-*.apk $(1)/usr/share/gwrt/apk/; \
-		if [ -n "$(findstring aarch64,$(ARCH))" ]; then \
-			$(INSTALL_DATA) ./files/apk/ucode-mod-socket*.apk $(1)/usr/share/gwrt/apk/; \
-		fi; \
-		$(INSTALL_BIN) ./files/gwrt-wifiroam-autopair $(1)/usr/libexec/gwrt-wifiroam-autopair; \
-		$(INSTALL_BIN) ./files/gwrt-wifiroam-autopair.init $(1)/etc/init.d/gwrt-wifiroam-autopair; \
-		$(INSTALL_DATA) ./files/wifiroam/*.js $(1)/usr/share/gwrt/wifiroam/; \
-		$(INSTALL_DATA) ./files/wifiroam/*.uc ./files/wifiroam/wifiroam.css \
-			./files/wifiroam/backhaul-acl.json $(1)/usr/share/gwrt/wifiroam/; \
-		$(INSTALL_DATA) ./files/wifiroam/menu.json $(1)/usr/share/gwrt/wifiroam/menu.json; \
-		$(INSTALL_DATA) ./files/wifiroam.default-config $(1)/usr/share/gwrt/wifiroam/default-config; \
-	fi
+	$(INSTALL_DATA) ./files/wifiroam/*.js $(1)/usr/share/gwrt/wifiroam/
+	$(INSTALL_DATA) ./files/wifiroam/*.uc ./files/wifiroam/wifiroam.css \
+		./files/wifiroam/backhaul-acl.json $(1)/usr/share/gwrt/wifiroam/
+	$(INSTALL_DATA) ./files/wifiroam/menu.json $(1)/usr/share/gwrt/wifiroam/menu.json
+	$(INSTALL_DATA) ./files/wifiroam.default-config $(1)/usr/share/gwrt/wifiroam/default-config
 endef
 
 $(eval $(call BuildPackage,gwrt-device-defaults))

@@ -3,14 +3,8 @@
 # Physical WPS button handler for ZWRT Mesh pairing & long-press Agent unbind:
 # - Hold >= 2s (while pressed): opens 120s WPS pairing window + fast-blinks WPS LED
 # - Hold >= 8s (on release, bound Agent only): unbinds Agent back to standalone 192.168.1.1
-#
-# Only own the button while EasyMesh is enabled (`zte_mesh.global.enabled=1`).
-# The default image ships enabled=0 and GWRT/wifiroam pairs from the same WPS
-# button; without this gate a press ran start_wps_pairing() in the disabled
-# state, i.e. took LAN into the temporary DHCP onboarding hold and rewrote
-# wireless through the ZWRT profile.
 
-if [ "$BUTTON" = "wps" ] && [ "$(uci -q get zte_mesh.global.enabled 2>/dev/null)" = "1" ]; then
+if [ "$BUTTON" = "wps" ]; then
 	ZMESH_WPS_PIDFILE="/var/run/zte-mesh-wps.pid"
 	ZMESH_WPS_TOKFILE="/var/run/zte-mesh-wps.tok"
 

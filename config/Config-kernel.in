@@ -622,7 +622,6 @@ config KERNEL_FRAME_WARN
 # kernel configurations and lead to devices that dont have working console
 config KERNEL_DEBUG_LL
 	bool
-	default n
 	depends on arm
 	help
 	  ARM low level debugging.
@@ -689,7 +688,6 @@ config KERNEL_PROBE_EVENTS_BTF_ARGS
 config KERNEL_BPF_KPROBE_OVERRIDE
 	bool
 	depends on KERNEL_KPROBES
-	default n
 
 config KERNEL_BPF_STREAM_PARSER
 	bool "Allow a TCP stream parser to be used with BPF_MAP_TYPE_SOCKMAP"
@@ -1036,7 +1034,6 @@ if KERNEL_CGROUPS
 	config KERNEL_CPUSETS_V1
 		bool "Legacy cgroup v1 cpusets controller"
 		depends on KERNEL_CPUSETS
-		default n
 		help
 		  Legacy cgroup v1 cpusets controller which has been deprecated by
 		  cgroup v2 implementation. The v1 is there for legacy applications
@@ -1092,7 +1089,6 @@ if KERNEL_CGROUPS
 	
 	config KERNEL_MEMCG_V1
 		bool "Legacy cgroup v1 memory controller"
-		default n
 		depends on KERNEL_MEMCG
 		help
 		  Legacy cgroup v1 memory controller which has been deprecated by
@@ -1365,6 +1361,7 @@ config KERNEL_DCB
 	bool "Data Center Bridging support"
 	default y if TARGET_armsr_armv8
 	default y if TARGET_microchipsw
+	default y if TARGET_qualcommax
 	default y if TARGET_x86_64
 	help
 	  This enables support for configuring Data Center Bridging (DCB)

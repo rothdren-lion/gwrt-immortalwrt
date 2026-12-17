@@ -2,10 +2,14 @@ include $(TOPDIR)/rules.mk
 include $(INCLUDE_DIR)/kernel.mk
 
 PKG_VERSION:=2026.07
-PKG_RELEASE:=2
+PKG_RELEASE:=5
 PKG_HASH:=78e8bfc382fe388f9b55aa1daf8c563522a037779b5d4c349d1415e381f1243e
 PKG_BUILD_DEPENDS:=!(TARGET_ramips||TARGET_mediatek_mt7623):arm-trusted-firmware-tools/host
 PKG_PARALLEL_VARIANTS:=1
+PKG_SHARED_PATCHES:=1
+# Boards that drive the MT7987 built-in 2.5G PHY link its firmware into U-Boot,
+# so the blobs linux-firmware stages have to exist before this package builds.
+PKG_BUILD_DEPENDS+= PACKAGE_mt7987-2p5g-phy-firmware:linux-firmware
 
 ifdef CONFIG_TARGET_ramips
 UBOOT_USE_INTREE_DTC:=1
@@ -379,6 +383,18 @@ define U-Boot/mt7981_cmcc_rax3000me-ubi-ddr4
   DEPENDS:=+trusted-firmware-a-mt7981-spim-nand-ubi-ddr4
 endef
 
+define U-Boot/mt7981_comfast_cf-wa933-ubi
+  NAME:=COMFAST CF-WA933 (UBI)
+  BUILD_SUBTARGET:=filogic
+  BUILD_DEVICES:=comfast_cf-wa933-ubi
+  UBOOT_CONFIG:=mt7981_comfast_cf-wa933-ubi
+  UBOOT_IMAGE:=u-boot.fip
+  BL2_BOOTDEV:=spim-nand-ubi
+  BL2_SOC:=mt7981
+  BL2_DDRTYPE:=ddr3-1866
+  DEPENDS:=+trusted-firmware-a-mt7981-spim-nand-ubi-ddr3-1866
+endef
+
 define U-Boot/mt7981_comfast_cf-wr632ax
   NAME:=COMFAST CF-WR632AX
   BUILD_SUBTARGET:=filogic
@@ -573,7 +589,7 @@ endef
 define U-Boot/mt7981_h3c_magic-nx30-pro
   NAME:=H3C Magic NX30 Pro
   BUILD_SUBTARGET:=filogic
-  BUILD_DEVICES:=h3c_magic-nx30-pro
+  BUILD_DEVICES:=h3c_magic-nx30-pro-ubootmod
   UBOOT_CONFIG:=mt7981_h3c_magic-nx30-pro
   UBOOT_IMAGE:=u-boot.fip
   BL2_BOOTDEV:=spim-nand
@@ -604,6 +620,19 @@ define U-Boot/mt7981_jcg_q30-pro
   BL2_SOC:=mt7981
   BL2_DDRTYPE:=ddr3
   DEPENDS:=+trusted-firmware-a-mt7981-spim-nand-ddr3
+endef
+
+define U-Boot/mt7981_keenetic_kn-1012
+  NAME:=Keenetic KN-1012 (chainload)
+  BUILD_SUBTARGET:=filogic
+  BUILD_DEVICES:=keenetic_kn-1012 netcraze_nc-1012
+  DEFAULT:=y if (TARGET_mediatek_filogic_Default || IB \
+	|| TARGET_mediatek_filogic_DEVICE_keenetic_kn-1012 \
+	|| TARGET_mediatek_filogic_DEVICE_netcraze_nc-1012 \
+	|| TARGET_DEVICE_mediatek_filogic_DEVICE_keenetic_kn-1012 \
+	|| TARGET_DEVICE_mediatek_filogic_DEVICE_netcraze_nc-1012)
+  UBOOT_CONFIG:=mt7981_keenetic_kn-1012
+  UBOOT_IMAGE:=u-boot.bin
 endef
 
 define U-Boot/mt7981_konka_komi-a31
@@ -764,6 +793,18 @@ define U-Boot/mt7981_openwrt_one-nor
   DEPENDS:=+trusted-firmware-a-mt7981-nor-ddr4
 endef
 
+define U-Boot/mt7981_oray_pgy-x1pro
+  NAME:=Oray PGY-X1Pro
+  BUILD_SUBTARGET:=filogic
+  BUILD_DEVICES:=oray_pgy-x1pro
+  UBOOT_CONFIG:=mt7981_oray_pgy-x1pro
+  UBOOT_IMAGE:=u-boot.fip
+  BL2_BOOTDEV:=spim-nand
+  BL2_SOC:=mt7981
+  BL2_DDRTYPE:=ddr3-1866
+  DEPENDS:=+trusted-firmware-a-mt7981-spim-nand-ddr3-1866
+endef
+
 define U-Boot/mt7981_rfb-spim-nand
   NAME:=MT7981 Reference Board
   BUILD_SUBTARGET:=filogic
@@ -892,8 +933,8 @@ define U-Boot/mt7981_wavlink_wl-wnt100x3
   UBOOT_IMAGE:=u-boot.fip
   BL2_BOOTDEV:=spim-nand
   BL2_SOC:=mt7981
-  BL2_DDRTYPE:=ddr3
-  DEPENDS:=+trusted-firmware-a-mt7981-spim-nand-ddr3
+  BL2_DDRTYPE:=ddr3-1866
+  DEPENDS:=+trusted-firmware-a-mt7981-spim-nand-ddr3-1866
 endef
 
 define U-Boot/mt7981_xiaomi_mi-router-ax3000t
@@ -942,6 +983,18 @@ define U-Boot/mt7986_acer_predator-w6x
   BL2_SOC:=mt7986
   BL2_DDRTYPE:=ddr4
   DEPENDS:=+trusted-firmware-a-mt7986-spim-nand-ddr4
+endef
+
+define U-Boot/mt7986_asus_rt-ax59u
+  NAME:=ASUS RT-AX59U
+  BUILD_SUBTARGET:=filogic
+  BUILD_DEVICES:=asus_rt-ax59u-ubi
+  UBOOT_CONFIG:=mt7986_asus_rt-ax59u
+  UBOOT_IMAGE:=u-boot.fip
+  BL2_BOOTDEV:=spim-nand-ubi-1m
+  BL2_SOC:=mt7986
+  BL2_DDRTYPE:=ddr4
+  DEPENDS:=+trusted-firmware-a-mt7986-spim-nand-ubi-1m-ddr4
 endef
 
 define U-Boot/mt7986_bananapi_bpi-r3-emmc
@@ -1039,6 +1092,18 @@ define U-Boot/mt7986_jdcloud_re-cp-03
   BL2_SOC:=mt7986
   BL2_DDRTYPE:=ddr4
   DEPENDS:=+trusted-firmware-a-mt7986-emmc-ddr4
+endef
+
+define U-Boot/mt7986_mercusys_h90x-v1
+  NAME:=MERCUSYS Halo H90X v1
+  BUILD_SUBTARGET:=filogic
+  BUILD_DEVICES:=mercusys_h90x-v1-ubi
+  UBOOT_CONFIG:=mt7986_mercusys_h90x-v1
+  UBOOT_IMAGE:=u-boot.fip
+  BL2_BOOTDEV:=spim-nand-ubi
+  BL2_SOC:=mt7986
+  BL2_DDRTYPE:=ddr3
+  DEPENDS:=+trusted-firmware-a-mt7986-spim-nand-ubi-ddr3
 endef
 
 define U-Boot/mt7986_mercusys_mr90x-v1
@@ -1210,6 +1275,18 @@ define U-Boot/mt7987_bananapi_bpi-r4-lite-nor
   FIP_COMPRESS:=1
 endef
 
+define U-Boot/mt7987_glinet_gl-be10000
+  NAME:=GL.iNet GL-BE10000
+  BUILD_SUBTARGET:=filogic
+  BUILD_DEVICES:=glinet_gl-be10000-ubootmod
+  UBOOT_CONFIG:=mt7987a_glinet_gl-be10000
+  UBOOT_IMAGE:=u-boot.fip
+  BL2_BOOTDEV:=spim-nand2-4k-ubi
+  BL2_SOC:=mt7987
+  BL2_DDRTYPE:=comb-be10000
+  DEPENDS:=+trusted-firmware-a-mt7987-spim-nand2-4k-ubi-comb-be10000 +mt7987-2p5g-phy-firmware
+endef
+
 define U-Boot/mt7987_rfb-emmc
   NAME:=MT7987 Reference Board
   BUILD_SUBTARGET:=filogic
@@ -1353,6 +1430,42 @@ define U-Boot/mt7988_bananapi_bpi-r4-poe-snand
   DEPENDS:=+trusted-firmware-a-mt7988-spim-nand-ubi-comb +trusted-firmware-a-mt7988-spim-nand-ubi-comb-4bg
 endef
 
+define U-Boot/mt7988_bananapi_bpi-r4-pro-4e-emmc
+  NAME:=BananaPi BPi-R4 Pro 4E
+  BUILD_SUBTARGET:=filogic
+  BUILD_DEVICES:=bananapi_bpi-r4-pro-4e
+  UBOOT_CONFIG:=mt7988a_bananapi_bpi-r4-pro-4e-emmc
+  UBOOT_IMAGE:=u-boot.fip
+  BL2_BOOTDEV:=emmc
+  BL2_SOC:=mt7988
+  BL2_DDRTYPE:=comb
+  DEPENDS:=+trusted-firmware-a-mt7988-emmc-comb
+endef
+
+define U-Boot/mt7988_bananapi_bpi-r4-pro-4e-sdmmc
+  NAME:=BananaPi BPi-R4 Pro 4E
+  BUILD_SUBTARGET:=filogic
+  BUILD_DEVICES:=bananapi_bpi-r4-pro-4e
+  UBOOT_CONFIG:=mt7988a_bananapi_bpi-r4-pro-4e-sdmmc
+  UBOOT_IMAGE:=u-boot.fip
+  BL2_BOOTDEV:=sdmmc
+  BL2_SOC:=mt7988
+  BL2_DDRTYPE:=comb
+  DEPENDS:=+trusted-firmware-a-mt7988-sdmmc-comb
+endef
+
+define U-Boot/mt7988_bananapi_bpi-r4-pro-4e-snand
+  NAME:=BananaPi BPi-R4 Pro 4E
+  BUILD_SUBTARGET:=filogic
+  BUILD_DEVICES:=bananapi_bpi-r4-pro-4e
+  UBOOT_CONFIG:=mt7988a_bananapi_bpi-r4-pro-4e-snand
+  UBOOT_IMAGE:=u-boot.fip
+  BL2_BOOTDEV:=spim-nand-ubi
+  BL2_SOC:=mt7988
+  BL2_DDRTYPE:=comb
+  DEPENDS:=+trusted-firmware-a-mt7988-spim-nand-ubi-comb
+endef
+
 define U-Boot/mt7988_bananapi_bpi-r4-pro-8x-emmc
   NAME:=BananaPi BPi-R4 Pro 8X
   BUILD_SUBTARGET:=filogic
@@ -1387,6 +1500,18 @@ define U-Boot/mt7988_bananapi_bpi-r4-pro-8x-snand
   BL2_SOC:=mt7988
   BL2_DDRTYPE:=comb
   DEPENDS:=+trusted-firmware-a-mt7988-spim-nand-ubi-comb +trusted-firmware-a-mt7988-spim-nand-ubi-comb-4bg
+endef
+
+define U-Boot/mt7988_glinet_gl-be14000
+  NAME:=GL.iNet GL-BE14000
+  BUILD_SUBTARGET:=filogic
+  BUILD_DEVICES:=glinet_gl-be14000
+  UBOOT_CONFIG:=mt7988a_glinet_gl-be14000
+  UBOOT_IMAGE:=u-boot.fip
+  BL2_BOOTDEV:=emmc
+  BL2_SOC:=mt7988
+  BL2_DDRTYPE:=comb-be14000
+  DEPENDS:=+trusted-firmware-a-mt7988-emmc-comb-be14000
 endef
 
 define U-Boot/mt7988_tplink_tl-7dr7230-v1
@@ -1544,6 +1669,7 @@ UBOOT_TARGETS := \
 	mt7981_cmcc_rax3000me-nand-ddr4 \
 	mt7981_cmcc_rax3000me-ubi-ddr3 \
 	mt7981_cmcc_rax3000me-ubi-ddr4 \
+	mt7981_comfast_cf-wa933-ubi \
 	mt7981_comfast_cf-wr632ax \
 	mt7981_comfast_cf-wr632ax-ubi \
 	mt7981_creatlentem_clt-r30b1-ubi \
@@ -1563,6 +1689,7 @@ UBOOT_TARGETS := \
 	mt7981_h3c_magic-nx30-pro \
 	mt7981_imou_hx21 \
 	mt7981_jcg_q30-pro \
+	mt7981_keenetic_kn-1012 \
 	mt7981_konka_komi-a31 \
 	mt7981_konka_komi-a31-emmc \
 	mt7981_konka_komi-a31-nor \
@@ -1576,6 +1703,7 @@ UBOOT_TARGETS := \
 	mt7981_nokia_ea0326gmp \
 	mt7981_openwrt_one-snand \
 	mt7981_openwrt_one-nor \
+	mt7981_oray_pgy-x1pro \
 	mt7981_rfb-spim-nand \
 	mt7981_rfb-emmc \
 	mt7981_rfb-nor \
@@ -1590,6 +1718,7 @@ UBOOT_TARGETS := \
 	mt7981_xiaomi_mi-router-ax3000t \
 	mt7981_xiaomi_mi-router-wr30u \
 	mt7986_acer_predator-w6x \
+	mt7986_asus_rt-ax59u \
 	mt7986_bananapi_bpi-r3-emmc \
 	mt7986_bananapi_bpi-r3-sdmmc \
 	mt7986_bananapi_bpi-r3-snand \
@@ -1598,6 +1727,7 @@ UBOOT_TARGETS := \
 	mt7986_bananapi_bpi-r3-mini-snand \
 	mt7986_glinet_gl-mt6000 \
 	mt7986_jdcloud_re-cp-03 \
+	mt7986_mercusys_h90x-v1 \
 	mt7986_mercusys_mr90x-v1 \
 	mt7986_netcore_n60 \
 	mt7986_netcore_n60-pro \
@@ -1613,6 +1743,7 @@ UBOOT_TARGETS := \
 	mt7987_bananapi_bpi-r4-lite-sdmmc \
 	mt7987_bananapi_bpi-r4-lite-snand \
 	mt7987_bananapi_bpi-r4-lite-nor \
+	mt7987_glinet_gl-be10000 \
 	mt7987_rfb-emmc \
 	mt7987_rfb-sd \
 	mt7987_rfb-spim-nand \
@@ -1625,9 +1756,13 @@ UBOOT_TARGETS := \
 	mt7988_bananapi_bpi-r4-poe-emmc \
 	mt7988_bananapi_bpi-r4-poe-sdmmc \
 	mt7988_bananapi_bpi-r4-poe-snand \
+	mt7988_bananapi_bpi-r4-pro-4e-emmc \
+	mt7988_bananapi_bpi-r4-pro-4e-sdmmc \
+	mt7988_bananapi_bpi-r4-pro-4e-snand \
 	mt7988_bananapi_bpi-r4-pro-8x-emmc \
 	mt7988_bananapi_bpi-r4-pro-8x-sdmmc \
 	mt7988_bananapi_bpi-r4-pro-8x-snand \
+	mt7988_glinet_gl-be14000 \
 	mt7988_tplink_tl-7dr7230-v1 \
 	mt7988_tplink_tl-7dr7230-v2 \
 	mt7988_tplink_tl-7dr7250-v1 \
@@ -1669,6 +1804,24 @@ ifdef CONFIG_DEBUG
 else
 	$(CP) $(DL_DIR)/mt7621_stage_sram_noprint.bin $(PKG_BUILD_DIR)/mt7621_stage_sram.bin
 endif
+endef
+endif
+
+# incbin'd by board/mediatek, so they must exist before the build
+ifeq ($(BUILD_VARIANT),mt7987_glinet_gl-be10000)
+define Build/Prepare
+	$(call Build/Prepare/Default)
+	$(CP) $(STAGING_DIR_IMAGE)/i2p5ge-phy-pmb.bin \
+		$(STAGING_DIR_IMAGE)/i2p5ge-phy-DSPBitTb.bin \
+		$(PKG_BUILD_DIR)/board/mediatek/mt7987/
+	$(CP) ./files/openwrt_logo.bmp $(PKG_BUILD_DIR)/board/mediatek/common/
+endef
+endif
+
+ifeq ($(BUILD_VARIANT),mt7988_glinet_gl-be14000)
+define Build/Prepare
+	$(call Build/Prepare/Default)
+	$(CP) ./files/openwrt_logo.bmp $(PKG_BUILD_DIR)/board/mediatek/common/
 endef
 endif
 

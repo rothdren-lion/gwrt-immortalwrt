@@ -17,10 +17,22 @@
 #include <linux/netdevice.h>
 #include <linux/skbuff.h>
 #include <linux/seq_file.h>
+#include <linux/soc/qcom/qca_ppe.h>
+#include <linux/spinlock.h>
 #include <linux/types.h>
 #include <linux/workqueue.h>
 
 #include "nss_fw.h"
+
+/* A NO WIFI kernel can omit the wireless pointer from struct net_device. */
+static inline bool nss_dev_is_wifi(const struct net_device *dev)
+{
+#if IS_ENABLED(CONFIG_CFG80211_HEADERS)
+	return dev->ieee80211_ptr;
+#else
+	return false;
+#endif
+}
 
 /* Ring geometry. The index page always describes 16 host-to-firmware and 15
  * firmware-to-host slots whatever the SoC populates, so the arrays are sized
@@ -72,6 +84,9 @@
 #define NSS_H2N_FLAG_BUFFER_REUSABLE	0x8000
 
 unsigned int nss_pool_ceiling(void);
+unsigned int nss_wifili_expected(void);
+bool nss_low_mem(void);
+unsigned int nss_connections_per_family(void);
 
 /* The firmware chooses its own offset inside a receive buffer, so the buffer
  * it is given is the head of the allocation and it reports where the payload
@@ -260,12 +275,17 @@ struct nss_skb_cb {
 	dma_addr_t dma;
 	bool tx;	/* a frame handed down, not a buffer handed over */
 	bool bidir;	/* mapped both ways: the firmware may hand it back filled */
-	u32 slot;	/* where the lent-buffer table holds this one */
+	u64 cookie;	/* host slot and generation, never an skb address */
 };
 
 #define NSS_SKB_CB(skb) ((struct nss_skb_cb *)(skb)->cb)
 
 static_assert(sizeof(struct nss_skb_cb) <= sizeof_field(struct sk_buff, cb));
+
+struct nss_lent_buffer {
+	struct sk_buff *skb;
+	u64 cookie;
+};
 
 /* A host-to-firmware ring and the buffers in flight on it. */
 struct nss_h2n_ring {
@@ -293,11 +313,10 @@ struct nss_msg {
 	dma_addr_t dma;
 	struct mutex lock;
 	struct completion done;
-	/* A timed-out request still owns the buffer. */
-	bool lost;
 };
 
 struct nss_core;
+void nss_pool_notify(struct nss_core *core, const struct nss_cmn_msg *cm, u32 len);
 
 struct nss_irq_ctx {
 	struct nss_core *core;
@@ -377,21 +396,23 @@ struct nss_core {
 	unsigned long core_rate;
 	u32 id;
 	bool loaded;
-	bool running;
+	/* Only the first SOS from a released image can finish its boot. */
+	spinlock_t state_lock;
+	bool booting;
+	bool running;		/* The command ring can accept messages. */
+	bool online;		/* Both connection tables are usable. */
 	bool wifili_probed;
 	bool wifili_started;
 	bool mesh_capable;
 	bool clocks_on;
 	/* Asked to run: set and cleared through debugfs, cleared by faults. */
 	bool up;
-	/* Wi-Fi was started on this core, so a restart starts it again. */
+	/* WiFiLi is requested, including for radios that register late. */
 	bool wifi_on;
 	bool faulted;
 	u32 faults;
 	unsigned long fault_window;
 	struct work_struct restart;
-	/* Completed once no restart is pending; WLAN interfaces wait on it. */
-	struct completion resumed;
 	struct clk **aux_clks;
 	int num_aux_clks;
 	unsigned long phys_armed;
@@ -401,6 +422,18 @@ struct nss_core {
 	 * whatever it holds above its mark.
 	 */
 	u32 pool_size;
+	u32 pool_floor;
+	u32 pool_used;
+	u32 pool_failed;
+	u32 pool_failed_seen;
+	u32 pool_grows;
+	u32 pool_shrinks;
+	u32 pool_errors;
+	unsigned long pool_sample_at;
+	unsigned long pool_idle_at;
+	bool pool_adaptive;
+	bool pool_disabled;
+	struct delayed_work pool_work;
 	void **pbuf_page;
 	dma_addr_t *pbuf_dma;
 	u32 pbuf_pages;
@@ -448,10 +481,11 @@ struct nss_core {
 	 * so by the time it holds a poolful the descriptors that handed the
 	 * first ones over have been written many times since.
 	 */
-	struct sk_buff **lent;
+	struct nss_lent_buffer *lent;
 	u32 *lent_free;
 	u32 lent_free_n;
 	u32 lent_size;
+	u32 lent_shift;
 	spinlock_t lent_lock;
 	struct completion booted;
 
@@ -480,6 +514,8 @@ void nss_doorbell(struct nss_core *core, u32 intr);
 int nss_msg_init(struct nss_core *core);
 int nss_msg_send(struct nss_core *core, void *msg, size_t len);
 int nss_msg_send_quiet(struct nss_core *core, void *msg, size_t len);
+int nss_msg_send_tracked(struct nss_core *core, void *msg, size_t len,
+			 bool *pending);
 int nss_msg_transact(struct nss_core *core, void *msg, size_t len, size_t room);
 bool nss_msg_complete(struct nss_core *core, const struct n2h_descriptor *desc);
 int nss_msg_probe(struct nss_core *core, struct seq_file *s);
@@ -504,6 +540,8 @@ void nss_wifili_bind(struct nss_core *core);
 bool nss_wifili_owns(const struct net_device *dev);
 bool nss_wifili_is_soc(u32 if_num);
 void nss_wifili_me_snoop(u32 if_num, struct sk_buff *skb);
+bool nss_wifili_special_recv(struct nss_core *core, struct napi_struct *napi,
+			     const struct n2h_descriptor *desc, struct sk_buff *skb);
 bool nss_wifili_rx_80211(u32 if_num, struct net_device *dev,
 			 struct sk_buff *skb, struct napi_struct *napi);
 void nss_wifili_me_print(struct seq_file *s);
@@ -535,7 +573,7 @@ void nss_phys_arm_ports(struct nss_core *core);
 void nss_phys_event(struct nss_core *core, unsigned long event,
 		    struct net_device *dev);
 void nss_flow_bind(struct nss_core *core);
-bool nss_flow_is_ours(int ifindex);
+enum qca_ppe_fw_flow nss_flow_takes(struct flow_cls_offload *f);
 int nss_flow_ifnum(struct nss_core *core, int ifindex, u32 *mtu);
 int nss_flow_pppoe_hold(struct nss_core *core, u16 sid, const u8 *server,
 			const u8 *local, int port, u32 mtu, u32 tag);
@@ -562,6 +600,7 @@ void nss_bridge_start(struct nss_core *core);
 void nss_bridge_stop(void);
 void nss_bridge_print(struct seq_file *s);
 void nss_flow_flush(void);
+int nss_flow_configure(struct nss_core *core);
 void nss_flow_withdraw_dev(const struct net_device *dev);
 int nss_flow_dyn_alloc(struct nss_core *core, u32 type);
 void nss_flow_dyn_free(struct nss_core *core, u32 type, int if_num);

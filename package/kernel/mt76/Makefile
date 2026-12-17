@@ -1,16 +1,18 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=mt76
-PKG_RELEASE:=7
+PKG_RELEASE:=3
 
 PKG_LICENSE:=BSD-3-Clause-Clear
 PKG_LICENSE_FILES:=
 
-PKG_SOURCE_URL:=https://github.com/Sirherobrine23/mt76
+PKG_SOURCE_URL:=https://github.com/openwrt/mt76
 PKG_SOURCE_PROTO:=git
-PKG_SOURCE_DATE:=2026-11-26
-PKG_SOURCE_VERSION:=21c0868e12ee8a40705c83cae12d189aafad6a18
-PKG_MIRROR_HASH:=skip
+# Keep this version paired with the local mac80211 SCS, MSCS and beacon APIs.
+# Patch 103 adapts the WED flow statistics callback to this driver.
+PKG_SOURCE_DATE:=2026-10-28
+PKG_SOURCE_VERSION:=0936617dc529ff9da0385221d3fa6de732231177
+PKG_MIRROR_HASH:=3a3844097e66021f21f0ec8508cb740ef6536a2243f74c47fd5a898edb26839f
 
 PKG_MAINTAINER:=Felix Fietkau <nbd@nbd.name>
 PKG_USE_NINJA:=0
@@ -241,9 +243,6 @@ define KernelPackage/mt7915e
 ifneq ($(CONFIG_TARGET_mediatek_filogic)$(CONFIG_TARGET_mediatek_mt7622),)
   MODPARAMS.mt7915e:=wed_enable=Y
 endif
-ifneq ($(CONFIG_TARGET_airoha_an7581)$(CONFIG_TARGET_airoha_an7583),)
-  MODPARAMS.mt7915e:=wed_enable=Y npu_enable=1 wed_red_enable=1
-endif
 endef
 
 define KernelPackage/mt7916-firmware
@@ -420,6 +419,10 @@ ifdef CONFIG_PACKAGE_MAC80211_MESH
   NOSTDINC_FLAGS += -DCONFIG_MAC80211_MESH
 endif
 
+ifdef CONFIG_PACKAGE_MAC80211_DEBUGFS
+  NOSTDINC_FLAGS += -DCONFIG_MAC80211_DEBUGFS
+endif
+
 ifdef CONFIG_PACKAGE_CFG80211_TESTMODE
   NOSTDINC_FLAGS += -DCONFIG_NL80211_TESTMODE
   PKG_MAKE_FLAGS += CONFIG_NL80211_TESTMODE=y
@@ -485,12 +488,6 @@ ifdef CONFIG_PACKAGE_kmod-mt7915e
   ifdef CONFIG_TARGET_mediatek_filogic
     PKG_MAKE_FLAGS += CONFIG_MT798X_WMAC=y
     NOSTDINC_FLAGS += -DCONFIG_MT798X_WMAC
-  endif
-  ifdef CONFIG_TARGET_airoha_an7581
-    PKG_MAKE_FLAGS += CONFIG_MT76_NPU=y
-    PKG_MAKE_FLAGS += CONFIG_MT7915_NPU=y
-    NOSTDINC_FLAGS += -DCONFIG_MT76_NPU
-    NOSTDINC_FLAGS += -DCONFIG_MT7915_NPU
   endif
 endif
 ifdef CONFIG_PACKAGE_kmod-mt792x-common
@@ -642,7 +639,6 @@ define KernelPackage/mt7981-firmware/install
 		$(PKG_BUILD_DIR)/firmware/mt7981_wa.bin \
 		$(PKG_BUILD_DIR)/firmware/mt7981_wm.bin \
 		$(PKG_BUILD_DIR)/firmware/mt7981_rom_patch.bin \
-		$(PKG_BUILD_DIR)/firmware/mt7981_eeprom_mt7976_dbdc.bin \
 		$(1)/lib/firmware/mediatek
 endef
 

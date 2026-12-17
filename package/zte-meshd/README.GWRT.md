@@ -8,12 +8,12 @@
 |---|---|
 | 仓库 | https://github.com/fxfall/ZWRT |
 | 分支 | `next` |
-| 提交 | `ba90ad2c4ffa6a7d6ef784bf2fbf19761127202d`（2026-12-17 `next`） |
+| 提交 | `68d00b7e824d1e29e5483904d0c79e1abf408d89`（2026-12-14） |
 | 原路径 | `package/zte/zte-meshd` |
-| 版本 | `3.0.0-r11` |
+| 版本 | `2.2.0-r3` |
 | 许可 | GPL-2.0-only（各文件保留 SPDX 头） |
 
-配套 LuCI 界面同样移植：`package/luci-app-zte-mesh`（原 `package/zte/luci-app-zte-mesh`，`3.0.0-r6`）。
+配套 LuCI 界面同样移植：`package/luci-app-zte-mesh`（原 `package/zte/luci-app-zte-mesh`，`2.2.0-r4`）。
 
 ## 它是什么
 
@@ -31,15 +31,9 @@ IEEE 1905.1 / Wi-Fi EasyMesh 控制器与代理合一的守护进程：
 ## GWRT 侧的改动
 
 1. 落位到本树，除下面「GWRT 适配」一处内核头兼容外**未修改上游逻辑**。
-2. `/etc/config/zte_mesh` 保持上游默认 `enabled=0`：`transport` + `controller`
-   进程仍常驻（上游设计，切换开关不必等启动），但 `enabled=0` 时只做清理，不下发
-   无线/网络配置。首次启动会补写 `mesh_token` / `mesh_key` 到 `/etc/config/zte_mesh`。
-3. WPS 键仍然归 GWRT：`/etc/rc.wps/10-zte-mesh` 和 WPS 按键热插拔脚本只在
-   `zte_mesh.global.enabled=1` 时接手，否则返回非 0 让 `/etc/rc.wps/50-gwrt-mesh`
-   继续执行。少了这层判断时，守护进程常驻导致 ubus 对象一直存在，`enabled=0`
-   下也会吞掉 GWRT 一键配对，按键还会进入 ZWRT `agent_onboard` 把 LAN 临时切成
-   DHCP（回归测试 `scripts/tests/test-zte-mesh-wps-gate.sh`）。
-4. 打包进 MT7981（`gwrt-mk-xingloo-ax3000-config.sh`）与 AN7581
+2. `/etc/config/zte_mesh` 保持上游默认 `enabled=0`：不开启时守护进程空转，不改
+   `wireless` / `network` 配置，固件行为与未集成时一致。
+3. 打包进 MT7981（`gwrt-mk-xingloo-ax3000-config.sh`）与 AN7581
    （`gwrt-mk-an7581-config.sh`）两套配置生成器，默认关闭、菜单常驻：
    「网络 → Wi-Fi Mesh 组网」。
 
@@ -50,7 +44,7 @@ IEEE 1905.1 / Wi-Fi EasyMesh 控制器与代理合一的守护进程：
 - `src/zte_mesh_transport.c`：以符号存在性（`#ifndef ZTE_NPU_CTL_IOC_MESH_ROAM`）
   判断是否使用本地 fallback 定义，而不是只看 `linux/zte_npu_ctl.h` 是否存在；
   运行时把 `ENOTTY` / `ENOSYS` 视为「无硬件 NPU 漫游」，软件记录降级，不报错。
-- 编译验证：GWRT ZWRT 树（ZX279133 / aarch64）`zte-meshd-3.0.0-r11.apk` 实编通过，
+- 编译验证：GWRT ZWRT 树（ZX279133 / aarch64）`zte-meshd-2.2.0-r3.apk` 实编通过，
   122,761 字节；同一份源码用于 AN7581，仅工具链不同。
 
 ## 已知冲突

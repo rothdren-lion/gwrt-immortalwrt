@@ -54,56 +54,6 @@ function mesh(st, disc, topo, apmode) {
 }
 
 let mode = ARGV[0], result;
-
-function _role_zte(role) {
-	if (role == 'controller' || role == 'master' || role == 'main') return 'cap';
-	if (role == 'agent' || role == 'slave') return 'sap';
-	return 'unconfigured';
-}
-function _link_zte(t) {
-	t = lc('' + (t ?? ''));
-	if (t == 'wired' || t == 'ethernet' || t == 'lan') return 'wired';
-	if (t == 'wifi' || t == 'wireless' || t == 'wlan' || t == '80211s' || t == 'wds' || t == 'mwds' || t == 'fttr') return 'wireless';
-	return 'unknown';
-}
-function mesh_zte(d) {
-	if (!d || d.service_running === false) return { available: false };
-	let self = mac(d.local_node_id);
-	let role = _role_zte(d.role);
-	let nodes = array(d.nodes), members = [], online = 0;
-	for (let n in nodes) {
-		if (!n || n.type != 'report') continue;
-		let id = mac(n.node_id ?? n.al_mac ?? n.br_mac ?? n.mac);
-		if (id == '' || id == self) continue;
-		let r = _role_zte(n.role);
-		if (r == 'unconfigured') continue;
-		if (n.online === false || n.tx_status == 'offline') continue;
-		online++;
-		push(members, { mac: n.br_mac ?? n.al_mac ?? colon(id), ip: n.ip ?? '',
-			name: n.custom_alias ?? n.alias ?? n.hostname ?? n.model ?? '',
-			model: n.model ?? '', role: r, online: true,
-			clients: length(array(n.clients)),
-			uplink: { type: _link_zte(n.backhaul_type) } });
-	}
-	let devices = [], seen = {};
-	if (role == 'cap') {
-		for (let nb in array(d.discovered_neighbors)) {
-			let id = mac(nb.al_mac ?? nb.mac);
-			if (id == '' || id == self || seen[id]) continue;
-			seen[id] = true;
-			push(devices, { mac: colon(id), ip: nb.ip ?? '',
-				name: nb.model ?? nb.vendor ?? '', model: nb.model ?? '',
-				last_seen: nb.age_sec ?? 0, role: 'unconfigured', pairable: true });
-		}
-	}
-	let ssids = [];
-	for (let s in [ d.ssid, d.ssid_5g, d.ssid_5gh ])
-		if (type(s) == 'string' && s != '' && index(ssids, s) < 0) push(ssids, s);
-	return { available: true, role: role, cap_ip: d.controller_ip ?? '',
-		peers_online: online, peers_total: online, apmode: 0, ssids: ssids,
-		discover: map(devices, x => x.mac), discovered_devices: devices, members,
-		firmware: '', refresh_interval: 5 };
-}
 if (mode == 'quote') {
 	let s = sprintf('%.J', ARGV[1] ?? '');
 	print(substr(s, 1, length(s) - 2));
@@ -123,29 +73,6 @@ else if (mode == 'mesh' || mode == 'mesh-status') {
 		result.system_time = ARGV[7] ?? '';
 		result.peers = result.members ?? [];
 	}
-}
-else if (mode == 'mesh-zte' || mode == 'mesh-status-zte') {
-	let d = object(ARGV[1]);
-	result = mesh_zte(d);
-	if (mode == 'mesh-status-zte') {
-		result.backend = 'zte-mesh';
-		result.version = 2200;
-		result.hostname = '';
-		result.portal = d.role == 'controller' || d.role == 'master';
-		result.host_ipv4 = ARGV[2] ?? '';
-		result.host_ipv6 = ARGV[3] ?? '';
-		result.active_node_count = result.peers_online ?? 0;
-		result.system_time = ARGV[4] ?? '';
-		result.peers = result.members ?? [];
-	}
-}
-else if (mode == 'mesh-discover') {
-	let d = object(ARGV[1]);
-	for (let nb in array(d.discovered_neighbors)) {
-		let id = mac(nb.al_mac ?? nb.mac);
-		if (id != '') print(colon(id) + '\n');
-	}
-	exit(0);
 }
 else if (mode == 'member') {
 	let id = mac(ARGV[2]), found = false;

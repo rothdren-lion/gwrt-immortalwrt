@@ -1,0 +1,319 @@
+From: Felix Fietkau <nbd@nbd.name>
+Date: Thu, 19 Nov 2026 00:22:57 +0800
+Subject: [PATCH] wifi: mac80211: preserve active AP links and MBSSID lifetime
+
+Since stop_ap works per link, ___cfg80211_stop_ap() stops one link of an AP
+MLD, but clears state that belongs to the interface: the connection owner,
+the SSID and the QoS map. The other links keep beaconing with an empty SSID
+in NL80211_CMD_GET_INTERFACE and no DSCP to user priority map, until the
+next START_AP on some link sets them again.
+
+Since stop_ap works per link, ieee80211_stop_ap() stops one link of an AP
+MLD, but turns off the carrier of every AP_VLAN of the interface and clears
+interface state: the SSID, the S1G flag and the beacon rate flag. A
+4-address station on another link loses the carrier of its AP_VLAN, and
+with it its bridge port, whenever any link stops.
+
+ieee80211_stop_ap() stops one link, but calls ieee80211_stop_mbssid(),
+which walks every active link of the interface. The stop of one link of an
+AP MLD thus takes apart the MBSSID set of each other link and stops the
+interfaces of those sets, on radios that keep running.
+
+Keep the final implementation of this responsibility directly; subsequent
+repairs listed below are integrated without intermediate replacements.
+
+Merged from:
+  410-mac80211-mlo-ap-link-lifecycle.patch - wifi: mac80211: preserve active AP links and MBSSID lifetime
+  458-wifi-mac80211-send-MLO-group-frames-only-on-links-wi.patch - wifi: mac80211: send MLO group frames only on links with a  running AP
+  479-wifi-mac80211-wait-for-RCU-only-when-a-vif-link-is-r.patch - wifi: mac80211: wait for RCU only when a vif link is removed
+
+Previous merged from (410-mac80211-mlo-ap-link-lifecycle.patch):
+  410-wifi-cfg80211-keep-the-interface-state-while-another-AP-link-beacons.patch
+  411-wifi-mac80211-keep-the-carrier-while-another-AP-link-beacons.patch
+  412-wifi-mac80211-stop-only-the-MBSSID-set-of-the-stopped-AP-link.patch
+
+Original-commit: ce8ef1122015eea58c300485a330320985a27a19
+Original-commit: 73a2d8189877717fc31ce69167a38cc02197a1d0
+Fixes: 963d0e8d08d9 ("wifi: mac80211: optionally implement MLO multicast TX")
+Fixes: b2e8434f1829 ("wifi: mac80211: set up/tear down client vif links properly")
+
+Signed-off-by: Felix Fietkau <nbd@nbd.name>
+Signed-off-by: ViKing <viking.yfy@qq.com>
+
+--- a/net/mac80211/cfg.c
++++ b/net/mac80211/cfg.c
+@@ -2032,6 +2032,7 @@ static int ieee80211_stop_ap(struct wiph
+ 	struct ieee80211_bss_conf *link_conf = link->conf;
+ 	u64 changes = BSS_CHANGED_BEACON_ENABLED;
+ 	LIST_HEAD(keys);
++	bool last;
+ 
+ 	lockdep_assert_wiphy(local->hw.wiphy);
+ 
+@@ -2055,11 +2056,11 @@ static int ieee80211_stop_ap(struct wiph
+ 
+ 	ieee80211_free_next_beacon(link);
+ 
+-	/* turn off carrier for this interface and dependent VLANs */
+-	list_for_each_entry(vlan, &sdata->u.ap.vlans, u.vlan.list)
+-		netif_carrier_off(vlan->dev);
++	last = ieee80211_num_beaconing_links(sdata) <= 1;
++	if (last) {
++		list_for_each_entry(vlan, &sdata->u.ap.vlans, u.vlan.list)
++			netif_carrier_off(vlan->dev);
+ 
+-	if (ieee80211_num_beaconing_links(sdata) <= 1) {
+ 		netif_carrier_off(dev);
+ 		sdata->u.ap.active = false;
+ 	}
+@@ -2098,13 +2099,15 @@ static int ieee80211_stop_ap(struct wiph
+ 
+ 	__sta_info_flush(sdata, true, link_id, NULL);
+ 
+-	ieee80211_stop_mbssid(sdata);
++	ieee80211_stop_mbssid_link(sdata, link_conf);
+ 	RCU_INIT_POINTER(link_conf->tx_bss_conf, NULL);
+ 
+ 	link_conf->enable_beacon = false;
+-	sdata->beacon_rate_set = false;
+-	sdata->vif.cfg.ssid_len = 0;
+-	sdata->vif.cfg.s1g = false;
++	if (last) {
++		sdata->beacon_rate_set = false;
++		sdata->vif.cfg.ssid_len = 0;
++		sdata->vif.cfg.s1g = false;
++	}
+ 	clear_bit(SDATA_STATE_OFFCHANNEL_BEACON_STOPPED, &sdata->state);
+ 	ieee80211_link_info_change_notify(sdata, link, changes);
+ 
+--- a/net/mac80211/ieee80211_i.h
++++ b/net/mac80211/ieee80211_i.h
+@@ -2998,6 +2998,8 @@ int ieee80211_mgd_assoc_ml_reconf(struct
+ 				  struct cfg80211_ml_reconf_req *req);
+ 
+ void ieee80211_stop_mbssid(struct ieee80211_sub_if_data *sdata);
++void ieee80211_stop_mbssid_link(struct ieee80211_sub_if_data *sdata,
++				struct ieee80211_bss_conf *link_conf);
+ 
+ void
+ ieee80211_uhr_cap_ie_to_sta_uhr_cap(struct ieee80211_sub_if_data *sdata,
+--- a/net/mac80211/iface.c
++++ b/net/mac80211/iface.c
+@@ -787,60 +787,68 @@ static void ieee80211_do_stop(struct iee
+ 		ieee80211_add_virtual_monitor(local, NULL);
+ }
+ 
+-void ieee80211_stop_mbssid(struct ieee80211_sub_if_data *sdata)
++void ieee80211_stop_mbssid_link(struct ieee80211_sub_if_data *sdata,
++				struct ieee80211_bss_conf *link_conf)
+ {
+ 	struct ieee80211_sub_if_data *tx_sdata;
+-	struct ieee80211_bss_conf *link_conf, *tx_bss_conf;
++	struct ieee80211_bss_conf *tx_bss_conf;
+ 	struct ieee80211_link_data *tx_link, *link;
+-	unsigned int link_id;
+ 
+ 	lockdep_assert_wiphy(sdata->local->hw.wiphy);
+ 
+-	/* Check if any of the links of current sdata is an MBSSID. */
+-	for_each_vif_active_link(&sdata->vif, link_conf, link_id) {
+-		tx_bss_conf = sdata_dereference(link_conf->tx_bss_conf, sdata);
+-		if (!tx_bss_conf)
++	tx_bss_conf = sdata_dereference(link_conf->tx_bss_conf, sdata);
++	if (!tx_bss_conf)
++		return;
++
++	tx_sdata = vif_to_sdata(tx_bss_conf->vif);
++	RCU_INIT_POINTER(link_conf->tx_bss_conf, NULL);
++
++	/* If we are not tx sdata reset tx sdata's tx_bss_conf to avoid recusrion
++	 * while closing tx sdata at the end below.
++	 */
++	if (sdata != tx_sdata) {
++		tx_link = sdata_dereference(tx_sdata->link[tx_bss_conf->link_id],
++					    tx_sdata);
++		if (!tx_link)
++			return;
++
++		RCU_INIT_POINTER(tx_link->conf->tx_bss_conf, NULL);
++	}
++
++	/* loop through sdatas to find if any of their links
++	 * belong to same MBSSID set as the one getting deleted.
++	 */
++	for_each_sdata_link(tx_sdata->local, link) {
++		struct ieee80211_sub_if_data *link_sdata = link->sdata;
++
++		if (link_sdata == sdata || link_sdata == tx_sdata ||
++		    rcu_access_pointer(link->conf->tx_bss_conf) != tx_bss_conf)
+ 			continue;
+ 
+-		tx_sdata = vif_to_sdata(tx_bss_conf->vif);
+-		RCU_INIT_POINTER(link_conf->tx_bss_conf, NULL);
++		RCU_INIT_POINTER(link->conf->tx_bss_conf, NULL);
+ 
+-		/* If we are not tx sdata reset tx sdata's tx_bss_conf to avoid recusrion
+-		 * while closing tx sdata at the end of outer loop below.
++		/* Remove all links of matching MLD until dynamic link
++		 * removal can be supported.
+ 		 */
+-		if (sdata != tx_sdata) {
+-			tx_link = sdata_dereference(tx_sdata->link[tx_bss_conf->link_id],
+-						    tx_sdata);
+-			if (!tx_link)
+-				continue;
++		cfg80211_stop_iface(link_sdata->wdev.wiphy, &link_sdata->wdev,
++				    GFP_KERNEL);
++	}
+ 
+-			RCU_INIT_POINTER(tx_link->conf->tx_bss_conf, NULL);
+-		}
++	/* If we are not tx sdata, remove links of tx sdata */
++	if (sdata != tx_sdata && ieee80211_sdata_running(tx_sdata))
++		cfg80211_stop_iface(tx_sdata->wdev.wiphy,
++				    &tx_sdata->wdev, GFP_KERNEL);
++}
+ 
+-		/* loop through sdatas to find if any of their links
+-		 * belong to same MBSSID set as the one getting deleted.
+-		 */
+-		for_each_sdata_link(tx_sdata->local, link) {
+-			struct ieee80211_sub_if_data *link_sdata = link->sdata;
++void ieee80211_stop_mbssid(struct ieee80211_sub_if_data *sdata)
++{
++	struct ieee80211_bss_conf *link_conf;
++	unsigned int link_id;
+ 
+-			if (link_sdata == sdata || link_sdata == tx_sdata ||
+-			    rcu_access_pointer(link->conf->tx_bss_conf) != tx_bss_conf)
+-				continue;
+-
+-			RCU_INIT_POINTER(link->conf->tx_bss_conf, NULL);
+-
+-			/* Remove all links of matching MLD until dynamic link
+-			 * removal can be supported.
+-			 */
+-			cfg80211_stop_iface(link_sdata->wdev.wiphy, &link_sdata->wdev,
+-					    GFP_KERNEL);
+-		}
+-
+-		/* If we are not tx sdata, remove links of tx sdata and proceed */
+-		if (sdata != tx_sdata && ieee80211_sdata_running(tx_sdata))
+-			cfg80211_stop_iface(tx_sdata->wdev.wiphy,
+-					    &tx_sdata->wdev, GFP_KERNEL);
+-	}
++	lockdep_assert_wiphy(sdata->local->hw.wiphy);
++
++	for_each_vif_active_link(&sdata->vif, link_conf, link_id)
++		ieee80211_stop_mbssid_link(sdata, link_conf);
+ }
+ 
+ static int ieee80211_stop(struct net_device *dev)
+--- a/net/mac80211/link.c
++++ b/net/mac80211/link.c
+@@ -195,6 +195,9 @@ static void ieee80211_tear_down_links(st
+ 	LIST_HEAD(keys);
+ 	unsigned int link_id;
+ 
++	if (!mask)
++		return;
++
+ 	for (link_id = 0; link_id < IEEE80211_MLD_MAX_NUM_LINKS; link_id++) {
+ 		if (!(mask & BIT(link_id)))
+ 			continue;
+--- a/net/mac80211/tx.c
++++ b/net/mac80211/tx.c
+@@ -3954,6 +3954,32 @@ static bool ieee80211_drop_unauth_port(s
+ 	return true;
+ }
+ 
++/* a stopped link of an AP MLD stays in active_links until the link goes */
++static bool ieee80211_ap_link_running(struct ieee80211_sub_if_data *sdata,
++				      unsigned int link_id)
++{
++	struct ieee80211_sub_if_data *ap = container_of(sdata->bss,
++					   struct ieee80211_sub_if_data, u.ap);
++	struct ieee80211_link_data *link = rcu_dereference(ap->link[link_id]);
++
++	return link && rcu_access_pointer(link->u.ap.beacon);
++}
++
++/* the AP of the link of a group addressed frame can stop after the enqueue */
++static bool ieee80211_tx_link_stopped(struct ieee80211_sub_if_data *sdata,
++				      struct ieee80211_tx_info *info)
++{
++	unsigned int link_id = u32_get_bits(info->control.flags,
++					    IEEE80211_TX_CTRL_MLO_LINK);
++
++	if (link_id == IEEE80211_LINK_UNSPECIFIED ||
++	    (sdata->vif.type != NL80211_IFTYPE_AP &&
++	     sdata->vif.type != NL80211_IFTYPE_AP_VLAN))
++		return false;
++
++	return !ieee80211_ap_link_running(sdata, link_id);
++}
++
+ struct sk_buff *ieee80211_tx_dequeue(struct ieee80211_hw *hw,
+ 				     struct ieee80211_txq *txq)
+ {
+@@ -4018,6 +4044,11 @@ begin:
+ 	tx.skb = skb;
+ 	tx.sdata = vif_to_sdata(info->control.vif);
+ 
++	if (!txq->sta && ieee80211_tx_link_stopped(tx.sdata, info)) {
++		ieee80211_free_txskb(&local->hw, skb);
++		goto begin;
++	}
++
+ 	if (txq->sta) {
+ 		tx.sta = container_of(txq->sta, struct sta_info, sta);
+ 
+@@ -4632,11 +4663,26 @@ static void ieee80211_mlo_multicast_tx_o
+ 	__ieee80211_subif_start_xmit(out, sdata->dev, 0, ctrl_flags, NULL);
+ }
+ 
++static u16 ieee80211_mlo_multicast_links(struct ieee80211_sub_if_data *sdata)
++{
++	unsigned long active = sdata->vif.active_links;
++	unsigned int link_id;
++	u16 links = 0;
++
++	rcu_read_lock();
++	for_each_set_bit(link_id, &active, IEEE80211_MLD_MAX_NUM_LINKS)
++		if (ieee80211_ap_link_running(sdata, link_id))
++			links |= BIT(link_id);
++	rcu_read_unlock();
++
++	return links;
++}
++
+ static void ieee80211_mlo_multicast_tx(struct net_device *dev,
+ 				       struct sk_buff *skb)
+ {
+ 	struct ieee80211_sub_if_data *sdata = IEEE80211_DEV_TO_SUB_IF(dev);
+-	unsigned long links = sdata->vif.active_links;
++	unsigned long links = ieee80211_mlo_multicast_links(sdata);
+ 	unsigned int link;
+ 	u32 ctrl_flags = IEEE80211_TX_CTRL_MCAST_MLO_FIRST_TX;
+ 
+--- a/net/wireless/ap.c
++++ b/net/wireless/ap.c
+@@ -35,12 +35,15 @@ static int ___cfg80211_stop_ap(struct cf
+ 
+ 	err = rdev_stop_ap(rdev, dev, link_id);
+ 	if (!err) {
+-		wdev->conn_owner_nlportid = 0;
+ 		wdev->links[link_id].ap.beacon_interval = 0;
+ 		memset(&wdev->links[link_id].ap.chandef, 0,
+ 		       sizeof(wdev->links[link_id].ap.chandef));
+-		wdev->u.ap.ssid_len = 0;
+-		rdev_set_qos_map(rdev, dev, NULL);
++
++		if (!cfg80211_beaconing_iface_active(wdev)) {
++			wdev->conn_owner_nlportid = 0;
++			wdev->u.ap.ssid_len = 0;
++			rdev_set_qos_map(rdev, dev, NULL);
++		}
+ 		if (notify)
+ 			nl80211_send_ap_stopped(wdev, link_id);
+ 

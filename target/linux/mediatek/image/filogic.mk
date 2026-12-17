@@ -49,12 +49,17 @@ define Build/mt7988-bl31-uboot
 	cat $(STAGING_DIR_IMAGE)/mt7988_$1-u-boot.fip >> $@
 endef
 
+# Prepend a GPT with a single "FIT" partition holding the current image.
+# The partition starts at 4 MiB to match the allocation unit size of
+# most SD cards, so that writes to the overlay do not straddle flash
+# pages and erase blocks.
 define Build/simplefit
-	cp $@ $@.tmp 2>/dev/null || true
+	rm -f $@.tmp
 	ptgen -g -o $@.tmp -a 1 -l 1024 \
-	-t 0x2e -N FIT		-p $(CONFIG_TARGET_ROOTFS_PARTSIZE)M@17k
-	cat $@.tmp >> $@
-	rm $@.tmp
+	-t 0x2e -N FIT		-p $(CONFIG_TARGET_ROOTFS_PARTSIZE)M@4M
+	$(call Image/pad-to,$@.tmp,4M)
+	cat $@ >> $@.tmp
+	mv $@.tmp $@
 endef
 
 define Build/mt798x-gpt
@@ -134,7 +139,7 @@ define Build/cetron-header
 		printf "$(magic)" | dd bs=4 count=1 conv=sync 2>/dev/null; \
 		cat $@; \
 	) > $@.tmp
-	fw_crc=$$(gzip -c $@.tmp | tail -c 8 | od -An -N4 -tx4 --endian little | tr -d ' \n'); \
+	fw_crc=$$(gzip -c $@.tmp | tail -c 8 | od -An -tx4 --endian little | tr -d ' \n' | cut -c1-8); \
 	printf "$$(echo $$fw_crc | sed 's/../\\x&/g')" | cat - $@.tmp > $@
 	rm $@.tmp
 endef
@@ -144,6 +149,13 @@ define Build/tenda-mkdualimageheader
 	gzip -c "$@" | tail -c8 >>"$@.new"
 	cat "$@" >>"$@.new"
 	mv "$@.new" "$@"
+endef
+
+define Device/fit-with-rootfs-node
+  # The FIT includes the size and hash of the finished per-device SquashFS.
+  KERNEL_DEPENDS = $$(KDIR)/root.squashfs$$(if $$(TARGET_PER_DEVICE_ROOTFS),+pkg=$$(ROOTFS_ID/$$(DEVICE_NAME)))
+  KERNEL = kernel-bin | lzma | \
+	fit-with-netgear-top-level-rootfs-node lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb
 endef
 
 define Device/abt_asr3000
@@ -219,7 +231,8 @@ TARGET_DEVICES += acer_predator-w6d
 
 define Device/acer_predator-w6x-stock
   DEVICE_VENDOR := Acer
-  DEVICE_MODEL := Predator Connect W6x (Stock Layout)
+  DEVICE_MODEL := Predator Connect W6x
+  DEVICE_VARIANT := (stock layout)
   DEVICE_DTS := mt7986a-acer-predator-w6x-stock
   SUPPORTED_DEVICES += acer,predator-w6x
   DEVICE_DTS_DIR := ../dts
@@ -236,7 +249,8 @@ TARGET_DEVICES += acer_predator-w6x-stock
 
 define Device/acer_predator-w6x-ubootmod
   DEVICE_VENDOR := Acer
-  DEVICE_MODEL := Predator Connect W6x (OpenWrt U-Boot Layout)
+  DEVICE_MODEL := Predator Connect W6x
+  DEVICE_VARIANT := (OpenWrt U-Boot layout)
   DEVICE_DTS := mt7986a-acer-predator-w6x-ubootmod
   DEVICE_DTS_DIR := ../dts
   DEVICE_PACKAGES := kmod-usb3 kmod-leds-ws2812b kmod-mt7915e kmod-mt7986-firmware mt7986-wo-firmware automount
@@ -399,7 +413,6 @@ define Device/airpi_ap3000m
   KERNEL_INITRAMFS := kernel-bin | lzma | \
         fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 64k
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
-  DEFAULT := n
 endef
 TARGET_DEVICES += airpi_ap3000m
 
@@ -586,7 +599,7 @@ TARGET_DEVICES += asus_zenwifi-bt8
 define Device/asus_zenwifi-bt8-ubootmod
   DEVICE_VENDOR := ASUS
   DEVICE_MODEL := ZenWiFi BT8
-  DEVICE_VARIANT := U-Boot mod
+  DEVICE_VARIANT := (OpenWrt U-Boot layout)
   DEVICE_DTS := mt7988d-asus-zenwifi-bt8-ubootmod
   DEVICE_DTS_DIR := ../dts
   DEVICE_DTS_LOADADDR := 0x45f00000
@@ -958,11 +971,11 @@ define Device/buffalo_wsr-6000ax8
 endef
 TARGET_DEVICES += buffalo_wsr-6000ax8
 
-define Device/cetron_ct3003
+define Device/cetron_ct3003-stock
   DEVICE_VENDOR := Cetron
   DEVICE_MODEL := CT3003
   DEVICE_VARIANT := (stock layout)
-  DEVICE_DTS := mt7981b-cetron-ct3003
+  DEVICE_DTS := mt7981b-cetron-ct3003-stock
   DEVICE_DTS_DIR := ../dts
   SUPPORTED_DEVICES += cetron,ct3003-stock mediatek,mt7981-spim-snand-rfb
   DEVICE_PACKAGES := kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware
@@ -975,7 +988,7 @@ define Device/cetron_ct3003
   IMAGES += factory.bin
   IMAGE/factory.bin := $$(IMAGE/sysupgrade.bin) | cetron-header rd30 CT3003
 endef
-TARGET_DEVICES += cetron_ct3003
+TARGET_DEVICES += cetron_ct3003-stock
 
 define Device/cetron_ct3003-ubootmod
   DEVICE_VENDOR := Cetron
@@ -1289,10 +1302,6 @@ define Device/comfast_cf-xr186
   DEVICE_DTS_DIR := ../dts
   SUPPORTED_DEVICES += cf-xr186
   DEVICE_PACKAGES := kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware
-  KERNEL := kernel-bin | lzma | \
-	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb
-  KERNEL_INITRAMFS := kernel-bin | lzma | \
-	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
@@ -1538,11 +1547,11 @@ define Device/cudy_re3000-v1
 endef
 TARGET_DEVICES += cudy_re3000-v1
 
-define Device/cudy_tr3000-256mb-v1
+define Device/cudy_tr3000-v1-256mb
   DEVICE_VENDOR := Cudy
   DEVICE_MODEL := TR3000
-  DEVICE_VARIANT := 256mb v1
-  DEVICE_DTS := mt7981b-cudy-tr3000-256mb-v1
+  DEVICE_VARIANT := v1 (256M)
+  DEVICE_DTS := mt7981b-cudy-tr3000-v1-256mb
   DEVICE_DTS_DIR := ../dts
   SUPPORTED_DEVICES += R103
   UBINIZE_OPTS := -E 5
@@ -1553,7 +1562,7 @@ define Device/cudy_tr3000-256mb-v1
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
   DEVICE_PACKAGES := kmod-usb3 kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware automount
 endef
-TARGET_DEVICES += cudy_tr3000-256mb-v1
+TARGET_DEVICES += cudy_tr3000-v1-256mb
 
 define Device/cudy_tr3000-v1
   DEVICE_VENDOR := Cudy
@@ -1982,7 +1991,7 @@ TARGET_DEVICES += elecom_wrc-x6000qs
 
 define Device/gatonetworks_gdsp
   DEVICE_VENDOR := GatoNetworks
-  DEVICE_MODEL := gdsp
+  DEVICE_MODEL := GDSP
   DEVICE_DTS := mt7981b-gatonetworks-gdsp
   DEVICE_DTS_OVERLAY := \
   mt7981b-gatonetworks-gdsp-gps \
@@ -1991,7 +2000,7 @@ define Device/gatonetworks_gdsp
   DEVICE_DTS_DIR := ../dts
   DEVICE_DTC_FLAGS := --pad 4096
   IMAGES := sysupgrade.itb
-  IMAGE_SIZE := 32768k
+  IMAGE_SIZE := 31232k
   DEVICE_PACKAGES := e2fsprogs f2fsck mkf2fs fitblk \
     kmod-mt7915e kmod-mt7981-firmware \
     kmod-usb-net-qmi-wwan kmod-usb-serial-option kmod-usb3 \
@@ -1999,8 +2008,8 @@ define Device/gatonetworks_gdsp
   ARTIFACTS := preloader.bin bl31-uboot.fip sdcard.img.gz
   ARTIFACT/preloader.bin := mt7981-bl2 nor-ddr3
   ARTIFACT/bl31-uboot.fip := mt7981-bl31-uboot gatonetworks_gdsp
-  ARTIFACT/sdcard.img.gz := simplefit |\
-  append-image squashfs-sysupgrade.itb | check-size | libdeflate-gzip
+  ARTIFACT/sdcard.img.gz := append-image squashfs-sysupgrade.itb | \
+  check-size | simplefit | libdeflate-gzip
   KERNEL := kernel-bin | libdeflate-gzip
   KERNEL_INITRAMFS := kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 64k
@@ -2167,11 +2176,11 @@ define Device/globitel_bt-r320
 endef
 TARGET_DEVICES += globitel_bt-r320
 
-define Device/h3c_magic-nx30-pro
+define Device/h3c_magic-nx30-pro-ubootmod
   DEVICE_VENDOR := H3C
   DEVICE_MODEL := Magic NX30 Pro
   DEVICE_VARIANT := (OpenWrt U-Boot layout)
-  DEVICE_DTS := mt7981b-h3c-magic-nx30-pro
+  DEVICE_DTS := mt7981b-h3c-magic-nx30-pro-ubootmod
   DEVICE_DTS_DIR := ../dts
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
@@ -2192,7 +2201,7 @@ define Device/h3c_magic-nx30-pro
   ARTIFACT/preloader.bin := mt7981-bl2 spim-nand-ddr3
   ARTIFACT/bl31-uboot.fip := mt7981-bl31-uboot h3c_magic-nx30-pro
 endef
-TARGET_DEVICES += h3c_magic-nx30-pro
+TARGET_DEVICES += h3c_magic-nx30-pro-ubootmod
 
 define Device/hiveton_h5000m
   DEVICE_VENDOR := Hiveton
@@ -2768,11 +2777,11 @@ define Device/konka_komi-a31
 endef
 TARGET_DEVICES += konka_komi-a31
 
-define Device/livinet_zr-3020
+define Device/livinet_zr-3020-stock
   DEVICE_VENDOR := Livinet
   DEVICE_MODEL := ZR-3020
   DEVICE_VARIANT := (stock layout)
-  DEVICE_DTS := mt7981b-livinet-zr-3020
+  DEVICE_DTS := mt7981b-livinet-zr-3020-stock
   DEVICE_DTS_DIR := ../dts
   DEVICE_PACKAGES := kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware
   SUPPORTED_DEVICES += mediatek,mt7981-spim-snand-gsw-rfb
@@ -2785,7 +2794,7 @@ define Device/livinet_zr-3020
   IMAGE/factory.bin := append-ubi | check-size $$$$(IMAGE_SIZE)
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
 endef
-TARGET_DEVICES += livinet_zr-3020
+TARGET_DEVICES += livinet_zr-3020-stock
 
 define Device/livinet_zr-3020-ubootmod
   DEVICE_VENDOR := Livinet
@@ -2826,6 +2835,7 @@ endef
 TARGET_DEVICES += livinet_li320
 
 define Device/ltc_vl7m19k
+  $(call Device/fit-with-rootfs-node)
   DEVICE_VENDOR := LTC
   DEVICE_MODEL := Velo7 Max
   DEVICE_ALT0_VENDOR := Tozed Kangwei
@@ -2834,8 +2844,6 @@ define Device/ltc_vl7m19k
   DEVICE_DTS_DIR := ../dts
   DEVICE_PACKAGES := kmod-mt7996-firmware kmod-phy-realtek kmod-usb3 \
 	mt7988-wo-firmware rtl826x-firmware automount
-  KERNEL = kernel-bin | lzma | \
-	fit-with-netgear-top-level-rootfs-node lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
   SUPPORTED_DEVICES += mediatek,mt7988a-dsa-10g-spim-snand
 endef
@@ -3234,6 +3242,7 @@ endef
 TARGET_DEVICES += netcraze_nc-4410
 
 define Device/netgear_eax17
+  $(call Device/fit-with-rootfs-node)
   DEVICE_VENDOR := NETGEAR
   DEVICE_MODEL := EAX17
   DEVICE_ALT0_VENDOR := NETGEAR
@@ -3263,8 +3272,6 @@ define Device/netgear_eax17
   NETGEAR_ENC_HW_ID_LIST := 1010000013120000_NETGEAR
   NETGEAR_ENC_MODEL_LIST := EAX17;EAX11v3;EAX15v3;EAX14v3;EAX12v2;EAX16;EAX19
   DEVICE_PACKAGES := kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware
-  KERNEL = kernel-bin | lzma | \
-	fit-with-netgear-top-level-rootfs-node lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb
   KERNEL_IN_UBI := 1
   IMAGE_SIZE := 81920k
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
@@ -3545,6 +3552,43 @@ define Device/openwrt_one
 endef
 TARGET_DEVICES += openwrt_one
 
+define Device/oray_pgy-x1pro
+  DEVICE_VENDOR := Oray
+  DEVICE_MODEL := PGY-X1Pro
+  DEVICE_ALT0_VENDOR := OrayBox
+  DEVICE_ALT0_MODEL := X1 Pro
+  DEVICE_ALT1_VENDOR := Beirui
+  DEVICE_ALT1_MODEL := PGY-X1Pro
+  DEVICE_ALT2_VENDOR := Dandelion
+  DEVICE_ALT2_MODEL := X1 Pro
+  DEVICE_ALT3_VENDOR := Pomegranate
+  DEVICE_ALT3_MODEL := X1 Pro
+  DEVICE_ALT4_VENDOR := AweSeed
+  DEVICE_ALT4_MODEL := X1 Pro
+  DEVICE_DTS := mt7981b-oray-pgy-x1pro
+  DEVICE_DTS_DIR := ../dts
+  UBINIZE_OPTS := -E 5
+  BLOCKSIZE := 128k
+  PAGESIZE := 2048
+  KERNEL_IN_UBI := 1
+  UBOOTENV_IN_UBI := 1
+  IMAGES := sysupgrade.itb
+  KERNEL_INITRAMFS_SUFFIX := -recovery.itb
+  KERNEL := kernel-bin | libdeflate-gzip
+  KERNEL_INITRAMFS := kernel-bin | lzma | \
+	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | \
+	pad-to 64k
+  IMAGE/sysupgrade.itb := append-kernel | \
+	fit gzip $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-static-with-rootfs | \
+	append-metadata
+  DEVICE_PACKAGES := kmod-mt7915e kmod-mt7981-firmware \
+	mt7981-wo-firmware kmod-regulator-userspace-consumer kmod-usb3
+  ARTIFACTS := bl31-uboot.fip preloader.bin
+  ARTIFACT/bl31-uboot.fip := mt7981-bl31-uboot oray_pgy-x1pro
+  ARTIFACT/preloader.bin := mt7981-bl2 spim-nand-ddr3-1866
+endef
+TARGET_DEVICES += oray_pgy-x1pro
+
 define Device/qihoo_360t7-common
   DEVICE_VENDOR := Qihoo
   DEVICE_DTS_DIR := ../dts
@@ -3603,7 +3647,8 @@ TARGET_DEVICES += routerich_ax3000
 
 define Device/routerich_ax3000-ubootmod
   DEVICE_VENDOR := Routerich
-  DEVICE_MODEL := AX3000 (OpenWrt U-Boot layout)
+  DEVICE_MODEL := AX3000
+  DEVICE_VARIANT := (OpenWrt U-Boot layout)
   DEVICE_DTS := mt7981b-routerich-ax3000-ubootmod
   DEVICE_DTS_DIR := ../dts
   UBINIZE_OPTS := -E 5
@@ -3665,6 +3710,24 @@ define Device/routerich_be7200
   ARTIFACT/bl31-uboot.fip := mt7987-bl31-uboot routerich_be7200
 endef
 TARGET_DEVICES += routerich_be7200
+
+define Device/ruijie_rg-eg310mg-p
+  $(call Device/fit-with-rootfs-node)
+  DEVICE_VENDOR := Ruijie
+  DEVICE_MODEL := RG-EG310MG-P
+  DEVICE_DTS := mt7988a-ruijie-rg-eg310mg-p
+  DEVICE_DTS_DIR := ../dts
+  DEVICE_PACKAGES := -wpad-openssl kmod-dsa-rtl837x kmod-hwmon-lm75 kmod-hwmon-pwmfan \
+	luci-app-poe-controller luci-i18n-poe-controller-zh-cn
+  KERNEL_LOADADDR := 0x48080000
+  BLOCKSIZE := 128k
+  PAGESIZE := 2048
+  KERNEL_IN_UBI := 1
+  IMAGES := factory.ubi sysupgrade.bin
+  IMAGE/factory.ubi := append-ubi
+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+endef
+TARGET_DEVICES += ruijie_rg-eg310mg-p
 
 define Device/ruijie_rg-x60
   DEVICE_VENDOR := Ruijie
@@ -4013,7 +4076,7 @@ define Device/tplink_tl-7dr7299-v1
   UBOOTENV_IN_UBI := 1
   IMAGES := sysupgrade.itb
   KERNEL_INITRAMFS_SUFFIX := -recovery.itb
-  KERNEL := kernel-bin | gzip
+  KERNEL := kernel-bin | libdeflate-gzip
   KERNEL_INITRAMFS := kernel-bin | lzma | \
 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 64k
   IMAGE/sysupgrade.itb := append-kernel | \
@@ -4245,11 +4308,11 @@ define Device/widelantech_wap430x
 endef
 TARGET_DEVICES += widelantech_wap430x
 
-define Device/xiaomi_mi-router-ax3000t
+define Device/xiaomi_mi-router-ax3000t-stock
   DEVICE_VENDOR := Xiaomi
   DEVICE_MODEL := Mi Router AX3000T
   DEVICE_VARIANT := (stock layout)
-  DEVICE_DTS := mt7981b-xiaomi-mi-router-ax3000t
+  DEVICE_DTS := mt7981b-xiaomi-mi-router-ax3000t-stock
   DEVICE_DTS_DIR := ../dts
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
@@ -4264,7 +4327,7 @@ endif
 endif
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
 endef
-TARGET_DEVICES += xiaomi_mi-router-ax3000t
+TARGET_DEVICES += xiaomi_mi-router-ax3000t-stock
 
 define Device/xiaomi_mi-router-ax3000t-ubootmod
   DEVICE_VENDOR := Xiaomi
@@ -4681,3 +4744,52 @@ ifneq ($(CONFIG_TARGET_ROOTFS_INITRAMFS),)
 endif
 endef
 TARGET_DEVICES += zyxel_wx5600-t0-ubootmod
+
+define Device/supergateway_s20-common
+  DEVICE_VENDOR := Super Gateway
+  DEVICE_DTS_DIR := ../dts
+  DEVICE_PACKAGES := kmod-mt7915e kmod-mt7916-firmware kmod-mt7986-firmware mt7986-wo-firmware \
+    kmod-usb3 kmod-mmc kmod-nvme kmod-fs-f2fs kmod-fs-ext4 kmod-fs-vfat \
+    mkf2fs f2fsck e2fsprogs blkid blockdev losetup automount
+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+endef
+
+define Device/supergateway_s20l
+  $(call Device/supergateway_s20-common)
+  DEVICE_MODEL := S20L
+  DEVICE_DTS := mt7986a-supergateway-s20l
+endef
+TARGET_DEVICES += supergateway_s20l
+
+define Device/supergateway_s20m
+  $(call Device/supergateway_s20-common)
+  DEVICE_MODEL := S20M
+  DEVICE_DTS := mt7986a-supergateway-s20m
+  DEVICE_PACKAGES += -kmod-mt76 -kmod-mt76-connac -kmod-mt76-core -kmod-mt7915e \
+    -kmod-mt7915-firmware -kmod-mt7916-firmware -kmod-mt7986-firmware -mt7986-wo-firmware
+endef
+TARGET_DEVICES += supergateway_s20m
+
+define Device/supergateway_s20p
+  $(call Device/supergateway_s20-common)
+  DEVICE_MODEL := S20P
+  DEVICE_DTS := mt7986a-supergateway-s20p
+endef
+TARGET_DEVICES += supergateway_s20p
+
+define Device/tplink_wma301-v2
+  $(call Device/fit-with-rootfs-node)
+  DEVICE_VENDOR := TP-Link
+  DEVICE_MODEL := WMA301
+  DEVICE_VARIANT := v2
+  DEVICE_DTS := mt7981b-tplink-wma301-v2
+  DEVICE_DTS_DIR := ../dts
+  DEVICE_PACKAGES := kmod-mt7915e kmod-mt7981-firmware mt7981-wo-firmware
+  BLOCKSIZE := 128k
+  PAGESIZE := 2048
+  KERNEL_IN_UBI := 1
+  IMAGES := factory.ubi sysupgrade.bin
+  IMAGE/factory.ubi := append-ubi
+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+endef
+TARGET_DEVICES += tplink_wma301-v2
