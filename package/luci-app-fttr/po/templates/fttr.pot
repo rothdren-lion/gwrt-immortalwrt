@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-fttr\n"
-"POT-Creation-Date: 2026-12-08 12:18+0800\n"
+"POT-Creation-Date: 2026-12-14 15:42+0800\n"
 "PO-Revision-Date: \n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -85,6 +85,9 @@ msgstr ""
 msgid "%d of %d available ports in this bridge"
 msgstr ""
 
+msgid "%d rules; DHCP DNS %s"
+msgstr ""
+
 msgid "%d second ago"
 msgstr ""
 
@@ -129,15 +132,15 @@ msgstr ""
 msgid "802.1p priority (0–7). Must be 0 for templates used by OpenWrt OMCI devices."
 msgstr ""
 
+msgid "802.1p priority (PCP)"
+msgstr ""
+
 msgid ""
 "A 56-byte register-only file is also accepted with supplemented telemetry "
 "and temperature compensation disabled."
 msgstr ""
 
 msgid "A default route does not prove Internet reachability."
-msgstr ""
-
-msgid "A fixed ONU interface is outside the configured count."
 msgstr ""
 
 msgid "A full UX3326 BOSA calibration file must be exactly"
@@ -176,6 +179,12 @@ msgstr ""
 msgid "ACS Connection Request"
 msgstr ""
 
+msgid "ACS listener"
+msgstr ""
+
+msgid "ACS redirect"
+msgstr ""
+
 msgid "ACS redirect rules (FTTR ONUs)"
 msgstr ""
 
@@ -204,6 +213,9 @@ msgid "Active rules"
 msgstr ""
 
 msgid "Actual OMCI GEM / VLAN inventory"
+msgstr ""
+
+msgid "Adapter recommendation"
 msgstr ""
 
 msgid "ADC diagnostic polynomial conversion coefficients (offsets %s)"
@@ -246,6 +258,9 @@ msgid "Advanced Settings"
 msgstr ""
 
 msgid "Advertise isolated management gateway (DHCP Option 3)"
+msgstr ""
+
+msgid "Advertise management DNS (DHCP Option 6)"
 msgstr ""
 
 msgid ""
@@ -300,7 +315,13 @@ msgstr ""
 msgid "Allow unsupported ONUs as bridge"
 msgstr ""
 
+msgid "Also clean up vendor-reserved WLANs"
+msgstr ""
+
 msgid "Alternate temperature parameters (Alt Temp)"
+msgstr ""
+
+msgid "An existing empty value is kept unless you change this setting."
 msgstr ""
 
 msgid "AN4475-G2 factory optical calibration"
@@ -413,7 +434,16 @@ msgstr ""
 msgid "Automatic"
 msgstr ""
 
+msgid "Automatic (follow ACS)"
+msgstr ""
+
 msgid "Automatic allocation"
+msgstr ""
+
+msgid ""
+"Automatic requires an enabled management network, ACS and at least one "
+"enabled DNS rule. Explicit enable requires an enabled management network and "
+"rule, even when ACS is disabled."
 msgstr ""
 
 msgid "Automatic triggers"
@@ -574,6 +604,11 @@ msgid "Business provisioning"
 msgstr ""
 
 msgid ""
+"Business service will be interrupted during reboot. The request is sent once "
+"only; do not blindly retry if its result is unknown."
+msgstr ""
+
+msgid ""
 "By default, extra WLANs are disabled and retained. Deleting objects is "
 "destructive and should only be selected deliberately."
 msgstr ""
@@ -656,13 +691,18 @@ msgstr ""
 msgid "Carrier up"
 msgstr ""
 
+msgid ""
+"Case-insensitive; an optional trailing dot is allowed. Wildcards are not "
+"supported."
+msgstr ""
+
 msgid "Center selected device"
 msgstr ""
 
-msgid "Check"
+msgid "Check management differences (read-only)"
 msgstr ""
 
-msgid "Check management differences (read-only)"
+msgid "Check service configuration"
 msgstr ""
 
 msgid "Checking"
@@ -741,6 +781,9 @@ msgstr ""
 msgid "Configuration"
 msgstr ""
 
+msgid "Configuration cannot be saved. Reopen the page and review pending changes."
+msgstr ""
+
 msgid "Configuration changed"
 msgstr ""
 
@@ -761,6 +804,14 @@ msgid ""
 "take several seconds and requires eligible ports and firewall policy."
 msgstr ""
 
+msgid ""
+"Configuration status only; clients may need to renew DHCP leases. Verify DNS "
+"and CWMP separately."
+msgstr ""
+
+msgid "Configure %s"
+msgstr ""
+
 msgid "Configured mode"
 msgstr ""
 
@@ -774,6 +825,9 @@ msgid "Configuring settings"
 msgstr ""
 
 msgid "Confirm"
+msgstr ""
+
+msgid "Confirm ONU reboot"
 msgstr ""
 
 msgid "Conflicting values; inspect observations"
@@ -885,6 +939,16 @@ msgid ""
 "port."
 msgstr ""
 
+msgid ""
+"Could not resolve an IP address for the configured Connection Request MAC "
+"from DHCP leases or ARP."
+msgstr ""
+
+msgid ""
+"Could not validate this draft. Check that the FTTR service supports "
+"candidate validation and is running."
+msgstr ""
+
 msgid "Counter slots"
 msgstr ""
 
@@ -899,7 +963,13 @@ msgid ""
 "cumulative traffic."
 msgstr ""
 
+msgid "CPE Connection Request MAC"
+msgstr ""
+
 msgid "CPE Connection Request password"
+msgstr ""
+
+msgid "CPE Connection Request path"
 msgstr ""
 
 msgid "CPE Connection Request port"
@@ -920,15 +990,15 @@ msgstr ""
 msgid "CPU usage (raw)"
 msgstr ""
 
-msgid ""
-"Create a template first, then add its SSIDs and networks in their tabs. Each "
-"editor changes one item. Confirm stages changes; Save & Apply applies the "
-"page configuration."
+msgid "Create a template to configure its Wi-Fi and networks."
 msgstr ""
 
 msgid ""
-"Create SSIDs here before selecting them in a network. Every SSID belongs to "
-"one template."
+"Create or select a template, then configure its Wi-Fi, networks and bindings "
+"here. Confirm only updates the page draft."
+msgstr ""
+
+msgid "Create Wi-Fi for this template, then bind it to one of the networks below."
 msgstr ""
 
 msgid "Current bound-flow bytes"
@@ -995,6 +1065,9 @@ msgid "Data VLAN"
 msgstr ""
 
 msgid "Decoded"
+msgstr ""
+
+msgid "Default network"
 msgstr ""
 
 msgid "Default only"
@@ -1111,6 +1184,9 @@ msgstr ""
 msgid "Disable (keep the WLAN object)"
 msgstr ""
 
+msgid "disabled"
+msgstr ""
+
 msgid "Disabled"
 msgstr ""
 
@@ -1138,6 +1214,12 @@ msgstr ""
 msgid "Dispatching to %s (timeout: %s s)..."
 msgstr ""
 
+msgid "DNS redirect mode"
+msgstr ""
+
+msgid "Domain"
+msgstr ""
+
 msgid "Down"
 msgstr ""
 
@@ -1162,6 +1244,9 @@ msgid ""
 msgstr ""
 
 msgid "Downstream ports"
+msgstr ""
+
+msgid "Draft passed validation"
 msgstr ""
 
 msgid "Drag mode"
@@ -1278,12 +1363,10 @@ msgstr ""
 msgid "Enable WAN upstream offload (experimental)"
 msgstr ""
 
-msgid "Enabled"
+msgid "enabled"
 msgstr ""
 
-msgid ""
-"Enabled SSIDs in an OpenWrt OMCI template must be bound to a network (or "
-"disabled)."
+msgid "Enabled"
 msgstr ""
 
 msgid "Engine and admission status"
@@ -1316,6 +1399,9 @@ msgid "Enter a valid Linux interface name (up to 15 characters)."
 msgstr ""
 
 msgid "Enter a VLAN ID in 1–4094."
+msgstr ""
+
+msgid "Enter an exact ASCII DNS name with valid labels (no wildcard)."
 msgstr ""
 
 msgid "Enter an IPv4 address or CIDR prefix (e.g. 10.0.0.1 or 10.20.30.0/24)."
@@ -1385,6 +1471,15 @@ msgstr ""
 msgid "Exact"
 msgstr ""
 
+msgid "Exact domain"
+msgstr ""
+
+msgid ""
+"Exact names resolve to the management address only on br-tr069. Other names "
+"are refused; LAN DNS is unchanged. ACS port and CWMP path require separate "
+"redirect rules."
+msgstr ""
+
 msgid "Exact path must not contain whitespace, query, fragment, backslash, or '..'."
 msgstr ""
 
@@ -1409,6 +1504,11 @@ msgstr ""
 msgid ""
 "Execution outcome is unknown. Timeout does not cancel the remote command; do "
 "not automatically retry."
+msgstr ""
+
+msgid ""
+"Existing DHCP clients may need to renew their leases. When disabled, "
+"configure the DNS server on clients separately."
 msgstr ""
 
 msgid "Exists (%s bytes)"
@@ -1479,6 +1579,9 @@ msgid "Failed to save NPU configuration"
 msgstr ""
 
 msgid "FEC seconds"
+msgstr ""
+
+msgid "FiberHome interfaces"
 msgstr ""
 
 msgid "Field"
@@ -1605,6 +1708,11 @@ msgstr ""
 msgid "FTTR configuration"
 msgstr ""
 
+msgid ""
+"FTTR configuration changed since this page was opened. Reopen it before "
+"saving."
+msgstr ""
+
 msgid "FTTR configuration check failed"
 msgstr ""
 
@@ -1705,6 +1813,9 @@ msgid "GPON TX control register"
 msgstr ""
 
 msgid "Group"
+msgstr ""
+
+msgid "Group / template"
 msgstr ""
 
 msgid "Group is used by devices. Reassign those devices before deleting it."
@@ -1825,6 +1936,9 @@ msgid "In sync with applied version"
 msgstr ""
 
 msgid "Inactive"
+msgstr ""
+
+msgid "Inactive or not reported"
 msgstr ""
 
 msgid "Incomplete MIB snapshot"
@@ -2134,6 +2248,11 @@ msgstr ""
 msgid "LOID only"
 msgstr ""
 
+msgid ""
+"LuCI could not confirm the save. Review the pending changes before applying "
+"or retrying."
+msgstr ""
+
 msgid "LuCI FTTR App"
 msgstr ""
 
@@ -2188,6 +2307,15 @@ msgstr ""
 msgid "Management application mode"
 msgstr ""
 
+msgid "Management DNS desired / applied"
+msgstr ""
+
+msgid "Management DNS redirect"
+msgstr ""
+
+msgid "Management DNS rules"
+msgstr ""
+
 msgid "Management fresh"
 msgstr ""
 
@@ -2201,6 +2329,9 @@ msgid "Management interface"
 msgstr ""
 
 msgid "Management IPv4 address/prefix"
+msgstr ""
+
+msgid "management network"
 msgstr ""
 
 msgid "Management operation started; status is refreshed below."
@@ -2278,6 +2409,9 @@ msgstr ""
 msgid "MIB snapshot cannot be serialized"
 msgstr ""
 
+msgid "Missing group: %s"
+msgstr ""
+
 msgid "Missing path (edit required)"
 msgstr ""
 
@@ -2329,6 +2463,9 @@ msgid "More search results"
 msgstr ""
 
 msgid "MQTT ready"
+msgstr ""
+
+msgid "MQTT redirect"
 msgstr ""
 
 msgid "MQTT report"
@@ -2430,6 +2567,9 @@ msgstr ""
 msgid "No GEM ports reported."
 msgstr ""
 
+msgid "No group"
+msgstr ""
+
 msgid "No HL202 optical devices were found."
 msgstr ""
 
@@ -2451,15 +2591,15 @@ msgstr ""
 msgid "No output returned."
 msgstr ""
 
-msgid ""
-"No problems were found by the local configuration checks. Use Check to see "
-"the backend result after Save & Apply."
-msgstr ""
-
 msgid "No redirect rule"
 msgstr ""
 
 msgid "No registered sub-gateways."
+msgstr ""
+
+msgid ""
+"No repair suggestions were found. Close this dialog and use Validate draft "
+"to check the current changes with the FTTR backend."
 msgstr ""
 
 msgid "No SSIDs selected"
@@ -2472,11 +2612,6 @@ msgid "No successful snapshot yet"
 msgstr ""
 
 msgid "No valid data"
-msgstr ""
-
-msgid ""
-"No verified default credentials. Turn off backend defaults and enter this "
-"device's existing Connection Request credentials."
 msgstr ""
 
 msgid "No VLAN filters reported."
@@ -2501,6 +2636,9 @@ msgid "None (Open)"
 msgstr ""
 
 msgid "Not admitted"
+msgstr ""
+
+msgid "not applicable"
 msgstr ""
 
 msgid "Not applicable"
@@ -2549,6 +2687,9 @@ msgid "Not Started"
 msgstr ""
 
 msgid "Not supported"
+msgstr ""
+
+msgid "not supported, disabled"
 msgstr ""
 
 msgid "Not verified"
@@ -2849,6 +2990,20 @@ msgid ""
 "listed. Changing the template clears the SSID selection."
 msgstr ""
 
+msgid ""
+"Optional management-interface MAC address (e.g. 78:26:a6:64:96:f2). When "
+"set, the backend resolves the CPE's IP from local DHCP leases or ARP and can "
+"initiate Connection Requests before the first Inform arrives."
+msgstr ""
+
+msgid ""
+"Optional path suffix of the Connection Request URL, e.g. /cwmp/cr. Empty "
+"(default) infers the path from the ConnectionRequestURL reported by the "
+"device in its Inform; the host always comes from the reported URL (or the "
+"resolved MAC below before Inform) and the configured port overrides its "
+"port."
+msgstr ""
+
 msgid "Optional trunk LAN ports carrying this network's VLAN tag (openwrt-omci)."
 msgstr ""
 
@@ -3052,6 +3207,9 @@ msgstr ""
 msgid "Provisioning is disabled"
 msgstr ""
 
+msgid "provisioning policy"
+msgstr ""
+
 msgid "Publication"
 msgstr ""
 
@@ -3169,6 +3327,17 @@ msgstr ""
 msgid "Reason / desired changes"
 msgstr ""
 
+msgid "Reboot"
+msgstr ""
+
+msgid ""
+"Reboot is available only for FiberHome ONUs with a current identity and "
+"registration generation."
+msgstr ""
+
+msgid "Reboot now"
+msgstr ""
+
 msgid "Receive dropped"
 msgstr ""
 
@@ -3220,6 +3389,9 @@ msgstr ""
 msgid "Redirect target"
 msgstr ""
 
+msgid "Referenced by %s groups and %s devices."
+msgstr ""
+
 msgid "Refresh"
 msgstr ""
 
@@ -3258,6 +3430,9 @@ msgstr ""
 msgid "Registration freshness unavailable"
 msgstr ""
 
+msgid "Registration generation"
+msgstr ""
+
 msgid "Registration token"
 msgstr ""
 
@@ -3277,8 +3452,8 @@ msgid "Remove tags"
 msgstr ""
 
 msgid ""
-"Repairs are staged in LuCI. Close this dialog, use Save & Apply, then run "
-"Check again to verify the applied configuration."
+"Repairs update the page draft. Close this dialog and use Save or Save & "
+"Apply to validate and save the draft."
 msgstr ""
 
 msgid "Report age"
@@ -3463,9 +3638,8 @@ msgid "Saved configuration"
 msgstr ""
 
 msgid ""
-"Saved custom values are retained when Connection Requests are disabled or "
-"backend defaults are selected. Leave these fields unchanged to preserve "
-"their saved values."
+"Saved custom values are retained when Connection Requests are disabled. "
+"Leave these fields unchanged to preserve their saved values."
 msgstr ""
 
 msgid "Saved, but configuration reload or status refresh failed:"
@@ -3598,6 +3772,9 @@ msgstr ""
 msgid "Service IP / Netmask"
 msgstr ""
 
+msgid "Services"
+msgstr ""
+
 msgid "Set password"
 msgstr ""
 
@@ -3651,6 +3828,12 @@ msgid "Some data sources are unavailable"
 msgstr ""
 
 msgid "Some gateway inventories could not be searched."
+msgstr ""
+
+msgid ""
+"Some models keep WLAN instances for vendor features such as mesh onboarding "
+"or quick pairing. They are excluded from the policy above by default; enable "
+"this only when those SSIDs must be removed or disabled as well."
 msgstr ""
 
 msgid "Source"
@@ -3834,6 +4017,9 @@ msgstr ""
 msgid "Target FTTR ONU"
 msgstr ""
 
+msgid "Target SN"
+msgstr ""
+
 msgid "Target storage path"
 msgstr ""
 
@@ -3864,6 +4050,9 @@ msgstr ""
 msgid "Template is in use."
 msgstr ""
 
+msgid "Template workspace"
+msgstr ""
+
 msgid "Templates"
 msgstr ""
 
@@ -3876,10 +4065,12 @@ msgstr ""
 msgid "Text omitted at the shared byte limit."
 msgstr ""
 
-msgid "The applied FTTR configuration passed backend validation."
+msgid "The calibration profile changed. Reload this page."
 msgstr ""
 
-msgid "The calibration profile changed. Reload this page."
+msgid ""
+"The configuration currently visible to the FTTR service passed validation. "
+"This check does not include the page draft."
 msgstr ""
 
 msgid "The Connection Request HTTP response exceeded the size limit."
@@ -3911,9 +4102,20 @@ msgid ""
 "Connection Request port and the device's Digest support."
 msgstr ""
 
+msgid "The device tree does not contain the corresponding node."
+msgstr ""
+
 msgid ""
 "The file must contain 288 bytes, or 56 register bytes with supplemented "
 "telemetry and no temperature compensation."
+msgstr ""
+
+msgid "The FTTR backend accepted the current draft. No configuration was saved."
+msgstr ""
+
+msgid ""
+"The group determines the device's template. Only OpenWrt OMCI devices may "
+"have no group; without a group there is no template target."
 msgstr ""
 
 msgid ""
@@ -3927,6 +4129,20 @@ msgid ""
 msgstr ""
 
 msgid "The path must start with '/'."
+msgstr ""
+
+msgid "The reboot request was accepted."
+msgstr ""
+
+msgid "The reboot request was not sent."
+msgstr ""
+
+msgid "The reboot request was rejected."
+msgstr ""
+
+msgid ""
+"The reboot result is unknown. Do not retry blindly; check the ONU status "
+"first."
 msgstr ""
 
 msgid "The response belongs to another snapshot. Refresh the topology."
@@ -3959,9 +4175,6 @@ msgid ""
 "before selecting or applying a source."
 msgstr ""
 
-msgid "This calibration profile is not supported by the selected platform."
-msgstr ""
-
 msgid "This calibration profile requires the factory-table page."
 msgstr ""
 
@@ -3969,6 +4182,9 @@ msgid "This device already has an active synchronization operation"
 msgstr ""
 
 msgid "This disconnects all ONUs on this PON. Apply these settings?"
+msgstr ""
+
+msgid "This encryption mode is not supported by %s; the SSID is disabled."
 msgstr ""
 
 msgid "This field is required."
@@ -4014,6 +4230,9 @@ msgstr ""
 msgid ""
 "This SSID is bound to a network. Remove its network bindings before changing "
 "the template."
+msgstr ""
+
+msgid "This will reboot the ONU and interrupt all services using it."
 msgstr ""
 
 msgid "Threshold ≤ %s °C"
@@ -4130,6 +4349,9 @@ msgstr ""
 msgid "Typical raw simulated value"
 msgstr ""
 
+msgid "UCI cannot save a new explicit empty value."
+msgstr ""
+
 msgid "Unable to load topology"
 msgstr ""
 
@@ -4142,9 +4364,6 @@ msgid "unavailable"
 msgstr ""
 
 msgid "Unavailable"
-msgstr ""
-
-msgid "Unbound"
 msgstr ""
 
 msgid "Unconfigured WLANs"
@@ -4180,6 +4399,9 @@ msgstr ""
 msgid "Unsupported"
 msgstr ""
 
+msgid "Untagged LAN ports"
+msgstr ""
+
 msgid "Unverified"
 msgstr ""
 
@@ -4190,6 +4412,9 @@ msgid "Update calibration file"
 msgstr ""
 
 msgid "Uplink PHY rate"
+msgstr ""
+
+msgid "Uplink VLAN"
 msgstr ""
 
 msgid "Upload a new UX3326 calibration file"
@@ -4262,22 +4487,16 @@ msgid ""
 "hyphens."
 msgstr ""
 
-msgid "Use backend Connection Request defaults"
+msgid "Use current interface"
 msgstr ""
 
-msgid "Use current interface"
+msgid "Use recommended adapters"
 msgstr ""
 
 msgid "Use the Upload tab to upload the %s-byte"
 msgstr ""
 
 msgid "User management"
-msgstr ""
-
-msgid ""
-"Uses a backend-reserved profile; factory credentials are not yet verified. "
-"Disable to enter this CPE's existing credentials and port. Saved custom "
-"values are retained while hidden."
 msgstr ""
 
 msgid "Utilization"
@@ -4289,6 +4508,9 @@ msgid ""
 msgstr ""
 
 msgid "Valid"
+msgstr ""
+
+msgid "Validate draft"
 msgstr ""
 
 msgid "Value"
@@ -4480,6 +4702,9 @@ msgid "Wireless association"
 msgstr ""
 
 msgid "Write attempted"
+msgstr ""
+
+msgid "Write permission is required to reboot an ONU."
 msgstr ""
 
 msgid "Write settings and execution"

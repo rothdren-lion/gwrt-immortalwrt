@@ -12,6 +12,7 @@
 					"get_topology",
 					"get_topology_node",
 					"get_topology_clients",
+					"get_device_mac_hints",
 					"get_sync",
 					"config_check",
 					"npu_status",
@@ -22,6 +23,9 @@
 				],
 				"luci-rpc": [
 					"getNetworkDevices"
+				],
+				"luci.fttr_device": [
+					"status"
 				],
 				"luci.rtl9617c-pe": [
 					"status"
@@ -38,10 +42,12 @@
 			"ubus": {
 				"fttr": [
 					"optical_set",
+					"config_check_candidate",
 					"config_reload",
 					"restart_service",
 					"sync",
 					"npu_set",
+					"onu_reboot",
 					"mib_start",
 					"job_release",
 					"hl202_report",

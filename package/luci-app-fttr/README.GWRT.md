@@ -5,8 +5,8 @@ FTTR 控制器 LuCI 界面，源自 LazuliKao 的 `luci-app-fttr`，按原样内
 | 项 | 值 |
 |---|---|
 | 仓库 | https://github.com/LazuliKao/luci-app-fttr |
-| 提交 | `22063f1ea5003f42bce059dd848562c7148949c5` |
-| 版本 | `2026.12.08.091312`-r1 |
+| 提交 | `b0142d6ebab18181ce6b3926035d73b1035e26d8`（上游 `package` 分支，对应 main `8dbe772741025c2145cee28d43b9a3daa944ca86`） |
+| 版本 | `2026.12.16.102946`-r1 |
 | 许可 | Apache-2.0（见 `LICENSE`） |
 
 ## 为什么不再用 feed
