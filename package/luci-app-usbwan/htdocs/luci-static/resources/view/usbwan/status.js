@@ -13,7 +13,9 @@ function val(v, fallback) {
 }
 
 function mono(v, fallback) {
-	return E('span', { 'style': 'font-family:monospace;' }, val(v, fallback));
+	// Keep this as text: callers concatenate mono() with other strings, and a
+	// DOM node would render as "[object HTMLSpanElement]".
+	return val(v, fallback);
 }
 
 function pill(text, cls) {
@@ -231,11 +233,27 @@ return view.extend({
 		try { if (typeof L !== 'undefined' && typeof L.hasViewPermission === 'function')
 			writable = L.hasViewPermission(); } catch (e) {}
 
-		var initIfname = (state.probe.usb && state.probe.usb.config_ifname) ||
-			(state.status.ifname) || 'usb0';
+		function resolveIfname(raw) {
+			raw = (raw || '').trim();
+			var usb = (state.probe && state.probe.usb) || {};
+			var cand = (usb.candidate_present && usb.candidate) ? String(usb.candidate) : '';
+			var cfg = usb.config_ifname ? String(usb.config_ifname) : '';
+			var ifaces = Array.isArray(usb.interfaces) ? usb.interfaces : [];
+			var present = false;
+			if (raw) {
+				for (var i = 0; i < ifaces.length; i++) {
+					if (ifaces[i] && ifaces[i].name === raw) { present = true; break; }
+				}
+			}
+			if (!raw) return cand;
+			if (!present && cand && (raw === cfg || raw === 'usb0')) return cand;
+			return raw;
+		}
+		var initIfname = resolveIfname((state.probe.usb && state.probe.usb.config_ifname) ||
+			(state.status.ifname) || 'usb0');
 		var ifnameInput = E('input', {
 			'type': 'text', 'class': 'cbi-input-text', 'maxlength': '15',
-			'placeholder': 'usb0（留空自动检测）', 'value': initIfname,
+			'placeholder': '留空自动检测（Android usb0 / iPhone eth*）', 'value': initIfname,
 			'style': 'width:170px;font-family:monospace;'
 		});
 		var metricInput = E('input', {
@@ -317,7 +335,9 @@ return view.extend({
 
 		function doEnable() {
 			if (busy) return;
-			var ifname = (ifnameInput.value || '').trim();
+			var ifname = resolveIfname((ifnameInput.value || '').trim());
+			if (ifname && ifnameInput.value !== ifname)
+				ifnameInput.value = ifname;
 			var metric = (metricInput.value || '').trim();
 			if (ifname && !/^[A-Za-z0-9_.:-]{1,15}$/.test(ifname)) {
 				notify('ifname 非法：仅允许字母数字 . _ - :，长度 1..15', 'danger');
