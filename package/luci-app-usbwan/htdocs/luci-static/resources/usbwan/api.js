@@ -1,4 +1,5 @@
 'use strict';
+'require baseclass';
 'require rpc';
 
 var callStatus = rpc.declare({
@@ -26,7 +27,7 @@ function safe(promise) {
 	});
 }
 
-return {
+return baseclass.extend({
 	status: function() { return safe(callStatus()); },
 	probe: function() { return safe(callProbe()); },
 	diagnose: function() { return safe(callDiagnose()); },
@@ -36,4 +37,4 @@ return {
 	},
 	disable: function() { return safe(callDisable()); },
 	selftest: function() { return safe(callSelftest()); }
-};
+});
