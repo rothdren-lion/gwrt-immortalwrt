@@ -45,7 +45,7 @@ jobs:
       # 文档/配置生成器）每次从 master 取最新。这样改一次主题或插件，所有
       # 机型下次构建都自动生效；而内核版本和 target 补丁互不干扰。
       - name: Sync shared layer from master
-        if: github.ref != 'refs/heads/master'
+        if: github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/heads/rtl9617c-merge-')
         run: |
           set -euo pipefail
           git fetch origin master --depth=1
