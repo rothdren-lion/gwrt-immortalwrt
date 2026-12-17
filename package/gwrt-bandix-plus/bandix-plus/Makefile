@@ -93,9 +93,8 @@ define Package/$(PKG_NAME)/install
 
 	# 添加启动脚本和配置文件
 	$(INSTALL_DIR) $(1)/etc/init.d
-	$(INSTALL_DIR) $(1)/etc/config $(1)/usr/libexec
+	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_BIN) ./files/bandix-plus.init $(1)/etc/init.d/bandix-plus
-	$(INSTALL_BIN) ./files/bandix-plus-ifaces $(1)/usr/libexec/bandix-plus-ifaces
 
 	# 安装配置文件
 	$(INSTALL_DIR) $(1)/usr/share/bandix-plus

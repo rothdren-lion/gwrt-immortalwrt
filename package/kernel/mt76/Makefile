@@ -1,16 +1,16 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=mt76
-PKG_RELEASE:=7
+PKG_RELEASE:=1
 
 PKG_LICENSE:=BSD-3-Clause-Clear
 PKG_LICENSE_FILES:=
 
-PKG_SOURCE_URL:=https://github.com/Sirherobrine23/mt76
+PKG_SOURCE_URL:=https://github.com/openwrt/mt76
 PKG_SOURCE_PROTO:=git
-PKG_SOURCE_DATE:=2026-11-26
-PKG_SOURCE_VERSION:=21c0868e12ee8a40705c83cae12d189aafad6a18
-PKG_MIRROR_HASH:=skip
+PKG_SOURCE_DATE:=2026-12-09
+PKG_SOURCE_VERSION:=d51a5f8f10cf69823c7a7711f8b856d868edade4
+PKG_MIRROR_HASH:=5cced3f78fa963a9c3278a0eba8ddf5ec0332209abd507fdee2fc987c0af936f
 
 PKG_MAINTAINER:=Felix Fietkau <nbd@nbd.name>
 PKG_USE_NINJA:=0
@@ -241,9 +241,6 @@ define KernelPackage/mt7915e
 ifneq ($(CONFIG_TARGET_mediatek_filogic)$(CONFIG_TARGET_mediatek_mt7622),)
   MODPARAMS.mt7915e:=wed_enable=Y
 endif
-ifneq ($(CONFIG_TARGET_airoha_an7581)$(CONFIG_TARGET_airoha_an7583),)
-  MODPARAMS.mt7915e:=wed_enable=Y npu_enable=1 wed_red_enable=1
-endif
 endef
 
 define KernelPackage/mt7916-firmware
@@ -420,6 +417,10 @@ ifdef CONFIG_PACKAGE_MAC80211_MESH
   NOSTDINC_FLAGS += -DCONFIG_MAC80211_MESH
 endif
 
+ifdef CONFIG_PACKAGE_MAC80211_DEBUGFS
+  NOSTDINC_FLAGS += -DCONFIG_MAC80211_DEBUGFS
+endif
+
 ifdef CONFIG_PACKAGE_CFG80211_TESTMODE
   NOSTDINC_FLAGS += -DCONFIG_NL80211_TESTMODE
   PKG_MAKE_FLAGS += CONFIG_NL80211_TESTMODE=y
@@ -485,12 +486,6 @@ ifdef CONFIG_PACKAGE_kmod-mt7915e
   ifdef CONFIG_TARGET_mediatek_filogic
     PKG_MAKE_FLAGS += CONFIG_MT798X_WMAC=y
     NOSTDINC_FLAGS += -DCONFIG_MT798X_WMAC
-  endif
-  ifdef CONFIG_TARGET_airoha_an7581
-    PKG_MAKE_FLAGS += CONFIG_MT76_NPU=y
-    PKG_MAKE_FLAGS += CONFIG_MT7915_NPU=y
-    NOSTDINC_FLAGS += -DCONFIG_MT76_NPU
-    NOSTDINC_FLAGS += -DCONFIG_MT7915_NPU
   endif
 endif
 ifdef CONFIG_PACKAGE_kmod-mt792x-common
@@ -642,7 +637,6 @@ define KernelPackage/mt7981-firmware/install
 		$(PKG_BUILD_DIR)/firmware/mt7981_wa.bin \
 		$(PKG_BUILD_DIR)/firmware/mt7981_wm.bin \
 		$(PKG_BUILD_DIR)/firmware/mt7981_rom_patch.bin \
-		$(PKG_BUILD_DIR)/firmware/mt7981_eeprom_mt7976_dbdc.bin \
 		$(1)/lib/firmware/mediatek
 endef
 

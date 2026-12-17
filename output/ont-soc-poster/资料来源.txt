@@ -1,0 +1,27 @@
+运营商光猫 SoC 短视频海报｜资料核对记录
+检索日期：2026-12-10
+
+海报仅列社区已有适配/刷机项目的 SoC 与代表机型，不代表同 SoC 设备可以通刷，也不表示全部功能均已实机验证。
+
+Airoha AN7581 / AN7583
+- AN758x 多机型刷机工具与机型支持表（HG5585F、XG-040G-MD/TF/MF 等）：
+  https://github.com/luxinxin0378-create/AN758x-Auto-Flasher
+- 本地 GWRT 源码另有 FiberHome HG5585F、Nokia XG-040G-MD（AN7581）及 XG-040G-MF（AN7583）设备定义。
+
+Realtek RTL9617C
+- ImmortalWrt 目标与驱动项目：
+  https://github.com/crysister/rtl9617c-immortalwrt
+- OpenWrt 适配项目：
+  https://github.com/lyq1996/rtl9617c-openwrt
+- TYFZA1 等机型构建项目：
+  https://github.com/lu-1991/rtl9617c-openwrt-CI
+
+ZTE ZX279132 / ZX279133
+- ZWRT 统一适配与支持机型表（含 G7615 / ZX279132）：
+  https://github.com/fxfall/ZWRT
+- F7615MV30 / ZX279133 适配项目：
+  https://github.com/rodso/f7615mv30-openwrt
+- 创维 SK-D840N / ZX279133 刷机教程：
+  https://github.com/z536511270-hub/SK-D840N-OpenWRT-Guide
+
+刷机提醒：必须核对具体机型、硬件版本、闪存分区与固件 profile；先备份 factory/校准/板级数据。刷机可能变砖、失去运营商远程管理或影响 PON 注册。

@@ -148,7 +148,7 @@ define Device/gemtek_xg2010g
 	fit gzip $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-static-with-rootfs | \
 	append-metadata
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-	kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-phy-realtek rtl826x-firmware \
+	kmod-phy-airoha-en8811h kmod-phy-realtek rtl826x-firmware \
 	kmod-airoha-en7572 kmod-airoha-xpon airoha-ponctl airoha-pond \
 	fitblk nand-utils ubi-utils
 endef
@@ -209,8 +209,7 @@ define Device/fiberhome_hg5585f-common
   # PON and MT7916D read per-device calibration from factory UBI NVMEM cells.
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio kmod-usb3 \
     kmod-airoha-paged-bosa kmod-airoha-xpon airoha-ponctl airoha-pond \
-	 kmod-mt7915e kmod-mt7916-firmware airoha-en7581-mt7916-npu-firmware \
-	 wpad-openssl \
+	 kmod-mt7915e kmod-mt7916-firmware wpad-openssl \
 	 fitblk nand-utils ubi-utils $(AIROHA_USB_STORAGE_PACKAGES)
 endef
 
@@ -301,9 +300,9 @@ define Device/znxt_zn515xg-d
   DEVICE_MODEL := ZN515XG-D
   DEVICE_DTS := an7581-znxt-zn515xg-d
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-    kmod-usb3 kmod-usb-ledtrig-usbport kmod-phy-airoha-en8811h airoha-en8811h-firmware \
+    kmod-usb3 kmod-usb-ledtrig-usbport kmod-phy-airoha-en8811h \
     kmod-airoha-en7572 kmod-airoha-xpon airoha-ponctl airoha-pond \
-    kmod-mt7915e kmod-mt7916-firmware airoha-en7581-mt7916-npu-firmware \
+    kmod-mt7915e kmod-mt7916-firmware \
     wpad-openssl \
     nand-utils ubi-utils $(AIROHA_USB_STORAGE_PACKAGES)
   DEVICE_PACKAGES += fitblk
@@ -315,7 +314,7 @@ define Device/znxt_zn504xg-d
   DEVICE_MODEL := ZN504XG-D
   DEVICE_DTS := an7581-znxt-zn504xg-d
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-    kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-airoha-en7572 kmod-airoha-xpon \
+    kmod-phy-airoha-en8811h kmod-airoha-en7572 kmod-airoha-xpon \
     airoha-ponctl airoha-pond nand-utils ubi-utils
   DEVICE_PACKAGES += fitblk
 endef
@@ -341,7 +340,7 @@ define Device/unionman_ung00a
 	fit gzip $$(KDIR)/image-$$(DEVICE_DTS).dtb external-static-with-rootfs | \
 	append-metadata
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-	 kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-airoha-en7572 kmod-airoha-xpon \
+	 kmod-phy-airoha-en8811h kmod-airoha-en7572 kmod-airoha-xpon \
 	 airoha-ponctl airoha-pond fitblk nand-utils ubi-utils
 endef
 TARGET_DEVICES += unionman_ung00a
@@ -366,12 +365,10 @@ define Device/h3c_hm2004-du
 	append-metadata
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
 	 kmod-usb3 kmod-usb-ledtrig-usbport \
-	 kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-airoha-en7572 kmod-airoha-xpon \
+	 kmod-phy-airoha-en8811h kmod-airoha-en7572 kmod-airoha-xpon \
 	 airoha-ponctl airoha-pond \
-	 kmod-mt7915e kmod-mt7916-firmware airoha-en7581-mt7916-npu-firmware \
-	 wpad-openssl \
-	 kmod-libphy kmod-h3c-fmcs h3c-fmcs-firmware openwrt-fttr luci-app-fttr \
-	 luci-i18n-fttr-zh-cn \
+	 kmod-mt7915e kmod-mt7916-firmware wpad-openssl \
+	 kmod-h3c-fmcs h3c-fmcs-firmware openwrt-fttr luci-app-fttr \
 	 fitblk nand-utils ubi-utils $(AIROHA_USB_STORAGE_PACKAGES)
 endef
 TARGET_DEVICES += h3c_hm2004-du
@@ -384,7 +381,7 @@ define Device/nokia_xg-040g-md-common
   PAGESIZE := 2048
   UBINIZE_OPTS := -E 5
   DEVICE_PACKAGES := kmod-gpio-button-hotplug kmod-leds-gpio \
-    kmod-phy-airoha-en8811h airoha-en8811h-firmware kmod-regulator-userspace-consumer \
+    kmod-phy-airoha-en8811h kmod-regulator-userspace-consumer \
     kmod-usb-ledtrig-usbport kmod-usb3 kmod-airoha-en7572 \
     kmod-airoha-xpon airoha-ponctl airoha-pond \
     $(AIROHA_USB_STORAGE_PACKAGES)

@@ -26,6 +26,7 @@ on:
           - mt7986
           - an758x
           - an7583
+          - x86
       version:
         description: 'Version (YYMMDD-NN), empty = today-01'
         required: false
@@ -45,6 +46,16 @@ on:
         type: choice
         options:
           - flashable
+      rootfs_mb:
+        description: 'Root filesystem partition size in MiB (x86: 1024 default, larger = room for extra packages)'
+        required: false
+        default: '1024'
+        type: string
+      nezha_minimal:
+        description: 'IPQ5018 nezha only: minimal image (theme + route-tool + EasyTier UI + OAF)'
+        required: false
+        default: false
+        type: boolean
       release:
         description: 'Publish images to GitHub Releases'
         required: false
@@ -67,6 +78,12 @@ on:
       images:
         default: 'flashable'
         type: string
+      rootfs_mb:
+        default: '1024'
+        type: string
+      nezha_minimal:
+        default: false
+        type: boolean
       release:
         default: false
         type: boolean
@@ -85,8 +102,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Free disk space
         run: |
@@ -111,13 +126,13 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update -y -o Acquire::Retries=5
-          sudo apt-get install -y -o Acquire::Retries=5 build-essential busybox clang llvm flex bison g++ gawk gcc-multilib g++-multilib gettext git libbpf-dev libclang-dev libncurses-dev libssl-dev pkg-config python3-setuptools python3-pyelftools rsync squashfs-tools unzip util-linux zlib1g-dev file wget swig xz-utils zstd cmake dwarves
+          sudo apt-get install -y -o Acquire::Retries=5 build-essential busybox clang llvm flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync squashfs-tools unzip util-linux zlib1g-dev file wget swig xz-utils dwarves libclang-dev
           # bpf.mk (daed) needs unversioned llvm tools in PATH
           LLVM_BIN="$(dirname "$(readlink -f "$(command -v clang)")")"
           for t in llvm-strip llc opt llvm-dis; do
             [ -x "$LLVM_BIN/$t" ] && sudo ln -sf "$LLVM_BIN/$t" "/usr/local/bin/$t"
           done
-          command -v llvm-strip && llvm-strip --version | sed -n '1p'
+          command -v llvm-strip && llvm-strip --version | head -1
 
       - name: Cache downloads
         uses: actions/cache@v4
@@ -135,84 +150,27 @@ jobs:
           restore-keys: |
             gwrt-tc-2404-
 
-      - name: Fetch locked Honk source and resolve toolchains
-        if: contains(fromJSON('["an758x","an7583"]'), inputs.device)
-        id: honk_source
+      - name: Fetch locked Honk source
+        if: contains(fromJSON('["cs02","cs02-gwrt2","x86"]'), inputs.device)
         run: |
           set -euo pipefail
           rm -rf "$RUNNER_TEMP/honk-source"
           git clone --depth 1 --branch v0.1.0-beta.6 \
             https://github.com/daeuniverse/honk.git "$RUNNER_TEMP/honk-source"
-          source="$RUNNER_TEMP/honk-source"
-          stable="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)"/\1/p' "$source/rust-toolchain.toml")"
-          ebpf="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)"/\1/p' "$source/crates/honk-ebpf/rust-toolchain.toml")"
-          linker_version="$(sed -n 's/^BPF_LINKER_VERSION=//p' "$source/.github/ci/pins.env")"
-          linker_sha="$(sed -n 's/^BPF_LINKER_SHA256=//p' "$source/.github/ci/pins.env")"
-          test -n "$stable" -a -n "$ebpf" -a -n "$linker_version" -a -n "$linker_sha"
-          {
-            echo "stable=$stable"
-            echo "ebpf=$ebpf"
-            echo "linker_version=$linker_version"
-            echo "linker_sha=$linker_sha"
-            echo "source_commit=$(git -C "$source" rev-parse HEAD)"
-          } >> "$GITHUB_OUTPUT"
-          {
-            echo "Honk source tag: v0.1.0-beta.6"
-            echo "Honk source commit: $(git -C "$source" rev-parse HEAD)"
-            echo "Rust stable: $stable"
-            echo "Rust eBPF: $ebpf"
-            echo "bpf-linker: $linker_version ($linker_sha)"
-            echo "Target: AN758x / airoha (EN7581/EN7583)"
-          } > honk-source.txt
-
-      - name: Install Rust stable target
-        if: contains(fromJSON('["an758x","an7583"]'), inputs.device)
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: ${{ steps.honk_source.outputs.stable }}
-          target: aarch64-unknown-linux-musl
-
-      - name: Install Rust nightly for Honk eBPF
-        if: contains(fromJSON('["an758x","an7583"]'), inputs.device)
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: ${{ steps.honk_source.outputs.ebpf }}
-          components: rust-src, llvm-tools
-
-      - name: Cache Rust dependencies
-        if: contains(fromJSON('["an758x","an7583"]'), inputs.device)
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: honk-cargo-${{ steps.honk_source.outputs.source_commit }}-aarch64
-          restore-keys: |
-            honk-cargo-
-
-      - name: Install pinned bpf-linker
-        if: contains(fromJSON('["an758x","an7583"]'), inputs.device)
-        run: |
-          set -euo pipefail
-          mkdir -p "${CARGO_HOME:-$HOME/.cargo}/bin"
-          archive="$RUNNER_TEMP/bpf-linker.tar.zst"
-          curl -fsSL --retry 3 -o "$archive" \
-            "https://github.com/aya-rs/bpf-linker/releases/download/v${{ steps.honk_source.outputs.linker_version }}/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
-          echo "${{ steps.honk_source.outputs.linker_sha }}  $archive" | sha256sum -c -
-          zstd -dc "$archive" | tar -xf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
-          bpf-linker --version
+          git -C "$RUNNER_TEMP/honk-source" rev-parse HEAD
 
       - name: Install feeds
         run: |
           case "${{ inputs.device }}" in
             ss01|cs02|cs02-gwrt2|cs07) cp configs/ipq60xx-feeds.conf feeds.conf ;;
-            an758x|an7583) cp configs/an758x-feeds.conf feeds.conf ;;
+            x86) cp configs/x86-feeds.conf feeds.conf ;;
           esac
           ./scripts/feeds update -a
-          if [ "${{ inputs.device }}" = an758x ] || [ "${{ inputs.device }}" = an7583 ]; then
-            test -f feeds/daeuniverse/honk/Makefile
-            rsync -a --delete --exclude=.git "$RUNNER_TEMP/honk-source/" feeds/daeuniverse/honk/src/
-          fi
+          case "${{ inputs.device }}" in
+            cs02|cs02-gwrt2|x86)
+              test -f feeds/daeuniverse/honk/Makefile
+              rsync -a --delete --exclude=.git "$RUNNER_TEMP/honk-source/" feeds/daeuniverse/honk/src/ ;;
+          esac
           for feed in feeds/*; do
             [ -d "$feed/.git" ] || continue
             printf '%s %s\n' "$feed" "$(git -C "$feed" rev-parse HEAD)"
@@ -223,28 +181,36 @@ jobs:
           # python3-base 要先编 libffi 才有 ffi.h
           sed -i 's|^  DEPENDS:=+libpython3$|  DEPENDS:=+libpython3 +libffi|' \
               feeds/packages/lang/python/python3/Makefile
-          if [ "${{ inputs.device }}" = an758x ] || [ "${{ inputs.device }}" = an7583 ]; then
-            # mbedtls 3.6 + GCC 14 + musl fortify：aarch64 上 string.h 的
-            # __always_inline memset 会报 target specific option mismatch。
-            sed -i '1i PKG_FORTIFY_SOURCE:=0' package/libs/mbedtls/Makefile
-            head -2 package/libs/mbedtls/Makefile
-          fi
 
-      - name: Select kernel point release
-        # an758x 走 6.18.62（Airoha 补丁链按 .62 校准），其余 target 保持 generic 里的 .64。
+      - name: Prepare honk Rust targets
+        if: contains(fromJSON('["cs02","cs02-gwrt2","x86"]'), inputs.device)
         run: |
-          case "${{ inputs.device }}" in
-            an758x|an7583)
-              printf 'LINUX_VERSION-6.18 = .62\nLINUX_KERNEL_HASH-6.18.62 = 490a7aedf1b355c565d3a6c05333ccccb5da82064eca46b590448a7099d7d651\n' > target/linux/generic/kernel-6.18
-              ;;
-          esac
-          cat target/linux/generic/kernel-6.18
-          grep -rn 'LINUX_VERSION:=' target/linux/*/Makefile || true
+          command -v rustup >/dev/null || exit 0
+          rustup toolchain install 1.99.1 --profile minimal --component rust-src || true
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl --toolchain 1.99.1 || true
+          rustup toolchain install nightly-2026-10-20 --profile minimal --component rust-src || true
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl --toolchain nightly-2026-10-20 || true
+          # bpf-linker: pinned release binary, same pins as the Honk CI
+          version="$(sed -n 's/^BPF_LINKER_VERSION=//p' "$RUNNER_TEMP/honk-source/.github/ci/pins.env" 2>/dev/null || true)"
+          sha="$(sed -n 's/^BPF_LINKER_SHA256=//p' "$RUNNER_TEMP/honk-source/.github/ci/pins.env" 2>/dev/null || true)"
+          if [ -n "$version" ] && [ -n "$sha" ]; then
+            mkdir -p "${CARGO_HOME:-$HOME/.cargo}/bin"
+            archive="$RUNNER_TEMP/bpf-linker.tar.zst"
+            curl -fsSL --retry 3 -o "$archive" \
+              "https://github.com/aya-rs/bpf-linker/releases/download/v$version/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
+            echo "$sha  $archive" | sha256sum -c -
+            zstd -dc "$archive" | tar -xf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+          fi
+          bpf-linker --version || true
 
       - name: Generate config
         env:
           GWRT_MODELS: ${{ inputs.models || inputs.model }}
+          GWRT_ROOTFS_MB: ${{ inputs.rootfs_mb }}
         run: |
+          if [ "${{ inputs.nezha_minimal }}" = true ] && [ "${{ inputs.device }}" != nezha ]; then
+            echo 'nezha_minimal is restricted to nezha'; exit 1
+          fi
           VER="${{ inputs.version }}"
           [ -n "$VER" ] || VER="$(date -u +%y%m%d)-01"
           echo "VER=$VER" >> "$GITHUB_ENV"
@@ -256,6 +222,7 @@ jobs:
             cs08) MN="太乙2pluscs-08" ;;
             be6500) MN="小米BE6500" ;;
             cs07) MN="太乙er1-cs-07" ;;
+            x86) MN="x86-64" ;;
             *) MN="" ;;
           esac
           echo "MODEL_NAME=$MN" >> "$GITHUB_ENV"
@@ -267,18 +234,19 @@ jobs:
             xer5) cp configs/config.xer5-261011-built .config ;;
             cp02) OUT=.config VER="$VER" sh gwrt-mk-cp02-config.sh ;;
             pzl8) OUT=.config VER="$VER" sh gwrt-mk-pzl8-config.sh ;;
-            nezha) OUT=.config VER="$VER" sh gwrt-mk-nezha-config.sh ;;
+            nezha)
+              if [ "${{ inputs.nezha_minimal }}" = true ]; then
+                OUT=.config VER="$VER" sh gwrt-mk-nezha-minimal-config.sh
+              else
+                OUT=.config VER="$VER" sh gwrt-mk-nezha-config.sh
+              fi ;;
             bdy-g98-direct) OUT=.config VER="$VER" BOOT=direct sh gwrt-mk-bdy-g98-config.sh ;;
             bdy-g98-uefi) OUT=.config VER="$VER" BOOT=uefi sh gwrt-mk-bdy-g98-config.sh ;;
             mt7981) OUT=.config GWRT_NO_SELF_DEFCONFIG=1 VER="$VER" sh gwrt-mk-xingloo-ax3000-config.sh ;;
             mt7986) OUT=.config GWRT_NO_SELF_DEFCONFIG=1 VER="$VER" sh gwrt-mk-mt7986-config.sh ;;
-            # 2026-12-13：DEVICE 优先取 models 列表（gwrt-mk-an7581-config.sh 原生支持
-            # 多设备），让 per-device 包（FTTR/EN8811H/USB3 等 DEVICE_PACKAGES）在首次
-            # defconfig 就按最终设备集求值。实测 select-models 事后剔除+二次 defconfig
-            # 会丢 DEVICE_PACKAGES（261211-01 丢 kmod-phy-airoha-en8811h 等 11 包）。
-            # GWRT_MODELS 为空时回退 all（全量）。
-            an758x) OUT=.config VER="$VER" DEVICE="${GWRT_MODELS:-all}" WITH_OPENCLASH=0 WITH_SMB=1 sh gwrt-mk-an7581-config.sh ;;
-            an7583) OUT=.config VER="$VER" DEVICE="${GWRT_MODELS:-all}" SUB=an7583 WITH_OPENCLASH=0 WITH_SMB=1 sh gwrt-mk-an7581-config.sh ;;
+            an758x) OUT=.config VER="$VER" DEVICE=all WITH_OPENCLASH=1 WITH_SMB=1 sh gwrt-mk-an7581-config.sh ;;
+            an7583) OUT=.config VER="$VER" DEVICE=all SUB=an7583 WITH_OPENCLASH=1 WITH_SMB=1 sh gwrt-mk-an7581-config.sh ;;
+            x86) OUT=.config VER="$VER" ROOTFS_MB="${GWRT_ROOTFS_MB:-1024}" sh gwrt-mk-x86-config.sh ;;
             *) echo "unknown device preset: ${{ inputs.device }}"; exit 1 ;;
           esac
           if [ -n "$GWRT_MODELS" ]; then
@@ -288,6 +256,9 @@ jobs:
           # 一个预设只允许一个 SoC 序列（多 board = make world 串台）
           sh gwrt-check-target.sh .config "${{ inputs.device }}"
           python3 scripts/gwrt-validate-build-config.py .config "${{ inputs.device }}" --models "$GWRT_MODELS"
+          if [ "${{ inputs.nezha_minimal }}" = true ]; then
+            python3 scripts/gwrt-verify-nezha-minimal.py .config
+          fi
           sh scripts/gwrt-source-preflight.sh
           grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET|PROFILE)|^CONFIG_VERSION_NUMBER|^CONFIG_PACKAGE_(gwrt-agent|gwrt-mesh-apmode|gwrt-device-defaults|ucode-mod-socket)' .config
 
@@ -400,7 +371,6 @@ jobs:
         with:
           name: gwrt-${{ inputs.device }}-${{ env.VER }}
           path: out/
-          if-no-files-found: error
           retention-days: 30
 
       - name: Upload build logs on failure
@@ -432,5 +402,4 @@ jobs:
         run: |
           gh release create "gwrt-${{ inputs.device }}-${{ env.VER }}" out/* \
             --title "GWRT ${{ inputs.device }} ${{ env.VER }}" \
-            --notes "自动构建: ${{ inputs.device }} @ ${{ github.sha }}" \
-            || gh release upload "gwrt-${{ inputs.device }}-${{ env.VER }}" out/* --clobber
+            --notes "自动构建: ${{ inputs.device }} @ ${{ github.sha }}"

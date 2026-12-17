@@ -1,0 +1,27 @@
+From: GWRT <gwrt@users.noreply.github.com>
+
+[PATCH] qca-ssdk: enable the ipq50xx switch DT branch on SCOMPHY builds
+
+mk/chip.mk gives CHIP_TYPE=MP the SUPPORT_CHIP "SCOMPHY MP" set, but
+mk/cflags.mk only defines -DSCOMPHY for it, so the ipq50xx ess-switch
+branch in ssdk_dts_device_parse() stayed empty and its callers of
+ssdk_dt_parse_uniphy() (which IN_UNIPHY does guard) were skipped,
+leaving the IN_UNIPHY definition unused:
+
+  src/init/ssdk_dts.c:412:13: error:
+  'ssdk_dt_parse_uniphy' defined but not used [-Werror=unused-function]
+
+Accept MP or SCOMPHY so the ess-uniphy node is parsed exactly as
+upstream intends for ipq50xx.
+
+--- a/src/init/ssdk_dts.c
++++ b/src/init/ssdk_dts.c
+@@ -1582,7 +1582,7 @@
+ #endif
+ 	}
+ 	else if (of_device_is_compatible(switch_node, "qcom,ess-switch-ipq50xx")) {
+-#ifdef MP
++#if defined(MP) || defined(SCOMPHY)
+ 		ssdk_dt_priv->emu_chip_ver = MP_GEPHY;
+ #ifdef IN_UNIPHY
+ 		ssdk_dt_parse_uniphy(*dev_id);

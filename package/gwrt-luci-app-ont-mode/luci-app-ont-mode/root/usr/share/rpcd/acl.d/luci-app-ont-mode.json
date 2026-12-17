@@ -1,0 +1,14 @@
+{
+	"luci-app-ont-mode": {
+		"description": "Grant access to the ONT uplink mode switch",
+		"read": {
+			"uci": [ "ont_mode" ],
+			"file": {
+				"/etc/board.json": [ "read" ]
+			}
+		},
+		"write": {
+			"uci": [ "ont_mode" ]
+		}
+	}
+}

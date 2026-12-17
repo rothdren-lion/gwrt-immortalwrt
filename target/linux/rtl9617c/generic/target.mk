@@ -1,3 +1,2 @@
 # SPDX-License-Identifier: GPL-2.0-only
 BOARDNAME:=Generic
-KERNELNAME:=Image

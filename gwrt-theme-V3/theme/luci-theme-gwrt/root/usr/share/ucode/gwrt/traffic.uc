@@ -33,31 +33,22 @@ function valid_number(n) { return (type(n) == 'int' || type(n) == 'double') && n
 
 // Prefer the primary WAN's real/netifd device. PPPoE commonly reports a
 // physical "wan" entry with zone "unknown"; never add LAN to the same traffic.
-export function select_sample(snapshot, network, now, uptime, boot, candidates) {
+export function select_sample(snapshot, network, now, uptime, boot) {
 	let data = snapshot?.ok == true ? snapshot.data : null;
 	if (type(data?.interfaces) != 'array') return null;
 	let wan = null;
 	for (let item in (network?.interface || []))
 		if (item.interface == 'wan') { wan = item; break; }
 	let selected = null;
-	for (let name in (candidates || [ wan?.l3_device, wan?.device ])) {
-		if (!name || name == 'br-lan' || name == 'lo') continue;
+	for (let name in [ wan?.l3_device, wan?.device ]) {
+		if (!name) continue;
 		for (let item in data.interfaces)
 			if (item.ifname == name && type(item.cumulative) == 'object') { selected = item; break; }
 		if (selected) break;
 	}
-	if (!selected) {
-		for (let item in data.interfaces) {
-			if (item.zone != 'wan' || type(item.cumulative) != 'object' || !item.ifname) continue;
-			if (item.ifname == 'br-lan' || item.ifname == 'lo') continue;
-			/* GWRT:PON */
-			// A stale zone must not revive a disconnected optical port.
-			if (match(item.ifname, /^pon[0-9]*$/)) continue;
-			/* /GWRT:PON */
-			selected = item;
-			break;
-		}
-	}
+	if (!selected)
+		for (let item in data.interfaces)
+			if (item.zone == 'wan' && type(item.cumulative) == 'object') { selected = item; break; }
 	if (!selected) return null;
 	let c = selected.cumulative, m = selected.metrics || {}, bytes = empty_bytes(), rates = {}, available = {};
 	for (let family in [ '4', '6' ]) {

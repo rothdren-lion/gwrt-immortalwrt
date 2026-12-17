@@ -58,41 +58,24 @@ function bandix_snapshot() {
 }
 function valid_num(n) { return type(n) == 'int' || type(n) == 'double' ? n >= 0 : false; }
 function safe_device_name(value) {
-	return type(value) == 'string' && match(value, /^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/) != null;
+	return type(value) == 'string' && match(value, /^[A-Za-z0-9_.:-]+$/) != null;
 }
-function kernel_sample(dev, now, uptime, boot) {
-	let path = '/sys/class/net/' + dev + '/statistics/';
-	let rx_text = trim(fs.readfile(path + 'rx_bytes') || '');
-	let tx_text = trim(fs.readfile(path + 'tx_bytes') || '');
-	if (!match(rx_text, /^[0-9]+$/) || !match(tx_text, /^[0-9]+$/)) return null;
-	let rx = +rx_text, tx = +tx_text;
-	if (!valid_num(rx) || !valid_num(tx)) return null;
-	return { now, uptime, boot, source: 'kernel:' + dev,
-		bytes: { up4: 0, down4: 0, up6: 0, down6: 0, upOther: tx, downOther: rx },
-		rates: {}, available: { ipv4: false, ipv6: false, total: true } };
-}
-function uplink_sample(snapshot, network, now, uptime, boot) {
-	let devices = [];
+function kernel_sample(network, now, uptime, boot) {
+	let seen = {};
 	for (let item in (network?.interface || [])) {
 		if (item.interface != 'wan') continue;
-		for (let dev in [ item.l3_device, item.device ])
-			if (safe_device_name(dev) && index(devices, dev) < 0) push(devices, dev);
-	}
-	/* GWRT:PON */
-	// An unprovisioned ONT may expose only a physical PON port. Never
-	// substitute another port for an existing WAN, even when its counters fail.
-	if (!length(devices)) {
-		for (let dev in (fs.lsdir('/sys/class/net', /^pon[0-9]*$/) || []))
-			if (trim(fs.readfile('/sys/class/net/' + dev + '/carrier') || '') == '1')
-				push(devices, dev);
-	}
-	/* /GWRT:PON */
-	let sample = select_sample(snapshot, network, now, uptime, boot, devices);
-	if (sample) return sample;
-	for (let dev in devices) {
-		if (dev == 'br-lan' || dev == 'lo') continue;
-		sample = kernel_sample(dev, now, uptime, boot);
-		if (sample) return sample;
+		for (let dev in [ item.l3_device, item.device ]) {
+			if (!safe_device_name(dev) || seen[dev]) continue;
+			seen[dev] = true;
+			let rx_text = fs.readfile('/sys/class/net/' + dev + '/statistics/rx_bytes');
+			let tx_text = fs.readfile('/sys/class/net/' + dev + '/statistics/tx_bytes');
+			if (rx_text === null || tx_text === null) continue;
+			let rx = +trim(rx_text), tx = +trim(tx_text);
+			if (!valid_num(rx) || !valid_num(tx)) continue;
+			return { now, uptime, boot, source: 'kernel:' + dev,
+				bytes: { up4: 0, down4: 0, up6: 0, down6: 0, upOther: tx, downOther: rx },
+				rates: {}, available: { ipv4: false, ipv6: false, total: true } };
+		}
 	}
 	return null;
 }
@@ -101,7 +84,9 @@ function probe() {
 	let network = ubus_call('network.interface', 'dump');
 	let uptime = +split(fs.readfile('/proc/uptime') || '0', ' ')[0];
 	let boot = trim(fs.readfile('/proc/sys/kernel/random/boot_id') || '');
-	return uplink_sample(snapshot, network, time(), uptime, boot);
+	let sample = select_sample(snapshot, network, time(), uptime, boot);
+	if (!sample) sample = kernel_sample(network, time(), uptime, boot);
+	return sample;
 }
 
 if (action == 'read') {

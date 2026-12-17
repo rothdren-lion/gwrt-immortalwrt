@@ -1,0 +1,22 @@
+config ont_mode 'settings'
+	# pon    = stock ONT behaviour: WAN stays on the PON device (pon0),
+	#           luci-app-pon-wan keeps managing the operator service VLAN.
+	# router = one LAN panel port becomes WAN, the remaining ports stay
+	#           in br-lan.  The pon-wan service is paused meanwhile.
+	option mode 'pon'
+
+	# Physical panel port used as WAN in router mode.
+	option wan_port 'lan1'
+
+	# Stock WAN binding, captured on first boot so PON mode can restore it.
+	option saved_wan_device ''
+
+	# pon-wan service enable state captured when router mode took over.
+	option ponwan_enabled ''
+
+	# Set to 1 when router mode had to create the wan interface itself
+	# (bridge-only ONT boards); PON mode removes it again.
+	option created_wan ''
+
+	# Mode actually applied by the last run (reload-trigger loop guard).
+	option active_mode ''

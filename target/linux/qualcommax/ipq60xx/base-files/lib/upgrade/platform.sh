@@ -209,6 +209,7 @@ platform_do_upgrade() {
 	jdcloud,re-cs-02|\
 	jdcloud,re-cs-07|\
 	jdcloud,re-ss-01|\
+	redmi,ax5-jdcloud|\
 	link,nn6000-v1|\
 	link,nn6000-v2)
 		local cfgpart=$(find_mmc_part "0:BOOTCONFIG")

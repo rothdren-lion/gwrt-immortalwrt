@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=gwrt-agent
 PKG_VERSION:=1712
-PKG_RELEASE:=10
+PKG_RELEASE:=9
 PKG_MAINTAINER:=GWRT
 PKG_LICENSE:=Apache-2.0
 # shell 部分跨架构通用；预编译 aarch64(musl) 二进制仅随 aarch64 目标安装。
@@ -34,17 +34,6 @@ endef
 define Build/Compile
 endef
 
-define Package/gwrt-agent/postinst
-#!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] || {
-	chmod 755 /usr/sbin/gwrt-agent /usr/libexec/rpcd/gwrt-agent 2>/dev/null || true
-	[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd reload >/dev/null 2>&1 || true
-	rm -f /tmp/luci-indexcache* 2>/dev/null || true
-	rm -rf /tmp/luci-modulecache/* 2>/dev/null || true
-}
-exit 0
-endef
-
 define Package/gwrt-agent/install
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_DATA) ./files/etc/config/gwrt-agent $(1)/etc/config/gwrt-agent
@@ -65,17 +54,9 @@ endif
 	$(INSTALL_BIN) ./files/usr/sbin/gwrt-mesh-window $(1)/usr/sbin/gwrt-mesh-window
 	$(INSTALL_DIR) $(1)/usr/share/gwrt-agent
 	$(INSTALL_DATA) ./files/usr/share/gwrt-agent/json.uc $(1)/usr/share/gwrt-agent/json.uc
-	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
-	$(INSTALL_BIN) ./files/usr/libexec/rpcd/gwrt-agent $(1)/usr/libexec/rpcd/gwrt-agent
-	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
-	$(INSTALL_DATA) ./files/usr/share/rpcd/acl.d/gwrt-agent.json $(1)/usr/share/rpcd/acl.d/gwrt-agent.json
-	$(INSTALL_DIR) $(1)/usr/share/luci/menu.d
-	$(INSTALL_DATA) ./files/usr/share/luci/menu.d/gwrt-agent.json $(1)/usr/share/luci/menu.d/gwrt-agent.json
 	$(INSTALL_DIR) $(1)/www/cgi-bin
 	$(INSTALL_BIN) ./files/www/cgi-bin/gwrt-agent $(1)/www/cgi-bin/gwrt-agent
 	$(INSTALL_BIN) ./files/www/cgi-bin/mesh_status.sh $(1)/www/cgi-bin/mesh_status.sh
-	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/system
-	$(INSTALL_DATA) ./files/www/luci-static/resources/view/system/gwrt-agent.js $(1)/www/luci-static/resources/view/system/gwrt-agent.js
 	$(INSTALL_DIR) $(1)/www
 	$(INSTALL_DATA) ./files/www/mesh.html $(1)/www/mesh.html
 endef

@@ -39,7 +39,6 @@ CONFIG_PACKAGE_gwrt-mesh-led=y
 CONFIG_PACKAGE_luci-theme-gwrt=y
 CONFIG_PACKAGE_luci-compat=y
 CONFIG_PACKAGE_luci=y
-CONFIG_PACKAGE_coremark=y
 CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
 CONFIG_PACKAGE_uhttpd=y
 CONFIG_PACKAGE_curl=y
@@ -68,7 +67,7 @@ CONFIG_PACKAGE_kmod-usb-storage-uas=y
 CONFIG_PACKAGE_kmod-scsi-core=y
 CONFIG_PACKAGE_kmod-ata-ahci=y
 CONFIG_PACKAGE_kmod-ata-core=y
-CONFIG_PACKAGE_kmod-nvme=y
+CONFIG_PACKAGE_kmod-nvme-core=y
 CONFIG_PACKAGE_blkid=y
 CONFIG_PACKAGE_lsblk=y
 CONFIG_PACKAGE_fdisk=y
@@ -90,8 +89,7 @@ CONFIG_PACKAGE_kmod-macvlan=y
 CONFIG_PACKAGE_kmod-dummy=y
 CONFIG_PACKAGE_ucode-mod-socket=y
 CONFIG_PACKAGE_ucode-mod-digest=y
-# 与 luci-app-ssr-plus 撞文件，二选一（此预设用 feeds 正式包）
-# CONFIG_PACKAGE_gwrt-ssr-plus-luci=y
+CONFIG_PACKAGE_gwrt-ssr-plus-luci=y
 CONFIG_PACKAGE_luci-app-ssr-plus=y
 CONFIG_PACKAGE_luci-i18n-ssr-plus-zh-cn=y
 CONFIG_PACKAGE_xray-core=y
@@ -159,6 +157,7 @@ CONFIG_PACKAGE_luci-app-filebrowser=y
 CONFIG_PACKAGE_luci-i18n-filebrowser-zh-cn=y
 CONFIG_PACKAGE_luci-app-easytier=y
 CONFIG_PACKAGE_luci-i18n-easytier-zh-cn=y
+CONFIG_PACKAGE_luci-app-argon-config=y
 CONFIG_PACKAGE_odhcp6c=y
 EOF
 

@@ -1,0 +1,28 @@
+From: GWRT <gwrt@example.invalid>
+Subject: arm64: export the D-cache point-of-coherency helpers for modules
+
+The Qualcomm NSS data path in qca-nss-dp (Synopsys GMAC flavour, used by
+ipq50xx) performs its own cache maintenance on descriptors and packet
+buffers with the downstream dmac_* helpers. Mainline arm64 has none of
+these, and the driver needs the point-of-coherency primitives to express
+the same operations.
+
+Export dcache_clean_inval_poc(), dcache_inval_poc() and dcache_clean_poc()
+so kernel modules can use them.
+
+--- a/arch/arm64/mm/flush.c
++++ b/arch/arm64/mm/flush.c
+@@ -86,3 +86,13 @@
+ EXPORT_SYMBOL(caches_clean_inval_pou);
+ 
++/*
++ * The Qualcomm NSS data path (qca-nss-dp, Synopsys GMAC flavour) performs
++ * its own cache maintenance through the downstream dmac_* helpers. Export
++ * the arm64 point-of-coherency primitives so the driver can express the
++ * same operations on mainline kernels.
++ */
++EXPORT_SYMBOL(dcache_clean_inval_poc);
++EXPORT_SYMBOL(dcache_inval_poc);
++EXPORT_SYMBOL(dcache_clean_poc);
++
+ #ifdef CONFIG_ARCH_HAS_PMEM_API

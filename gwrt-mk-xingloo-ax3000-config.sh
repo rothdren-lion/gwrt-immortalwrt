@@ -153,6 +153,8 @@ for p in \
 	gwrt-device-defaults \
 	gwrt-mesh-led \
 	gwrt-mesh-apmode \
+	zte-meshd \
+	luci-app-zte-mesh \
 	kmod-tun \
 	kmod-mtd-rw \
 	easytier \
@@ -165,21 +167,6 @@ done
 # `insmod mtd-rw i_want_a_brick=1`，之后 `mtd write Factory ...` 才可用。
 # 2026-11-02 360T7 校准丢失事故后补入，详见
 # docs/WORKLOG-20261102-360t7-ubi-migration-factory-bdf.md §6.3
-
-# 跨品牌 EasyMesh（IEEE 1905.1）组网，移植自 ZWRT 的 zte-meshd。
-# 默认 /etc/config/zte_mesh 里 enabled=0，不开启时不改 wireless，
-# 与现有 wifiroam mesh 互斥（两者不能同时启用）。
-echo "[wr630ax] 跨品牌 EasyMesh 组网（zte-meshd）:"
-for p in \
-	zte-meshd \
-	luci-app-zte-mesh \
-	rpcd-mod-ucode \
-	ucode-mod-fs \
-	ucode-mod-ubus \
-	ucode-mod-uci \
-	ucode-mod-uloop ; do
-	add_pkg "$p"
-done
 
 echo "[wr630ax] 主题依赖（CoreMark 选项 / 下载与解压 / 测温）:"
 for p in \

@@ -1,0 +1,46 @@
+name: GWRT x86 build
+# 运行名统一为「x86-版本」，例如 x86-261201-02。
+run-name: ${{ format('x86-{0}', inputs.version || format('run{0}', github.run_number)) }}
+
+# x86_64 通用镜像（UEFI + Legacy BIOS）固件构建。
+# 复用 gwrt-build.yml 的完整流水线（feeds / gwrt-mk-x86-config.sh / 源码预检 /
+# 编译 / 镜像收集），device 固定为 x86，本文件只做入口；并发串行由
+# gwrt-build.yml 自身的 concurrency（gwrt-build-x86）保证。
+#
+# rootfs_mb：根分区大小。1024 = 标准版；4096 = 预留空间，后期可把 =m 的
+# 模块/容器全部 apk add 进去（镜像文件名带 -full 后缀）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version (YYMMDD-NN), empty = today-01'
+        required: false
+        default: ''
+      rootfs_mb:
+        description: 'Root filesystem size in MiB (1024 standard, 4096 = room for all optional packages)'
+        required: false
+        default: '1024'
+        type: choice
+        options:
+          - '1024'
+          - '2048'
+          - '4096'
+      release:
+        description: 'Publish images to a GitHub Release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/gwrt-build.yml
+    with:
+      device: x86
+      version: ${{ inputs.version }}
+      rootfs_mb: ${{ inputs.rootfs_mb }}
+      images: flashable
+      release: ${{ inputs.release }}

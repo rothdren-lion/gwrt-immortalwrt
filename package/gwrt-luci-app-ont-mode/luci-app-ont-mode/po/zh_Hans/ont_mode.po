@@ -1,0 +1,24 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "ONT Mode"
+msgstr "光猫模式切换"
+
+msgid "Select the uplink mode. Saving rewrites the WAN interface and the br-lan port list and applies immediately. The management address may change when switching modes."
+msgstr "选择上联方式。保存后立即改写 WAN 接口与 br-lan 端口列表并生效，切换模式时管理地址可能变化。"
+
+msgid "Uplink mode"
+msgstr "上联模式"
+
+msgid "PON mode (fiber uplink, factory default)"
+msgstr "光猫模式（PON 光纤上联，出厂默认）"
+
+msgid "Router mode (LAN port as WAN)"
+msgstr "路由器模式（LAN 口作 WAN）"
+
+msgid "Router mode WAN port"
+msgstr "路由器模式 WAN 口"
+
+msgid "Physical port used as WAN in router mode. It is removed from the LAN bridge automatically and returned on switch-back."
+msgstr "路由器模式下作为 WAN 的物理端口。切换时自动移出 br-lan，切回光猫模式时自动恢复。"

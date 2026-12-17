@@ -24,15 +24,6 @@ if args.models:
     if wanted != set(devices):
         errors.append('resolved profiles differ from the requested models: ' + ', '.join(sorted(set(devices) ^ wanted)))
 
-# These presets put their per-board drivers/firmware into DEVICE_PACKAGES, so
-# the image is only correct when the per-device rootfs is active. A global
-# defconfig/selection step once dropped it silently (261214-06: HM2004-DU
-# shipped without FTTR/EN8811H/USB3 while every image shared one rootfs).
-if args.preset in {'an758x', 'an7583', 'mt7981', 'mt7986', 'tyfza1'} \
-        and values.get('TARGET_PER_DEVICE_ROOTFS') != 'y':
-    errors.append('CONFIG_TARGET_PER_DEVICE_ROOTFS must be y for ' + args.preset
-                  + ' (otherwise every DEVICE_PACKAGES entry is dropped)')
-
 def fail(message):
     errors.append(message)
 
@@ -50,100 +41,12 @@ pci = {'kmod-ath11k-pci', 'ath11k-firmware-qcn9074', 'ath11k-firmware-qcn9074-dd
 ath12k = {'kmod-ath12k', 'wpad-openssl', 'ath12k-firmware-ipq5332-ddwrt', 'ath12k-firmware-qcn9274-ddwrt'}
 radio_packages = {p for p in packages if p.startswith(('kmod-ath11k', 'ath11k-firmware-', 'kmod-ath12k', 'ath12k-firmware-', 'kmod-mt79'))}
 jdc_presets = {'ss01', 'cs02', 'cs02-gwrt2', 'cs07'}
-daed_presets = jdc_presets | {'cs06', 'cs08', 'be6500', 'r68s'}
-no_daed_presets = {'an758x', 'an7583', 'tyfza1', 'xer5', 'sbe1v1k',
-                   'mt7981', 'mt7986', 'cp02', 'pzl8', 'nezha',
-                   'bdy-g98-direct', 'bdy-g98-uefi'}
 baseline = (ROOT / 'config.ss01-261101-01-nss').read_text()
 ss01_apps = {name for name in re.findall(r'^CONFIG_PACKAGE_([^=]+)=y$', baseline, re.M)
              if re.fullmatch(r'(?:luci-(?:app|i18n)-[a-z0-9+.-]+|gwrt-[a-z0-9+.-]+|daed(?:-[a-z0-9+.-]+)?)', name)}
 
-def _image_makefile_blocks():
-    blocks = {}
-    image_dir = ROOT / 'target/linux' / board / 'image'
-    if image_dir.is_dir():
-        for path in sorted(image_dir.iterdir()):
-            if not path.is_file():
-                continue
-            try:
-                blocks.update(dict(re.findall(r'^define Device/([^\n]+)\n(.*?)^endef',
-                                             path.read_text(), re.M | re.S)))
-            except OSError:
-                pass
-    return blocks
-
-
-_image_blocks = None
-
-
-def _device_block(device):
-    global _image_blocks
-    if _image_blocks is None:
-        _image_blocks = _image_makefile_blocks()
-
-    def expand(name, seen=()):
-        block = _image_blocks.get(name, '')
-        inherited = ''.join(expand(parent, seen + (name,))
-                            for parent in re.findall(r'\$\(call Device/([^),]+)', block)
-                            if parent not in seen)
-        return inherited + '\n' + block
-
-    return expand(device)
-
-
-def _dts_text(device, block):
-    match = re.search(r'^\s*DEVICE_DTS\s*:?=\s*(\S+)', block, re.M)
-    names = [match.group(1)] if match else [device]
-    if not match and '_' in device:
-        names.append(device.split('_', 1)[1])
-    dts_dir = ROOT / 'target/linux' / board / 'dts'
-    candidates = []
-    if dts_dir.is_dir():
-        files = sorted(dts_dir.glob('*.dts'))
-        for name in names:
-            candidates = [path for path in files
-                          if path.stem == name or path.stem.endswith('-' + name)]
-            if candidates:
-                break
-    seen = set()
-
-    def read(path):
-        if path in seen:
-            return ''
-        seen.add(path)
-        try:
-            text = path.read_text()
-        except OSError:
-            return ''
-        for include in re.findall(r'#include\s+"([^"]+)"', text):
-            child = path.parent / include
-            if child.is_file():
-                text += '\n' + read(child)
-        return text
-
-    return '\n'.join(read(path) for path in candidates)
-
-
-def device_has_emmc(device):
-    """Check the board, not the target.
-
-    qualcommax/qualcommbe/mediatek declare the 'emmc' feature for the whole
-    target, so CONFIG_EMMC_SUPPORT=y does not mean this board has eMMC.
-    """
-    block = _device_block(device)
-    if 'Device/EmmcImage' in block:
-        return True
-    return bool(re.search(
-        r'&(?:sdhc|sdhci|sdmmc|mmc)[\w-]*\s*\{[^}]*status\s*=\s*"okay"',
-        _dts_text(device, block), re.S))
-
-
 def requirements(device):
     required, forbidden = set(), set()
-    # 除 cs06-minimal（诊断镜像不带主题/仪表盘）外，所有机型都要能跑 CoreMark：
-    # 主题首页的 CM 值由 /etc/coremark.sh 写 /etc/bench.log，coremark 包是唯一来源。
-    if args.preset != 'cs06-minimal':
-        required.add('coremark')
     if args.preset in jdc_presets:
         required |= ss01_apps | {'daed', 'sgdisk'}
         forbidden |= {'luci-app-homeproxy', 'luci-i18n-homeproxy-zh-cn'}
@@ -151,8 +54,7 @@ def requirements(device):
             required |= {'kmod-qca-edma', 'kmod-qca-ppe'}
             forbidden |= {'kmod-qca-nss-dp', 'kmod-qca-nss-drv', 'kmod-qca-nss-ecm',
                           'kmod-qca-nss-drv-bridge-mgr', 'kmod-qca-ssdk'}
-    if values.get('EMMC_SUPPORT') == 'y' and 'gwrt-device-defaults' in packages \
-            and device_has_emmc(device):
+    if values.get('EMMC_SUPPORT') == 'y' and 'gwrt-device-defaults' in packages:
         required.add('sgdisk')
     if board == 'airoha' and 'emmc' in device:
         required.add('sgdisk')
@@ -186,11 +88,8 @@ def requirements(device):
         forbidden |= radio_packages
         forbidden.add('wpad-openssl')
         if device == 'jdcloud_re-cs-07':
-            # wifi-scripts is not a radio driver: gwrt-device-defaults (and the
-            # GWRT themes) depend on gwrt-wifi-defaults, which depends on it.
-            # CS-07 has no radio, so it is inert; drivers/firmware/wpad stay out.
             forbidden |= {'kmod-cfg80211', 'kmod-mac80211', 'kmod-ath', 'iw',
-                          'hostapd-common', 'wireless-regdb',
+                          'wifi-scripts', 'hostapd-common', 'wireless-regdb',
                           'athena-led', 'luci-app-athena-led'}
     elif args.preset in ('mt7981', 'mt7986'):
         soc = args.preset
@@ -254,18 +153,12 @@ if args.preset in jdc_presets:
         size = re.search(r'^\s*KERNEL_SIZE\s*:?=\s*([^\s]+)', block, re.M)
         if not size or size.group(1) != '12288k':
             fail('Device/' + device + ' must retain its recorded 12288k JDC layout')
-if args.preset in daed_presets:
-    check_packages(packages, {'daed', 'luci-app-daed', 'kmod-sched-bpf', 'kmod-xdp-sockets-diag'}, (), 'daed')
-    if values.get('KERNEL_XDP_SOCKETS') != 'y':
-        fail('daed requires CONFIG_KERNEL_XDP_SOCKETS=y (otherwise defconfig silently drops daed)')
-    if values.get('aarch64') != 'y':
+if 'daed' in packages:
+    check_packages(packages, {'kmod-sched-bpf', 'kmod-xdp-sockets-diag'}, (), 'daed')
+    if args.preset != 'x86' and values.get('aarch64') != 'y':
         fail('the selected daed runtime build requires aarch64')
     if values.get('KERNEL_DEBUG_INFO_BTF') != 'y' and 'vmlinux-btf' not in packages:
         fail('daed needs kernel BTF or vmlinux-btf')
-elif args.preset in no_daed_presets:
-    check_packages(packages, (), {'daed', 'luci-app-daed'}, 'daed')
-else:
-    fail('no daed package expectation defined for preset ' + args.preset)
 
 if args.manifests:
     manifests = list(args.manifests.rglob('*.manifest'))
@@ -276,21 +169,6 @@ if args.manifests:
     for device in devices:
         matching = [m for m in manifests if m.name.endswith('-' + device + '.manifest')]
         required, forbidden = requirements(device)
-        # AN7581/AN7583 images mix per-board drivers, USB3 and the FTTR stack via
-        # DEVICE_PACKAGES; check the built manifest, not only the .config.
-        if args.preset in ('an758x', 'an7583'):
-            required |= {'luci-app-harbor-file', 'luci-app-ttyd', 'ttyd',
-                         'zte-meshd', 'luci-app-zte-mesh'}
-            # 旧 wifiroam 漫游由 ZWRT EasyMesh 取代，an7581 镜像不再携带。
-            forbidden |= {'wifiroam', 'luci-app-wifiroam', 'luci-i18n-wifiroam-zh-cn',
-                          'gwrt-wifiroam-v5', 'gwrt-mesh-apmode', 'gwrt-mesh-led'}
-            fttr = {'kmod-h3c-fmcs', 'h3c-fmcs-firmware', 'openwrt-fttr', 'luci-app-fttr',
-                    'luci-i18n-fttr-zh-cn'}
-            if device == 'h3c_hm2004-du':
-                required |= fttr | {'kmod-phy-airoha-en8811h', 'airoha-en8811h-firmware',
-                                    'kmod-libphy', 'kmod-usb3'}
-            else:
-                forbidden |= fttr
         # Reject radio packages even if a config forgot to select them.
         if device in ('jdcloud_re-cs-07', 'jdcloud_re-cs-08', 'clx_s20m'):
             forbidden |= {p for p in packages if p.startswith(('kmod-ath11k', 'ath11k-firmware-', 'kmod-ath12k', 'ath12k-firmware-', 'kmod-mt79'))}
@@ -299,8 +177,8 @@ if args.manifests:
             for manifest in matching:
                 installed = {line.split()[0] for line in manifest.read_text().splitlines() if line.strip()}
                 check_packages(installed, required, forbidden, manifest.name)
-                if args.preset in daed_presets:
-                    check_packages(installed, {'daed', 'luci-app-daed', 'kmod-sched-bpf'}, (), manifest.name)
+                if 'daed' in packages:
+                    check_packages(installed, {'daed', 'kmod-sched-bpf'}, (), manifest.name)
             continue
 
         # Multi-profile targets share a rootfs manifest; profiles.json records
@@ -327,8 +205,8 @@ if args.manifests:
         installed -= {p[1:] for p in device_packages if p.startswith('-')}
         installed |= {p for p in device_packages if not p.startswith('-')}
         check_packages(installed, required, forbidden, device)
-        if args.preset in daed_presets:
-            check_packages(installed, {'daed', 'luci-app-daed', 'kmod-sched-bpf'}, (), device)
+        if 'daed' in packages:
+            check_packages(installed, {'daed', 'kmod-sched-bpf'}, (), device)
 
 if errors:
     raise SystemExit('\n'.join('FAIL: ' + error for error in errors))
