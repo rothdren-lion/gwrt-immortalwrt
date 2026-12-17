@@ -43,6 +43,48 @@ static void lldp_sanitize_text(const uint8_t *src, size_t len, char *dst, size_t
 	dst[o] = '\0';
 }
 
+/* Map IANA MAU Type (IEEE 802.3 §79.3.1 TLV 127 OUI 00:12:0F Subtype 1) to speed/duplex */
+static void lldp_decode_8023_mau(uint16_t mau, uint16_t adv_cap,
+				 uint32_t *mbps_out, uint8_t *duplex_out)
+{
+	uint32_t spd = 0;
+	uint8_t dup = 0;
+
+	switch (mau) {
+	case 10U: case 12U:
+		spd = 10U; dup = 1U; break;
+	case 11U: case 13U:
+		spd = 10U; dup = 2U; break;
+	case 15U: case 17U: case 19U:
+		spd = 100U; dup = 1U; break;
+	case 16U: case 18U: case 20U:
+		spd = 100U; dup = 2U; break;
+	case 21U: case 23U: case 25U: case 27U: case 29U:
+		spd = 1000U; dup = 1U; break;
+	case 22U: case 24U: case 26U: case 28U: case 30U:
+		spd = 1000U; dup = 2U; break;
+	case 67U:
+		spd = 2500U; dup = 2U; break;
+	case 68U:
+		spd = 5000U; dup = 2U; break;
+	case 33U: case 34U: case 35U: case 36U: case 37U:
+	case 38U: case 39U: case 40U: case 41U: case 54U:
+		spd = 10000U; dup = 2U; break;
+	default:
+		break;
+	}
+
+	if (spd == 0U && adv_cap != 0U) {
+		if (adv_cap & 0x8000U) { spd = 1000U; dup = 2U; }
+		else if (adv_cap & 0x0100U) { spd = 100U; dup = 2U; }
+		else if (adv_cap & 0x0200U) { spd = 100U; dup = 1U; }
+	}
+	if (spd > 0U) {
+		*mbps_out = spd;
+		*duplex_out = dup;
+	}
+}
+
 void lldp_init(struct lldp_ctx *ctx)
 {
 	if (ctx)
@@ -85,6 +127,8 @@ bool lldp_rx_packet(struct lldp_ctx *ctx, int rx_ifindex, const char *rx_ifname,
 	uint8_t chassis_mac[6];
 	bool has_chassis = false, has_port = false, has_ttl = false;
 	uint16_t ttl = 120, caps_sup = 0, caps_en = 0;
+	uint32_t link_mbps = 0;
+	uint8_t duplex = 0;
 	char port_id[36] = { 0 }, sys_name[68] = { 0 }, sys_desc[96] = { 0 }, ipv4[16] = { 0 };
 	size_t off = 0;
 
@@ -155,6 +199,14 @@ bool lldp_rx_packet(struct lldp_ctx *ctx, int rx_ifindex, const char *rx_ifname,
 					 v[2], v[3], v[4], v[5]);
 			}
 			break;
+		case 127U: /* IEEE 802.3 Organizationally Specific: OUI 00:12:0F Subtype 1 MAC/PHY */
+			if (tlv_len >= 9U &&
+			    v[0] == 0x00U && v[1] == 0x12U && v[2] == 0x0FU && v[3] == 0x01U) {
+				uint16_t adv = (uint16_t)(((uint16_t)v[5] << 8) | v[6]);
+				uint16_t mau = (uint16_t)(((uint16_t)v[7] << 8) | v[8]);
+				lldp_decode_8023_mau(mau, adv, &link_mbps, &duplex);
+			}
+			break;
 		default:
 			break;
 		}
@@ -217,6 +269,10 @@ bool lldp_rx_packet(struct lldp_ctx *ctx, int rx_ifindex, const char *rx_ifname,
 		slot->caps_supported = caps_sup;
 		slot->caps_enabled = caps_en;
 	}
+	if (link_mbps > 0U) {
+		slot->link_mbps = link_mbps;
+		slot->duplex = duplex;
+	}
 	slot->ttl_sec = ttl;
 	slot->last_seen_mono = now_mono;
 	return true;
@@ -239,12 +295,13 @@ static bool lldp_put_tlv(uint8_t *buf, size_t cap, size_t *off,
 size_t lldp_build_frame(const uint8_t chassis_mac[6], const char *port_ifname,
 			const char *sys_name, const char *sys_desc,
 			const uint8_t ipv4[4], bool is_router, bool is_ap,
-			uint16_t ttl_sec, uint8_t *out_payload, size_t out_cap)
+			uint32_t port_speed_mbps, uint16_t ttl_sec,
+			uint8_t *out_payload, size_t out_cap)
 {
-	uint8_t ch_val[7], port_val[20], ttl_val[2], cap_val[4], mgmt_val[12];
+	uint8_t ch_val[7], port_val[20], ttl_val[2], cap_val[4], mgmt_val[12], phy_val[9];
 	size_t off = 0, plen;
 
-	if (!chassis_mac || !out_payload || out_cap < 64U)
+	if (!chassis_mac || !out_payload || out_cap < 80U)
 		return 0;
 
 	ch_val[0] = 4U; /* MAC address */
@@ -297,8 +354,24 @@ size_t lldp_build_frame(const uint8_t chassis_mac[6], const char *port_ifname,
 		mgmt_val[1] = 1U; /* IPv4 */
 		memcpy(mgmt_val + 2U, ipv4, 4);
 		mgmt_val[6] = 1U; /* Unknown interface numbering */
-		/* [7..10] = 0 interface number, [11] = 0 OID len */
 		if (!lldp_put_tlv(out_payload, out_cap, &off, 8U, mgmt_val, 12U))
+			return 0;
+	}
+
+	if (port_speed_mbps > 0U) {
+		uint16_t mau = 30U; /* 1000BaseTFD */
+		if (port_speed_mbps >= 10000U) mau = 54U;
+		else if (port_speed_mbps >= 5000U) mau = 68U;
+		else if (port_speed_mbps >= 2500U) mau = 67U;
+		else if (port_speed_mbps == 100U) mau = 16U;
+		else if (port_speed_mbps == 10U) mau = 11U;
+		phy_val[0] = 0x00U; phy_val[1] = 0x12U; phy_val[2] = 0x0FU;
+		phy_val[3] = 0x01U; /* MAC/PHY Configuration/Status */
+		phy_val[4] = 0x03U; /* Auto-neg supported & enabled */
+		phy_val[5] = 0x80U; phy_val[6] = 0x01U;
+		phy_val[7] = (uint8_t)(mau >> 8);
+		phy_val[8] = (uint8_t)mau;
+		if (!lldp_put_tlv(out_payload, out_cap, &off, 127U, phy_val, 9U))
 			return 0;
 	}
 

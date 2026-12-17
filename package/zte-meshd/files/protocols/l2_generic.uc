@@ -30,9 +30,12 @@ function calc_wifi_cfg_hash(cfg) {
 		       (cfg?.smart_connect ? key_2g : ('' + ((cfg?.key_5g != null) ? cfg.key_5g : key_2g)));
 	const ssid_5gh = '' + (cfg?.ssid_5gh || ssid_5g);
 	const key_5gh = '' + ((cfg?.key_5gh != null) ? cfg.key_5gh : key_5g);
-	const raw = sprintf('%s|%s|%s|%s|%s|%s|%s|%s|%d',
+	const iot_s = cfg?.iot_enabled ? ('' + (cfg?.iot_ssid || '')) : '';
+	const iot_k = cfg?.iot_enabled ? ('' + (cfg?.iot_key || '')) : '';
+	const raw = sprintf('%s|%s|%s|%s|%s|%s|%s|%s|%d|%d|%s|%s',
 		ssid_2g, key_2g, enc_2g, ssid_5g, key_5g, enc_5g,
-		ssid_5gh, key_5gh, cfg?.mlo_enable ? 1 : 0);
+		ssid_5gh, key_5gh, cfg?.mlo_enable ? 1 : 0,
+		cfg?.wifi5_compat ? 1 : 0, iot_s, iot_k);
 
 	let h = 0x811c9dc5;
 	for (let i = 0; i < length(raw); i++) {
@@ -73,12 +76,31 @@ function classify_oui(bssid) {
 			     '9c:9d:7e', 'a4:39:b3', 'c4:0b:cb', 'd4:61:9d', 'd4:97:0b',
 			     'ec:41:18', 'f0:b4:29', 'f4:8b:32' ])
 			return 'Xiaomi';
-		if (oui in [ '00:25:9e', '00:e0:fc', '24:09:95', '48:46:fb', '70:72:3c',
-			     '88:cf:98', 'c8:d1:5e', 'e0:24:7f' ])
+		if (oui in [ '00:25:9e', '00:e0:fc', '24:09:95', '48:46:fb', '48:8e:ef',
+			     '70:72:3c', '70:7b:e8', '88:cf:98', '88:f8:72', 'c8:d1:5e',
+			     'e0:24:7f' ])
 			return 'Huawei';
 		if (oui in [ '04:92:26', '04:d4:c4', '1c:87:2c', '2c:fd:a1', '50:46:5d',
 			     'b0:6e:bf', 'f0:2f:74' ])
 			return 'ASUS';
+		if (oui in [ '38:91:d5', '70:f9:6d' ])
+			return 'H3C';
+		if (oui in [ '00:0c:43', '00:0c:e7' ])
+			return 'MediaTek';
+		if (oui in [ '00:03:7f', '8c:85:80' ])
+			return 'Qualcomm';
+		if (oui in [ '00:10:18', '00:90:4c' ])
+			return 'Broadcom';
+		if (oui in [ '00:e0:4c' ])
+			return 'Realtek';
+		if (oui in [ '00:14:6c', '28:c6:8e', 'a0:40:a0' ])
+			return 'Netgear';
+		if (oui in [ '00:14:bf', 'c0:56:27' ])
+			return 'Linksys';
+		if (oui in [ '00:05:5d', '28:10:7b', 'a0:ab:1b' ])
+			return 'D-Link';
+		if (oui in [ '00:19:3a', '68:54:fd' ])
+			return 'Nokia';
 		return '';
 	};
 
@@ -93,7 +115,55 @@ function classify_oui(bssid) {
 	return 'Unknown';
 }
 
-function parse_iw_scan_output(raw, scan_ifname) {
+function is_laa_or_mcast_mac(mac) {
+	const p = split(lc('' + (mac || '')), ':');
+	if (length(p) != 6)
+		return true;
+	const b0 = hex(p[0]);
+	if (b0 == null)
+		return true;
+	return ((b0 & 0x03) != 0);
+}
+
+function classify_wired_router_hostname(hname) {
+	const s = trim('' + (hname || ''));
+	if (!length(s))
+		return '';
+	/* Explicitly reject consumer phones, tablets, laptops, wearables, IoT & USB NICs */
+	if (match(s, /(iPhone|iPad|MacBook|Android|Phone|Watch|Band|Buds|Pad|Book|Laptop|Desktop|Printer|Camera|PlayStation|Xbox|Switch)/i) != null)
+		return '';
+	if (match(s, /^(Redmi|Xiaomi|HUAWEI|HONOR|ZTE)[-_](K[0-9]|Note|Turbo|Mate|Pura|Nova|Magic|Play|Civi|Mix|Ultra|Axon|Nubia|P[0-9]|S[0-9]|V[0-9]|X[0-9]{2}|[0-9]{1,2}([A-Za-z_-]|$))/i) != null)
+		return '';
+	if (match(s, /^TL-(WN|WDN|UE)[0-9A-Za-z_-]*/i) != null)
+		return '';
+	/* Strict wired router / AP model patterns (POSIX ERE compatible) */
+	if (match(s, /^(XiaoQiang|MiWiFi-[0-9A-Za-z_-]+|MiRouter[0-9A-Za-z_-]*|(Redmi|Xiaomi)[-_](AX|BE|AC|WR|CR|RA|RB|RD|RM|R[0-9]|Mesh|Router)[0-9A-Za-z_-]*)$/i) != null)
+		return 'Xiaomi';
+	if (match(s, /^(TL-[0-9A-Za-z_-]+|Archer[0-9A-Za-z_-]*|Deco[0-9A-Za-z_-]*|(XDR|7DR|XAP|WDR)[0-9]{3,4}[0-9A-Za-z_-]*)$/i) != null)
+		return 'TP-Link';
+	if (match(s, /^(HUAWEI|HONOR)[-_](AX|BE|WS|TC|Q[0-9]|H[0-9]|XD|CD|Router|Mesh)[0-9A-Za-z_-]*$/i) != null)
+		return 'Huawei';
+	if (match(s, /^(RT-[0-9A-Za-z_-]+|ZenWiFi[0-9A-Za-z_-]*|(GT|TUF)-(AX|BE|AC)[0-9A-Za-z_-]*|ROG-Rapture[0-9A-Za-z_-]*)$/i) != null)
+		return 'ASUS';
+	if (match(s, /^H3C[-_](NX|BX|TX|Magic|GR|ER|WA|MSG|Mini)[0-9A-Za-z_-]*$/i) != null)
+		return 'H3C';
+	if (match(s, /^(ZXHN[0-9A-Za-z_-]*|ZTE[-_](AX|BE|E[0-9]|F[0-9]|G[0-9]|SR|SG|Router)[0-9A-Za-z_-]*)$/i) != null)
+		return 'ZTE';
+	if (match(s, /^(Ruijie|Reyee)[-_](RG|EW|EG|E[0-9]|X[0-9]|M[0-9]|Router)[0-9A-Za-z_-]*$/i) != null)
+		return 'Ruijie';
+	return '';
+}
+
+function freq_to_channel(freq) {
+	const f = +(freq || 0);
+	if (f == 2484) return 14;
+	if (f >= 2412 && f <= 2472) return int((f - 2407) / 5);
+	if (f >= 5000 && f < 5925) return int((f - 5000) / 5);
+	if (f >= 5955) return int((f - 5950) / 5);
+	return 0;
+}
+
+function parse_iw_scan_output(raw, scan_ifname, bss_sink) {
 	const results = [];
 	if (!raw || !length(raw))
 		return results;
@@ -102,6 +172,20 @@ function parse_iw_scan_output(raw, scan_ifname) {
 	const flush_cur = () => {
 		if (!cur)
 			return;
+		const ch = freq_to_channel(cur.freq);
+		const band_s = (cur.freq >= 5925) ? '6g' : ((cur.freq >= 4900) ? '5g' : '2g');
+		if (type(bss_sink) == 'array' && length(bss_sink) < 96 &&
+		    (length(cur.ssid || '') > 0 || cur.vendor != 'Unknown')) {
+			push(bss_sink, {
+				bssid: cur.bssid,
+				ssid: cur.ssid || '',
+				freq: cur.freq || 0,
+				channel: ch,
+				band: band_s,
+				signal: cur.signal ?? -75,
+				vendor: cur.vendor
+			});
+		}
 		let candidate_type = '';
 		if ((cur.has_tplink_oui || cur.vendor == 'TP-Link') && (cur.wps_pbc || cur.has_wfa_map)) {
 			candidate_type = 'tplink_easymesh';
@@ -117,7 +201,8 @@ function parse_iw_scan_output(raw, scan_ifname) {
 				bssid: cur.bssid,
 				ssid: cur.ssid || '',
 				freq: cur.freq || 0,
-				band: (cur.freq >= 4900) ? '5g' : '2g',
+				channel: ch,
+				band: band_s,
 				signal: cur.signal ?? -75,
 				vendor: cur.vendor,
 				candidate_type: candidate_type,
@@ -202,7 +287,9 @@ function discover_scan_ifaces() {
 
 function run_air_survey() {
 	const candidates = [];
+	const bsss = [];
 	const seen = {};
+	const seen_bss = {};
 	const up = readfile('/proc/uptime');
 	const ts = up ? int(split(up, /[ .]/)[0]) : time();
 
@@ -213,11 +300,18 @@ function run_air_survey() {
 				continue;
 			const out = fp.read('all') || '';
 			fp.close();
-			for (let c in parse_iw_scan_output(out, ifn)) {
+			const raw_bsss = [];
+			for (let c in parse_iw_scan_output(out, ifn, raw_bsss)) {
 				const k = `${c.bssid}|${c.candidate_type}`;
 				if (!seen[k]) {
 					seen[k] = true;
 					push(candidates, c);
+				}
+			}
+			for (let b in raw_bsss) {
+				if (!seen_bss[b.bssid] && length(bsss) < 64) {
+					seen_bss[b.bssid] = true;
+					push(bsss, b);
 				}
 			}
 		}
@@ -226,7 +320,8 @@ function run_air_survey() {
 	const payload = {
 		ts_mono: ts,
 		count: length(candidates),
-		candidates: candidates
+		candidates: candidates,
+		bsss: bsss
 	};
 	writefile(SURVEY_OUT_TMP, sprintf('%J\n', payload));
 	rename(SURVEY_OUT_TMP, SURVEY_OUT_PATH);
@@ -237,6 +332,8 @@ export default {
 	SURVEY_OUT_PATH,
 	calc_wifi_cfg_hash,
 	classify_oui,
+	is_laa_or_mcast_mac,
+	classify_wired_router_hostname,
 	parse_iw_scan_output,
 	run_air_survey
 };

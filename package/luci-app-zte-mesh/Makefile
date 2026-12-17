@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-only
 include $(TOPDIR)/rules.mk
 
-LUCI_TITLE:=LuCI 25.12 Unified Wi-Fi Mesh, Multi-OEM Direct Onboarding & FTTR Controller
+LUCI_TITLE:=LuCI support for ZWRT Mesh
 LUCI_DEPENDS:=+rpcd-mod-ucode +zte-meshd
 LUCI_PKGARCH:=all
 
 PKG_NAME:=luci-app-zte-mesh
-PKG_VERSION:=2.2.0
-PKG_RELEASE:=4
+PKG_VERSION:=3.0.0
+PKG_RELEASE:=6
 PKG_LICENSE:=GPL-2.0-only
 
 include $(TOPDIR)/feeds/luci/luci.mk

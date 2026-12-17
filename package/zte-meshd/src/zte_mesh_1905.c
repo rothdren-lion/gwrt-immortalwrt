@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "zte_mesh_1905.h"
 
@@ -29,6 +30,7 @@ static bool is_zero_mac(const uint8_t m[6])
 #define ZML2_SUB_ONBOARD_OFFER	0xF3U
 #define ZML2_SUB_ONBOARD_ACK	0xF4U
 #define ZML2_SUB_ONBOARD_PART	0xF5U
+#define ZML2_SUB_NODE_CMD	0xF6U
 #define ZML2_FIRST_CHUNK_MAX	1024U
 #define ZML2_CONT_CHUNK_MAX	1280U
 
@@ -68,6 +70,17 @@ static inline void wr_be32(uint8_t *p, uint32_t v)
 	p[3] = (uint8_t)v;
 }
 
+static inline uint64_t rd_be64(const uint8_t *p)
+{
+	return ((uint64_t)rd_be32(p) << 32) | (uint64_t)rd_be32(p + 4U);
+}
+
+static inline void wr_be64(uint8_t *p, uint64_t v)
+{
+	wr_be32(p, (uint32_t)(v >> 32));
+	wr_be32(p + 4U, (uint32_t)v);
+}
+
 static void mac_to_colon(const uint8_t m[6], char out[18])
 {
 	snprintf(out, 18, "%02x:%02x:%02x:%02x:%02x:%02x",
@@ -90,19 +103,24 @@ static void sanitize_utf8_str(const uint8_t *src, size_t len, char *dst, size_t 
 		} else if (c >= 0x20 && c <= 0x7e) {
 			dst[o++] = (char)c;
 			i++;
-		} else if ((c & 0xE0U) == 0xC0U && i + 1 < len && (src[i + 1] & 0xC0U) == 0x80U) {
+		} else if ((c & 0xE0U) == 0xC0U && c >= 0xC2U &&
+			   i + 1 < len && (src[i + 1] & 0xC0U) == 0x80U) {
 			if (o + 2 >= dst_cap) break;
 			dst[o++] = (char)src[i++];
 			dst[o++] = (char)src[i++];
 		} else if ((c & 0xF0U) == 0xE0U && i + 2 < len &&
-			   (src[i + 1] & 0xC0U) == 0x80U && (src[i + 2] & 0xC0U) == 0x80U) {
+			   (src[i + 1] & 0xC0U) == 0x80U && (src[i + 2] & 0xC0U) == 0x80U &&
+			   !(c == 0xE0U && src[i + 1] < 0xA0U) &&
+			   !(c == 0xEDU && src[i + 1] >= 0xA0U)) {
 			if (o + 3 >= dst_cap) break;
 			dst[o++] = (char)src[i++];
 			dst[o++] = (char)src[i++];
 			dst[o++] = (char)src[i++];
-		} else if ((c & 0xF8U) == 0xF0U && i + 3 < len &&
+		} else if ((c & 0xF8U) == 0xF0U && c <= 0xF4U && i + 3 < len &&
 			   (src[i + 1] & 0xC0U) == 0x80U && (src[i + 2] & 0xC0U) == 0x80U &&
-			   (src[i + 3] & 0xC0U) == 0x80U) {
+			   (src[i + 3] & 0xC0U) == 0x80U &&
+			   !(c == 0xF0U && src[i + 1] < 0x90U) &&
+			   !(c == 0xF4U && src[i + 1] >= 0x90U)) {
 			if (o + 4 >= dst_cap) break;
 			dst[o++] = (char)src[i++];
 			dst[o++] = (char)src[i++];
@@ -115,6 +133,76 @@ static void sanitize_utf8_str(const uint8_t *src, size_t len, char *dst, size_t 
 	while (o > 0 && dst[o - 1] == ' ')
 		o--;
 	dst[o] = '\0';
+}
+
+/*
+ * RFC 3629 UTF-8 JSON payload sanitizer for raw OEM JSON documents (DEF-07):
+ * Preserves valid JSON structure and valid UTF-8 sequences, stops at NUL,
+ * and replaces invalid / GBK bytes or raw control chars with safe ASCII '?' / ' '.
+ */
+static bool store_sanitized_json_utf8(const uint8_t *src, size_t len,
+				      char *dst, size_t dst_cap)
+{
+	static char tmp[I1905_MAX_CMDU_LEN];
+	size_t cap = (dst_cap <= sizeof(tmp)) ? dst_cap : sizeof(tmp);
+	size_t o = 0, i = 0;
+	bool complete = true;
+
+	if (!dst || dst_cap == 0U)
+		return false;
+	while (i < len) {
+		uint8_t c = src[i];
+		if (c == 0U)
+			break;
+		if (o + 1U >= cap) {
+			complete = false;
+			break;
+		}
+		if (c == '\t' || c == '\n' || c == '\r' || c < 0x20U || c == 0x7FU) {
+			tmp[o++] = ' ';
+			i++;
+		} else if (c < 0x80U) {
+			tmp[o++] = (char)c;
+			i++;
+		} else if (c >= 0xC2U && c <= 0xDFU && i + 1U < len &&
+			   (src[i + 1U] & 0xC0U) == 0x80U) {
+			if (o + 2U >= cap) { complete = false; break; }
+			tmp[o++] = (char)src[i++];
+			tmp[o++] = (char)src[i++];
+		} else if ((c & 0xF0U) == 0xE0U && i + 2U < len &&
+			   (src[i + 1U] & 0xC0U) == 0x80U &&
+			   (src[i + 2U] & 0xC0U) == 0x80U &&
+			   !(c == 0xE0U && src[i + 1U] < 0xA0U) &&
+			   !(c == 0xEDU && src[i + 1U] >= 0xA0U)) {
+			if (o + 3U >= cap) { complete = false; break; }
+			tmp[o++] = (char)src[i++];
+			tmp[o++] = (char)src[i++];
+			tmp[o++] = (char)src[i++];
+		} else if (c >= 0xF0U && c <= 0xF4U && i + 3U < len &&
+			   (src[i + 1U] & 0xC0U) == 0x80U &&
+			   (src[i + 2U] & 0xC0U) == 0x80U &&
+			   (src[i + 3U] & 0xC0U) == 0x80U &&
+			   !(c == 0xF0U && src[i + 1U] < 0x90U) &&
+			   !(c == 0xF4U && src[i + 1U] >= 0x90U)) {
+			if (o + 4U >= cap) { complete = false; break; }
+			tmp[o++] = (char)src[i++];
+			tmp[o++] = (char)src[i++];
+			tmp[o++] = (char)src[i++];
+			tmp[o++] = (char)src[i++];
+		} else {
+			/* Guard GBK 2nd byte 0x5C ('\\') from escaping closing JSON quote (P5-008/009) */
+			tmp[o++] = '?';
+			if (c >= 0x81U && c <= 0xFEU && i + 1U < len && src[i + 1U] == '\\')
+				i += 2U;
+			else
+				i++;
+		}
+	}
+	tmp[o] = '\0';
+	/* Never clobber a previously valid JSON snapshot with a truncated prefix (PH-01) */
+	if (complete || dst[0] == '\0')
+		memcpy(dst, tmp, o + 1U);
+	return complete;
 }
 
 /*
@@ -221,6 +309,22 @@ static const char *lookup_exact_oui(uint32_t oui)
 		return "ASUS";
 	case 0x3891D5U: case 0x70F96DU:
 		return "H3C";
+	case 0x000C43U: case 0x000CE7U:
+		return "MediaTek";
+	case 0x00037FU: case 0x8C8580U:
+		return "Qualcomm";
+	case 0x001018U: case 0x00904CU:
+		return "Broadcom";
+	case 0x00E04CU:
+		return "Realtek";
+	case 0x00146CU: case 0x28C68EU: case 0xA040A0U:
+		return "Netgear";
+	case 0x0014BFU: case 0xC05627U:
+		return "Linksys";
+	case 0x00055DU: case 0x28107BU: case 0xA0AB1BU:
+		return "D-Link";
+	case 0x00193AU: case 0x6854FDU:
+		return "Nokia";
 	default:
 		return NULL;
 	}
@@ -265,9 +369,17 @@ void i1905_init(struct i1905_ctx *ctx, const uint8_t al_mac[6],
 	snprintf(ctx->model, sizeof(ctx->model), "ZXHN G7615AV5");
 	snprintf(ctx->market_sign, sizeof(ctx->market_sign), "8000");
 	ctx->beacon_int_ms = 100;
+	ctx->uplink_speed_mbps = 1000U;
+	ctx->ieee80211k = true;
+	ctx->ieee80211v = true;
+	ctx->smart_connect = true;
+	ctx->band_steer = true;
 	ctx->roam_rssi_2g = -78;
 	ctx->roam_rssi_5g = -74;
 	ctx->mlo_enable = true;
+	ctx->local_led_on = true;
+	ctx->agent_metric_sta_link = true;
+	ctx->agent_metric_sta_traffic = true;
 	ctx->last_disc_mono = -100;
 	(void)zm_csprng(rnd, sizeof(rnd));
 	ctx->next_mid = (uint16_t)(0x4000U | (rd_be16(rnd) & 0x3fffU));
@@ -302,6 +414,71 @@ bool i1905_is_mac_enrolled(const struct i1905_ctx *ctx, const uint8_t mac[6])
 			return true;
 	}
 	return false;
+}
+
+static bool i1905_is_tp_enrolled(const struct i1905_ctx *ctx, const uint8_t mac[6])
+{
+	if (!ctx || !mac)
+		return false;
+	for (uint8_t i = 0; i < ctx->tp_enrolled_count && i < I1905_MAX_PEERS; i++) {
+		if (memcmp(ctx->tp_enrolled_macs[i], mac, 6) == 0)
+			return true;
+	}
+	return false;
+}
+
+void i1905_set_tp_enrolled_macs(struct i1905_ctx *ctx,
+				const uint8_t (*macs)[6], uint8_t count)
+{
+	if (!ctx)
+		return;
+	if (count > I1905_MAX_PEERS)
+		count = I1905_MAX_PEERS;
+	ctx->tp_enrolled_count = count;
+	if (count > 0 && macs)
+		memcpy(ctx->tp_enrolled_macs, macs, (size_t)count * 6U);
+
+	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
+		if (ctx->peers[i].used && i1905_is_tp_enrolled(ctx, ctx->peers[i].al_mac)) {
+			ctx->peers[i].is_enrolled = true;
+			ctx->peers[i].is_tplink_ez = true;
+			if (ctx->peers[i].vendor[0] == '\0' ||
+			    strcmp(ctx->peers[i].vendor, "Generic-1905") == 0)
+				snprintf(ctx->peers[i].vendor, sizeof(ctx->peers[i].vendor), "TP-Link");
+		}
+	}
+}
+
+void i1905_set_tp_token_cands(struct i1905_ctx *ctx,
+			      const char (*cands)[33], uint8_t count)
+{
+	if (!ctx)
+		return;
+	if (count > 6U)
+		count = 6U;
+	bool changed = (ctx->tp_token_cand_cnt != count);
+	if (!changed && count > 0U && cands) {
+		for (uint8_t i = 0; i < count; i++) {
+			if (strncmp(ctx->tp_token_cands[i], cands[i], 33U) != 0) {
+				changed = true;
+				break;
+			}
+		}
+	}
+	ctx->tp_token_cand_cnt = count;
+	memset(ctx->tp_token_cands, 0, sizeof(ctx->tp_token_cands));
+	if (count > 0U && cands) {
+		for (uint8_t i = 0; i < count; i++)
+			snprintf(ctx->tp_token_cands[i], sizeof(ctx->tp_token_cands[i]),
+				 "%.*s", 32, cands[i]);
+	}
+	if (changed) {
+		ctx->tp_pmk_valid = false;
+		for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
+			if (ctx->peers[i].used && !ctx->peers[i].tp_pw_ready)
+				ctx->peers[i].tp_pmk_locked = false;
+		}
+	}
 }
 
 static void enroll_mac_runtime(struct i1905_ctx *ctx, struct i1905_peer *peer,
@@ -352,28 +529,35 @@ static bool tlv_put(uint8_t *buf, size_t cap, size_t *off,
 	return true;
 }
 
-static bool peer_is_known_non_zte(const struct i1905_peer *peer)
+/*
+ * E6-011..018 Counter-Proved ZTE OEM Extension Gate:
+ * - Never emit ZTE 00:19:C6 TLVs in PROTO_MODE_EASYMESH_STD.
+ * - On multicast (peer == NULL: 0x0000/0x0007/0x000A), keep 00:19:C6 in
+ *   ZWRT_HYBRID / ZTE_OEM_1905 so ZTE stock multiapd discovers ZWRT.
+ * - On unicast (peer != NULL), emit 00:19:C6 ONLY when the peer positively
+ *   presented ZTE OUI or 00:19:C6 (peer->is_zte_oem || vendor=="ZTE"),
+ *   keeping all Generic-1905 & third-party EasyMesh unicast CMDUs 100% pure WFA.
+ */
+static bool peer_wants_zte_oem_ext(const struct i1905_ctx *ctx,
+				   const struct i1905_peer *peer)
 {
-	if (!peer || peer->is_zte_oem || peer->is_zwrt)
+	if (!ctx || ctx->proto_mode == PROTO_MODE_EASYMESH_STD)
 		return false;
-	if (peer->vendor[0] == '\0' ||
-	    strcmp(peer->vendor, "ZTE") == 0 ||
-	    strcmp(peer->vendor, "Generic-1905") == 0 ||
-	    strcmp(peer->vendor, "Local/ZWRT") == 0)
+	if (!peer)
+		return true;
+	if (peer->is_tplink_ez || peer->is_zwrt)
 		return false;
-	return true;
+	if (ctx->proto_mode == PROTO_MODE_ZTE_OEM_1905)
+		return peer->map_profile == 0U || peer->is_zte_oem ||
+		       strcmp(peer->vendor, "ZTE") == 0;
+	return peer->is_zte_oem || strcmp(peer->vendor, "ZTE") == 0;
 }
 
-/*
- * Append ZTE OEM 1905.1 Admission Vendor TLV (0x0B) matching stock multiapd.
- * Automatically omitted in PROTO_MODE_EASYMESH_STD OR on unicast replies to
- * positively identified third-party non-ZTE vendors (e.g. TP-Link dms, S1-PRE-08).
- */
 static bool tlv_put_zte_dev_iden_ext_peer(const struct i1905_ctx *ctx,
 					  const struct i1905_peer *peer,
 					  uint8_t *buf, size_t cap, size_t *off)
 {
-	if (ctx->proto_mode == PROTO_MODE_EASYMESH_STD || peer_is_known_non_zte(peer))
+	if (!peer_wants_zte_oem_ext(ctx, peer))
 		return true;
 
 	uint8_t vbuf[256];
@@ -440,12 +624,59 @@ static bool tlv_put_zte_dev_iden_ext(const struct i1905_ctx *ctx,
 	return tlv_put_zte_dev_iden_ext_peer(ctx, NULL, buf, cap, off);
 }
 
-static bool tlv_put_map_profile_peer(const struct i1905_peer *peer,
+static bool tlv_put_map_profile_peer(const struct i1905_ctx *ctx,
+				     const struct i1905_peer *peer,
 				     uint8_t *buf, size_t cap, size_t *off)
 {
-	/* Use Profile-1 (0x01) for ZTE OEM compatibility, Profile-2 (0x02) for modern EasyMesh */
-	uint8_t prof = peer_is_known_non_zte(peer) ? 0x02U : 0x01U;
+	/*
+	 * E6-019 / E6-113 Counter-Proof Fix: TLV 0xB3 declares THIS node's supported
+	 * WFA Multi-AP Profile (Profile-2 = 0x02). Never downgrade to 0x01 merely
+	 * because the peer's MAC has a ZTE OUI (ZWRT routers themselves use ZTE OUIs!),
+	 * unless the user explicitly selected legacy-only PROTO_MODE_ZTE_OEM_1905.
+	 */
+	(void)peer;
+	uint8_t prof = (ctx && ctx->proto_mode == PROTO_MODE_ZTE_OEM_1905) ? 0x01U : 0x02U;
 	return tlv_put(buf, cap, off, TLV_MAP_PROFILE, &prof, 1U);
+}
+
+static bool tlv_put_r2_vlan_policy(const struct i1905_ctx *ctx,
+				   uint8_t *buf, size_t cap, size_t *off)
+{
+	/* E6-028 Counter-Proof: Never emit 0xB5/0xB6 on flat untagged br-lan (primary_vid==0) */
+	if (!ctx || ctx->primary_vid == 0U || ctx->primary_vid > 4094U)
+		return true;
+
+	uint8_t d8021q[3];
+	wr_be16(d8021q, ctx->primary_vid);
+	d8021q[2] = 0x00U; /* Default PCP = 0 */
+	if (!tlv_put(buf, cap, off, TLV_MAP_DEFAULT_8021Q_SETTINGS, d8021q, sizeof(d8021q)))
+		return false;
+
+	if (ctx->guest_vid > 1U && ctx->guest_vid <= 4094U) {
+		uint8_t tsp[264];
+		size_t toff = 1U;
+		uint8_t n_ssids = 0U;
+		for (uint8_t i = 0; i < ctx->bss_count && i < I1905_MAX_BSS_SLOTS; i++) {
+			if (!ctx->bss[i].enabled || ctx->bss[i].ssid[0] == '\0')
+				continue;
+			uint8_t sl = (uint8_t)strlen(ctx->bss[i].ssid);
+			if (toff + 1U + sl + 2U > sizeof(tsp))
+				break;
+			bool is_guest = (!ctx->bss[i].is_backhaul && i >= 2U &&
+					 strcasestr(ctx->bss[i].ssid, "guest") != NULL);
+			tsp[toff++] = sl;
+			memcpy(tsp + toff, ctx->bss[i].ssid, sl);
+			toff += sl;
+			wr_be16(tsp + toff, is_guest ? ctx->guest_vid : ctx->primary_vid);
+			toff += 2U;
+			n_ssids++;
+		}
+		tsp[0] = n_ssids;
+		if (n_ssids > 0U &&
+		    !tlv_put(buf, cap, off, TLV_MAP_TRAFFIC_SEP_POLICY, tsp, (uint16_t)toff))
+			return false;
+	}
+	return true;
 }
 
 static bool tlv_put_tplink_sub(uint8_t *buf, size_t cap, size_t *off,
@@ -470,6 +701,8 @@ static void build_tplink_identity_token(const struct i1905_ctx *ctx,
 					uint8_t tok_out[32])
 {
 	const char *ssid = (ssid_opt && ssid_opt[0] != '\0') ? ssid_opt : NULL;
+	if (!ssid && ctx->tp_token_ssid[0] != '\0')
+		ssid = ctx->tp_token_ssid;
 	if (!ssid) {
 		for (uint8_t i = 0; i < ctx->bss_count && i < I1905_MAX_BSS_SLOTS; i++) {
 			if (ctx->bss[i].enabled && !ctx->bss[i].is_backhaul &&
@@ -597,6 +830,12 @@ static void parse_zte_vendor_tlv(struct i1905_peer *peer, const uint8_t *v, size
 			if (m_cand && (peer->model[0] == '\0' ||
 				       strcmp(peer->model, "IEEE 1905.1 Device") == 0))
 				snprintf(peer->model, sizeof(peer->model), "%s", m_cand);
+		} else if (st == 0x21U) {
+			if (sl == 7U && (memcmp(sv, peer->al_mac, 6) == 0 ||
+					 memcmp(sv, peer->src_mac, 6) == 0))
+				peer->light_state = sv[6] ? 1 : 0;
+			else if (sl == 1U)
+				peer->light_state = sv[0] ? 1 : 0;
 		} else if (st == 0x48U && sl >= 1U) {
 			peer->light_state = sv[sl - 1U] ? 1 : 0;
 		}
@@ -720,6 +959,122 @@ static uint16_t alloc_mid(struct i1905_ctx *ctx)
 	return ctx->next_mid;
 }
 
+static int tp_send_encrypted_cmdu(struct i1905_ctx *ctx, int ifindex,
+				  const uint8_t dst_mac[6], uint16_t mtype,
+				  uint16_t mid, bool is_mcast,
+				  uint8_t inner_tp_sub,
+				  const uint8_t *inner_tlvs,
+				  size_t inner_tlvs_len);
+static void tp_send_passthrough_ds(struct i1905_ctx *ctx, int ifindex,
+				   const uint8_t dst_mac[6],
+				   const char *req_id, const char *json);
+static void tp_send_wlan_get(struct i1905_ctx *ctx, int ifindex,
+			     const struct i1905_peer *peer);
+static int tp_send_wireless_config_peer(struct i1905_ctx *ctx,
+					struct i1905_peer *peer,
+					bool compat_psk, bool bands_only);
+
+/*
+ * Unified peer-aware CMDU transmitter (DEF-08):
+ * Automatically appends TP-Link EasyMesh tail TLVs (0x01/0xA8/0x68) and wraps
+ * in AES-128-CCM (0x59 + 0x58) when pairwise keys are ready, without leaking
+ * ZTE 00:19:C6 or Profile 0xB3 TLVs to TP-Link agents.
+ */
+static int send_cmdu_peer_auto(struct i1905_ctx *ctx,
+			       const struct i1905_peer *peer,
+			       int ifindex, const uint8_t dst_mac[6],
+			       uint16_t mtype, uint16_t mid,
+			       uint8_t *tlvs, size_t tlvs_cap, size_t tlvs_len)
+{
+	int out_if = (ifindex > 0) ? ifindex : ctx->default_ifindex;
+
+	if (peer && peer->is_tplink_ez) {
+		if (!tlv_put_tplink_common_tail(ctx, tlvs, tlvs_cap, &tlvs_len))
+			return -ENOSPC;
+		if (peer->tp_pw_ready)
+			return tp_send_encrypted_cmdu(ctx, out_if, dst_mac, mtype,
+						      mid, false, 0x00U,
+						      tlvs, tlvs_len);
+	}
+	return send_cmdu_tlvs(ctx, out_if, dst_mac, mtype, mid, false,
+			      tlvs_len ? tlvs : NULL, tlvs_len);
+}
+
+bool i1905_has_pending_acks(const struct i1905_ctx *ctx)
+{
+	if (!ctx)
+		return false;
+	for (unsigned int i = 0; i < I1905_PEND_ACK_SLOTS; i++) {
+		if (ctx->pend_acks[i].used)
+			return true;
+	}
+	return false;
+}
+
+static void queue_reliable_cmdu(struct i1905_ctx *ctx,
+				const struct i1905_peer *peer,
+				int ifindex, const uint8_t dst_mac[6],
+				uint16_t mtype, uint16_t mid,
+				const uint8_t *tlvs, size_t tlvs_len)
+{
+	int slot_i = -1, oldest_i = 0;
+	int64_t oldest_t = INT64_MAX;
+
+	if (!ctx || !dst_mac || (dst_mac[0] & 0x01U) != 0U ||
+	    tlvs_len > I1905_PEND_ACK_MAX_LEN ||
+	    (peer && peer->is_tplink_ez))
+		return;
+
+	for (unsigned int i = 0; i < I1905_PEND_ACK_SLOTS; i++) {
+		if (!ctx->pend_acks[i].used) {
+			slot_i = (int)i;
+			break;
+		}
+		if (ctx->pend_acks[i].next_tx_mono < oldest_t) {
+			oldest_t = ctx->pend_acks[i].next_tx_mono;
+			oldest_i = (int)i;
+		}
+	}
+	if (slot_i < 0)
+		slot_i = oldest_i;
+
+	struct i1905_pend_ack *pa = &ctx->pend_acks[slot_i];
+	pa->used = true;
+	pa->ifindex = (ifindex > 0) ? ifindex : ctx->default_ifindex;
+	pa->retries = 0U;
+	pa->mtype = mtype;
+	pa->mid = mid;
+	memcpy(pa->dst_mac, dst_mac, 6U);
+	pa->next_tx_mono = ctx->last_tick_mono + 1;
+	pa->len = tlvs_len;
+	if (tlvs_len > 0U && tlvs)
+		memcpy(pa->tlvs, tlvs, tlvs_len);
+}
+
+static void ack_reliable_cmdu(struct i1905_ctx *ctx, uint16_t rx_mid)
+{
+	if (!ctx || rx_mid == 0U)
+		return;
+	for (unsigned int i = 0; i < I1905_PEND_ACK_SLOTS; i++) {
+		if (ctx->pend_acks[i].used && ctx->pend_acks[i].mid == rx_mid)
+			ctx->pend_acks[i].used = false;
+	}
+}
+
+static void clear_peer_pending_acks(struct i1905_ctx *ctx, const uint8_t mac1[6],
+				    const uint8_t mac2[6])
+{
+	if (!ctx)
+		return;
+	for (unsigned int i = 0; i < I1905_PEND_ACK_SLOTS; i++) {
+		if (!ctx->pend_acks[i].used)
+			continue;
+		if ((mac1 && memcmp(ctx->pend_acks[i].dst_mac, mac1, 6U) == 0) ||
+		    (mac2 && memcmp(ctx->pend_acks[i].dst_mac, mac2, 6U) == 0))
+			ctx->pend_acks[i].used = false;
+	}
+}
+
 static struct i1905_peer *find_or_alloc_peer(struct i1905_ctx *ctx,
 					     const uint8_t al_mac[6],
 					     const uint8_t src_mac[6],
@@ -729,6 +1084,7 @@ static struct i1905_peer *find_or_alloc_peer(struct i1905_ctx *ctx,
 {
 	int free_idx = -1, oldest_idx = 0;
 	int64_t oldest_ts = INT64_MAX;
+	bool same_mac = (memcmp(al_mac, src_mac, 6) == 0);
 
 	if (memcmp(al_mac, ctx->al_mac, 6) == 0)
 		return NULL;
@@ -737,11 +1093,21 @@ static struct i1905_peer *find_or_alloc_peer(struct i1905_ctx *ctx,
 		if (ctx->peers[i].used &&
 		    memcmp(ctx->peers[i].al_mac, al_mac, 6) == 0) {
 			struct i1905_peer *p = &ctx->peers[i];
-			memcpy(p->src_mac, src_mac, 6);
-			p->rx_ifindex = rx_ifindex;
-			if (rx_ifname && rx_ifname[0])
-				snprintf(p->rx_ifname, sizeof(p->rx_ifname), "%.*s",
-					 (int)(sizeof(p->rx_ifname) - 1U), rx_ifname);
+			/*
+			 * E6-072 Counter-Proof: Never let a relayed multicast frame
+			 * (src_mac == relay's MAC != al_mac) clobber a direct 1-hop
+			 * neighbor's reachable src_mac while last_direct_mono is fresh.
+			 */
+			if (same_mac || p->last_direct_mono == 0 ||
+			    (now_mono - p->last_direct_mono) > 25) {
+				memcpy(p->src_mac, src_mac, 6);
+				p->rx_ifindex = rx_ifindex;
+				if (rx_ifname && rx_ifname[0])
+					snprintf(p->rx_ifname, sizeof(p->rx_ifname), "%.*s",
+						 (int)(sizeof(p->rx_ifname) - 1U), rx_ifname);
+			}
+			if (same_mac)
+				p->last_direct_mono = now_mono;
 			if (i1905_is_mac_enrolled(ctx, al_mac))
 				p->is_enrolled = true;
 			p->last_seen_mono = now_mono;
@@ -760,9 +1126,15 @@ static struct i1905_peer *find_or_alloc_peer(struct i1905_ctx *ctx,
 	memset(p, 0, sizeof(*p));
 	p->used = true;
 	p->is_1905 = true;
+	p->hops = same_mac ? 1U : 2U;
 	p->light_state = -1;
+	memset(p->sta_band, 0xFF, sizeof(p->sta_band));
+	for (uint8_t b = 0; b < I1905_MAX_PEER_BSSIDS; b++)
+		p->bss_detail[b].band = 0xFFU;
 	memcpy(p->al_mac, al_mac, 6);
 	memcpy(p->src_mac, src_mac, 6);
+	if (same_mac)
+		p->last_direct_mono = now_mono;
 	p->rx_ifindex = rx_ifindex;
 	if (rx_ifname && rx_ifname[0])
 		snprintf(p->rx_ifname, sizeof(p->rx_ifname), "%.*s",
@@ -788,6 +1160,50 @@ static struct i1905_peer *find_peer_by_src_or_al(struct i1905_ctx *ctx,
 	return NULL;
 }
 
+static void peer_rebind_bss_and_sta_bands(struct i1905_peer *peer)
+{
+	if (!peer)
+		return;
+	for (uint8_t b = 0; b < peer->bssid_count && b < I1905_MAX_PEER_BSSIDS; b++) {
+		for (uint8_t r = 0; r < peer->radio_count && r < I1905_MAX_RADIOS; r++) {
+			if (memcmp(peer->bss_detail[b].ruid, peer->radios[r].ruid, 6) == 0) {
+				if (peer->radios[r].band_verified ||
+				    peer->bss_detail[b].band == 0xFFU)
+					peer->bss_detail[b].band = peer->radios[r].band;
+				break;
+			}
+		}
+	}
+	for (uint8_t s = 0; s < peer->sta_count && s < I1905_MAX_STAS_PER_PEER; s++) {
+		if (is_zero_mac(peer->sta_bssid[s]))
+			continue;
+		for (uint8_t b = 0; b < peer->bssid_count && b < I1905_MAX_PEER_BSSIDS; b++) {
+			if (memcmp(peer->sta_bssid[s], peer->bss_detail[b].bssid, 6) == 0 &&
+			    peer->bss_detail[b].band <= 2U) {
+				peer->sta_band[s] = peer->bss_detail[b].band;
+				break;
+			}
+		}
+	}
+}
+
+static uint8_t peer_resolve_bssid_band(const struct i1905_peer *peer,
+				       const uint8_t bssid[6])
+{
+	if (!peer || !bssid)
+		return 0xFFU;
+	for (uint8_t b = 0; b < peer->bssid_count && b < I1905_MAX_PEER_BSSIDS; b++) {
+		if (memcmp(peer->bss_detail[b].bssid, bssid, 6) == 0 &&
+		    peer->bss_detail[b].band <= 2U)
+			return peer->bss_detail[b].band;
+	}
+	for (uint8_t r = 0; r < peer->radio_count && r < I1905_MAX_RADIOS; r++) {
+		if (memcmp(peer->radios[r].ruid, bssid, 6) == 0)
+			return peer->radios[r].band;
+	}
+	return 0xFFU;
+}
+
 static void peer_learn_radio(struct i1905_peer *peer, const uint8_t ruid[6],
 			     uint8_t band, bool verified)
 {
@@ -798,6 +1214,7 @@ static void peer_learn_radio(struct i1905_peer *peer, const uint8_t ruid[6],
 			if (verified || !peer->radios[i].band_verified) {
 				peer->radios[i].band = band;
 				peer->radios[i].band_verified = verified;
+				peer_rebind_bss_and_sta_bands(peer);
 			}
 			return;
 		}
@@ -807,6 +1224,7 @@ static void peer_learn_radio(struct i1905_peer *peer, const uint8_t ruid[6],
 		memcpy(pr->ruid, ruid, 6);
 		pr->band = band;
 		pr->band_verified = verified;
+		peer_rebind_bss_and_sta_bands(peer);
 	}
 }
 
@@ -817,7 +1235,8 @@ static void peer_update_sta_metric(struct i1905_peer *peer, const uint8_t sta_ma
 		return;
 	for (uint8_t i = 0; i < peer->sta_count; i++) {
 		if (memcmp(peer->sta_macs[i], sta_mac, 6) == 0) {
-			peer->sta_rssi[i] = rssi_dbm;
+			if (rssi_dbm < 0)
+				peer->sta_rssi[i] = rssi_dbm;
 			peer->sta_rx_mbps[i] = rx_mbps;
 			peer->sta_tx_mbps[i] = tx_mbps;
 			return;
@@ -826,6 +1245,7 @@ static void peer_update_sta_metric(struct i1905_peer *peer, const uint8_t sta_ma
 	if (peer->sta_count < I1905_MAX_STAS_PER_PEER) {
 		uint8_t idx = peer->sta_count++;
 		memcpy(peer->sta_macs[idx], sta_mac, 6);
+		peer->sta_band[idx] = 0xFFU;
 		peer->sta_rssi[idx] = rssi_dbm;
 		peer->sta_rx_mbps[idx] = rx_mbps;
 		peer->sta_tx_mbps[idx] = tx_mbps;
@@ -907,6 +1327,54 @@ int i1905_send_zwrt_onboard_req(struct i1905_ctx *ctx, const uint8_t dst_mac[6],
 	bool is_mcast = (dst_mac == NULL);
 	return send_cmdu_tlvs(ctx, ifindex, target, CMDU_VENDOR_SPECIFIC,
 			      alloc_mid(ctx), is_mcast, tlvs, off);
+}
+
+/*
+ * ZWRT L2 Token-HMAC Signed Control Channel (ZML2 sub=0xF6, DEF-11):
+ * Allows Controller -> Agent commands (LED/reboot/steer/ban/cfg) to traverse L2
+ * EtherType 0x893A bridges even when L3 IPv4 multicast/unicast is unreachable.
+ * Single-TLV budget capped at jlen <= 1150B so it never exceeds 1905 fragment MTU.
+ */
+int i1905_send_zwrt_l2_signed_cmd(struct i1905_ctx *ctx, const char *token,
+				  uint64_t nonce, uint32_t seq,
+				  const char *json_body)
+{
+	uint8_t tlvs[1360], vpay[1240], raw_hmac[32];
+	char sign_in[1280], hex_mac[65];
+	size_t off = 0, jlen;
+
+	if (!ctx || !token || !token[0] || !json_body || !json_body[0] ||
+	    nonce == 0ULL || seq == 0U)
+		return -EINVAL;
+	jlen = strlen(json_body);
+	if (jlen < 2U || jlen > 1150U)
+		return -EMSGSIZE;
+
+	int sl = snprintf(sign_in, sizeof(sign_in), "%llu|%u|%s",
+			  (unsigned long long)nonce, (unsigned int)seq, json_body);
+	if (sl <= 0 || (size_t)sl >= sizeof(sign_in))
+		return -EMSGSIZE;
+	zm_hmac_sha256_hex(token, sign_in, hex_mac);
+	if (zm_hex_to_bin(hex_mac, raw_hmac, 32U) < 0)
+		return -EINVAL;
+
+	/* Wire: OUI(3) | "ZML2"(4) | 0xF6(1) | nonce(8) | seq(4) | hmac(32) | jlen(2) | json */
+	memcpy(vpay, ZTE_1905_OUI, 3U);
+	memcpy(vpay + 3U, "ZML2", 4U);
+	vpay[7] = ZML2_SUB_NODE_CMD;
+	wr_be64(vpay + 8U, nonce);
+	wr_be32(vpay + 16U, seq);
+	memcpy(vpay + 20U, raw_hmac, 32U);
+	wr_be16(vpay + 52U, (uint16_t)jlen);
+	memcpy(vpay + 54U, json_body, jlen);
+
+	if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_AL_MAC_ADDRESS, ctx->al_mac, 6U) ||
+	    !tlv_put(tlvs, sizeof(tlvs), &off, TLV_VENDOR_SPECIFIC,
+		     vpay, (uint16_t)(54U + jlen)))
+		return -ENOSPC;
+
+	return send_cmdu_tlvs(ctx, ctx->default_ifindex, I1905_MCAST_MAC,
+			      CMDU_VENDOR_SPECIFIC, alloc_mid(ctx), true, tlvs, off);
 }
 
 static void compute_zml2_ack_hmac(const uint8_t auth_key[32],
@@ -1031,7 +1499,15 @@ static void handle_zml2_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 	bool pair_open = (now_mono < ctx->pair_until_mono);
 	bool auto_wired = is_wired_rx && (ctx->proto_mode == PROTO_MODE_ZWRT_HYBRID);
 
-	if ((!pair_open && !auto_wired) || head_vlen < 10)
+	if (head_vlen < 10U)
+		return;
+	uint8_t sub = head_v[7];
+	/*
+	 * DEF-11: Token-signed 0xF6 commands MUST be accepted even on wireless
+	 * backhaul outside the active WPS pairing window; onboarding subs
+	 * (0xF1..0xF4) remain gated by pair_open || auto_wired.
+	 */
+	if (sub != ZML2_SUB_NODE_CMD && !pair_open && !auto_wired)
 		return;
 
 	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
@@ -1044,8 +1520,6 @@ static void handle_zml2_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 			break;
 		}
 	}
-
-	uint8_t sub = head_v[7];
 	if (sub == ZML2_SUB_CTRL_ANNOUNCE && ctx->is_unconfigured_agent) {
 		if (!pair_open && (now_mono - ctx->last_auto_req_mono) < 5)
 			return;
@@ -1221,6 +1695,26 @@ static void handle_zml2_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 		ctx->pair_until_mono = 0;
 		if (ctx->ev_cb)
 			ctx->ev_cb(ctx->cb_priv, "onboard_ack", agent_mac, rx_ifname, "{}");
+	} else if (sub == ZML2_SUB_NODE_CMD && ctx->enabled &&
+		   head_vlen >= 56U && memcmp(src_mac, ctx->al_mac, 6U) != 0) {
+		uint64_t nonce = rd_be64(head_v + 8U);
+		uint32_t seq = rd_be32(head_v + 16U);
+		uint16_t jlen = rd_be16(head_v + 52U);
+		char hmac_hex[65], jbody[1152], env[1280];
+
+		if (nonce == 0ULL || seq == 0U || jlen < 2U || jlen > 1150U ||
+		    54U + (size_t)jlen > head_vlen)
+			return;
+		memcpy(jbody, head_v + 54U, jlen);
+		jbody[jlen] = '\0';
+		if (strlen(jbody) != jlen)
+			return;
+		zm_bin_to_hex(head_v + 20U, 32U, hmac_hex);
+		int en = snprintf(env, sizeof(env), "ZWRT1|%llu|%u|%s|%s",
+				  (unsigned long long)nonce, (unsigned int)seq,
+				  hmac_hex, jbody);
+		if (en > 0 && (size_t)en < sizeof(env) && ctx->ev_cb)
+			ctx->ev_cb(ctx->cb_priv, "zml2_l2_cmd", src_mac, rx_ifname, env);
 	}
 }
 
@@ -1410,10 +1904,12 @@ static void send_wsc_m2d(struct i1905_ctx *ctx, int rx_ifindex,
 static bool build_single_wsc_m2(struct i1905_ctx *ctx,
 				const uint8_t *m1_raw, size_t m1_len,
 				const struct wsc_m1_parsed *m1,
+				const struct i1905_peer *peer,
 				const uint8_t peer_al[6],
 				const uint8_t pub_r[ZM_DH1536_PUB_LEN],
 				const uint8_t dhkey[32],
 				const struct i1905_bss_cfg *bss,
+				bool combined_fh_bh,
 				bool teardown,
 				bool omit_enc_settings,
 				uint8_t *m2_out, size_t m2_cap, size_t *m2_len_out,
@@ -1436,19 +1932,32 @@ static bool build_single_wsc_m2(struct i1905_ctx *ctx,
 		const char *key = (teardown || bss->wsc_auth == 0x0001U) ? "" : bss->key;
 		uint16_t auth_t = 0x0001U;
 		uint16_t encr_t = 0x0001U;
+		bool peer_sae_ok = ((m1->auth_flags & 0x0040U) != 0U) ||
+				   (peer && peer->map_profile >= 2U && !peer->is_zte_oem);
 		if (!teardown && key[0] != '\0') {
 			uint16_t want = bss->wsc_auth ? bss->wsc_auth : 0x0020U;
-			if ((want == 0x0060U || want == 0x0040U) && (m1->auth_flags & 0x0040U))
+			if ((want == 0x0060U || want == 0x0040U) && peer_sae_ok)
 				auth_t = want;
 			else
 				auth_t = 0x0020U;
 			encr_t = 0x0008U;
 		}
+		uint8_t map_role_byte = teardown ? 0x10U :
+			(bss->is_backhaul ? 0x40U : (combined_fh_bh ? 0x60U : 0x20U));
+		/*
+		 * WFA Multi-AP R2 (PPM-1389): Profile-2 standard Agents reject/warn
+		 * when a Backhaul BSS (0x40/0x60) leaves both Profile-1 (0x08) and
+		 * Profile-2 (0x04) disallow bits clear. Set Profile-1 Disallowed (0x08)
+		 * on Profile-2 non-OEM peers.
+		 */
+		if (!teardown && (map_role_byte & 0x40U) &&
+		    peer && peer->map_profile >= 2U && !peer->is_zte_oem && !peer->is_tplink_ez)
+			map_role_byte |= 0x08U;
 		uint8_t map_ext[9] = {
 			WFA_WSC_OUI[0], WFA_WSC_OUI[1], WFA_WSC_OUI[2],
 			0x00, 0x01, 0x20,
 			0x06, 0x01,
-			teardown ? 0x10U : (bss->is_backhaul ? 0x40U : 0x20U)
+			map_role_byte
 		};
 
 		if (!wsc_put(plain, sizeof(plain), &poff, 0x1045U, ssid, (uint16_t)strlen(ssid)) ||
@@ -1574,7 +2083,11 @@ static void handle_controller_wsc_m1(struct i1905_ctx *ctx, int rx_ifindex,
 	struct i1905_peer *peer = find_or_alloc_peer(ctx, peer_al, src_mac,
 						     rx_ifindex, rx_ifname, now_mono);
 	if (peer) {
-		/* Native ZWRT agents are managed via ZML2 + L3 cfg_push; skip WSC M2 psk2 downgrade */
+		/*
+		 * Keep native ZWRT<->ZWRT pairing on ZML2 in zwrt_hybrid mode so WSC M2
+		 * never races ZML2_SUB_ONBOARD_OFFER or enrolls native ZWRT peers as external
+		 * enr_<mac> devices. Explicit easymesh_std controllers still honor WSC M1.
+		 */
 		if (peer->is_zwrt && ctx->proto_mode == PROTO_MODE_ZWRT_HYBRID)
 			return;
 		if (opt_ruid)
@@ -1590,7 +2103,8 @@ static void handle_controller_wsc_m1(struct i1905_ctx *ctx, int rx_ifindex,
 			} else {
 				snprintf(peer->vendor, sizeof(peer->vendor), "%.*s",
 					 (int)(sizeof(peer->vendor) - 1U), m1.manufacturer);
-				if (strcasestr(m1.manufacturer, "ZTE") != NULL)
+				if (strcasestr(m1.manufacturer, "ZTE") != NULL &&
+				    strcmp(i1905_classify_oui_vendor(peer_al), "ZTE") == 0)
 					peer->is_zte_oem = true;
 			}
 		}
@@ -1618,10 +2132,15 @@ static void handle_controller_wsc_m1(struct i1905_ctx *ctx, int rx_ifindex,
 			return;
 		}
 
-		if (peer->last_m1_mono[cur_band] > 0 &&
+		/* E6-026 Counter-Proof: Dual-5G tri-band agents emit two 5G M1s with distinct RUIDs */
+		bool same_ruid = !opt_ruid ||
+				 (memcmp(peer->last_m1_ruid[cur_band], opt_ruid, 6U) == 0);
+		if (same_ruid && peer->last_m1_mono[cur_band] > 0 &&
 		    (now_mono - peer->last_m1_mono[cur_band]) < 1)
 			return;
 		peer->last_m1_mono[cur_band] = now_mono;
+		if (opt_ruid)
+			memcpy(peer->last_m1_ruid[cur_band], opt_ruid, 6U);
 	}
 
 	if (zm_dh1536_keypair(priv_r, pub_r) < 0 ||
@@ -1632,10 +2151,20 @@ static void handle_controller_wsc_m1(struct i1905_ctx *ctx, int rx_ifindex,
 	}
 	zm_memzero_explicit(priv_r, sizeof(priv_r));
 
-	/* Support both single-band (1 or 2) and dual-band (3 = 2.4G|5G) M1 (S1-PRE-20) */
-	uint8_t target_band_mask = (m1.rf_bands & 0x03U) ? (m1.rf_bands & 0x03U) : 0x01U;
+	/* Support 2.4G (0x01), 5G (0x02), 6G (0x04) & multi-band M1 (E6-025) */
+	uint8_t target_band_mask = (m1.rf_bands & 0x07U) ? (m1.rf_bands & 0x07U) : 0x01U;
 	bool is_tp_ez = (peer && peer->is_tplink_ez);
 	bool single_m2_for_8step = (peer && (peer->is_tplink_ez || strcmp(peer->vendor, "TP-Link") == 0));
+	bool has_split_bh_on_band = false;
+	bool assigned_combined_bh = false;
+
+	for (uint8_t i = 0; i < ctx->bss_count && i < I1905_MAX_BSS_SLOTS; i++) {
+		if (ctx->bss[i].enabled && ctx->bss[i].is_backhaul &&
+		    (ctx->bss[i].band_mask & target_band_mask)) {
+			has_split_bh_on_band = true;
+			break;
+		}
+	}
 
 	struct wsc_registrar_sess *sess = wsc_alloc_sess(ctx, peer_al, now_mono);
 	if (sess) {
@@ -1661,11 +2190,16 @@ static void handle_controller_wsc_m1(struct i1905_ctx *ctx, int rx_ifindex,
 		size_t m2_len = 0;
 		if (!ctx->bss[i].enabled || !(ctx->bss[i].band_mask & target_band_mask))
 			continue;
-		if (build_single_wsc_m2(ctx, m1_raw, m1_len, &m1, peer_al, pub_r, dhkey, &ctx->bss[i],
-					false, single_m2_for_8step, m2_buf, sizeof(m2_buf), &m2_len,
+		bool combined_fh_bh = (!has_split_bh_on_band && !assigned_combined_bh &&
+				       !ctx->bss[i].is_backhaul && (!peer || !peer->is_zte_oem));
+		if (build_single_wsc_m2(ctx, m1_raw, m1_len, &m1, peer, peer_al, pub_r, dhkey,
+					&ctx->bss[i], combined_fh_bh, false, single_m2_for_8step,
+					m2_buf, sizeof(m2_buf), &m2_len,
 					(built == 0) ? sess : NULL) &&
 		    tlv_put(tlvs, sizeof(tlvs), &off, TLV_WSC, m2_buf, (uint16_t)m2_len)) {
 			built++;
+			if (combined_fh_bh)
+				assigned_combined_bh = true;
 			if (single_m2_for_8step)
 				break;
 		}
@@ -1675,15 +2209,20 @@ static void handle_controller_wsc_m1(struct i1905_ctx *ctx, int rx_ifindex,
 		size_t m2_len = 0;
 		struct i1905_bss_cfg dummy;
 		memset(&dummy, 0, sizeof(dummy));
-		if (build_single_wsc_m2(ctx, m1_raw, m1_len, &m1, peer_al, pub_r, dhkey, &dummy,
-					true, single_m2_for_8step, m2_buf, sizeof(m2_buf), &m2_len, sess))
+		if (build_single_wsc_m2(ctx, m1_raw, m1_len, &m1, peer, peer_al, pub_r, dhkey,
+					&dummy, false, true, single_m2_for_8step,
+					m2_buf, sizeof(m2_buf), &m2_len, sess))
 			(void)tlv_put(tlvs, sizeof(tlvs), &off, TLV_WSC, m2_buf, (uint16_t)m2_len);
 	}
 	zm_memzero_explicit(dhkey, sizeof(dhkey));
 
-	if (is_tp_ez)
+	if (is_tp_ez) {
 		(void)tlv_put_tplink_common_tail(ctx, tlvs, sizeof(tlvs), &off);
-	(void)tlv_put_zte_dev_iden_ext_peer(ctx, peer, tlvs, sizeof(tlvs), &off);
+	} else {
+		if (peer && peer->map_profile >= 2U)
+			(void)tlv_put_r2_vlan_policy(ctx, tlvs, sizeof(tlvs), &off);
+		(void)tlv_put_zte_dev_iden_ext_peer(ctx, peer, tlvs, sizeof(tlvs), &off);
+	}
 
 	if (off > 0 && send_cmdu_tlvs(ctx, rx_ifindex, src_mac,
 				      CMDU_AP_AUTOCONFIG_WSC, rx_mid,
@@ -2014,16 +2553,205 @@ static size_t json_escape_copy(char *dst, size_t cap, const char *src)
  *    wireless JSON), and 0x1020 MACAddress.
  *  - Outside 0x100E: 0x1049 V2 sub 0x06 (cap_al_mac).
  */
+static void tp_select_host_bss(const struct i1905_ctx *ctx,
+			       const struct i1905_bss_cfg **out_2g,
+			       const struct i1905_bss_cfg **out_5g,
+			       bool *out_bs_enable)
+{
+	const struct i1905_bss_cfg *b2 = NULL;
+	const struct i1905_bss_cfg *b5 = NULL;
+
+	if (ctx) {
+		for (uint8_t i = 0; i < ctx->bss_count && i < I1905_MAX_BSS_SLOTS; i++) {
+			const struct i1905_bss_cfg *slot = &ctx->bss[i];
+			if (!slot->enabled || slot->is_backhaul || slot->ssid[0] == '\0')
+				continue;
+			if (!b2 && (slot->band_mask & 0x01U) != 0U)
+				b2 = slot;
+			if (!b5 && (slot->band_mask & 0x02U) != 0U)
+				b5 = slot;
+		}
+	}
+
+	bool bs_en = false;
+	if (ctx && ctx->smart_connect && b2 && b5) {
+		if (b2 == b5 ||
+		    (strcmp(b2->ssid, b5->ssid) == 0 &&
+		     strcmp(b2->key, b5->key) == 0 &&
+		     b2->wsc_auth == b5->wsc_auth &&
+		     b2->hidden == b5->hidden))
+			bs_en = true;
+	}
+
+	if (out_2g)
+		*out_2g = b2;
+	if (out_5g)
+		*out_5g = b5;
+	if (out_bs_enable)
+		*out_bs_enable = bs_en;
+}
+
+static const char *tp_auth_str(uint16_t wsc_auth, bool compat_psk)
+{
+	if (!compat_psk && (wsc_auth == 0x0060U || wsc_auth == 0x0040U))
+		return "3"; /* WPA2-PSK / WPA3-SAE (TL-7DR6430 wireless.cap) */
+	return "0"; /* WPA-PSK / WPA2-PSK */
+}
+
+static int tp_fmt_band_fields(char *dst, size_t cap,
+			      const struct i1905_bss_cfg *bss,
+			      bool is_bs, bool bs_en, bool compat_psk)
+{
+	if (!bss || !bss->enabled || bss->ssid[0] == '\0') {
+		if (is_bs)
+			return snprintf(dst, cap, "\"bs_enable\":\"%s\",\"wifi_enable\":\"0\"",
+					bs_en ? "1" : "0");
+		return snprintf(dst, cap, "\"enable\":\"0\"");
+	}
+
+	char essid[132], ekey[132];
+	const char *key = (bss->wsc_auth != 0x0001U) ? bss->key : "";
+	bool has_key = (key[0] != '\0');
+	const char *brd = bss->hidden ? "0" : "1";
+	int n;
+
+	json_escape_copy(essid, sizeof(essid), bss->ssid);
+	json_escape_copy(ekey, sizeof(ekey), key);
+
+	if (is_bs) {
+		if (has_key)
+			n = snprintf(dst, cap,
+				     "\"bs_enable\":\"%s\",\"wifi_enable\":\"1\","
+				     "\"ssid\":\"%s\",\"ssidbrd\":\"%s\","
+				     "\"encryption\":\"1\",\"key\":\"%s\",\"auth\":\"%s\",\"cipher\":\"1\"",
+				     bs_en ? "1" : "0", essid, brd, ekey,
+				     tp_auth_str(bss->wsc_auth, compat_psk));
+		else
+			n = snprintf(dst, cap,
+				     "\"bs_enable\":\"%s\",\"wifi_enable\":\"1\","
+				     "\"ssid\":\"%s\",\"ssidbrd\":\"%s\","
+				     "\"encryption\":\"0\",\"key\":\"\"",
+				     bs_en ? "1" : "0", essid, brd);
+	} else {
+		if (has_key)
+			n = snprintf(dst, cap,
+				     "\"enable\":\"1\",\"ssid\":\"%s\",\"ssidbrd\":\"%s\","
+				     "\"encryption\":\"1\",\"key\":\"%s\",\"auth\":\"%s\",\"cipher\":\"1\"",
+				     essid, brd, ekey,
+				     tp_auth_str(bss->wsc_auth, compat_psk));
+		else
+			n = snprintf(dst, cap,
+				     "\"enable\":\"1\",\"ssid\":\"%s\",\"ssidbrd\":\"%s\","
+				     "\"encryption\":\"0\",\"key\":\"\"",
+				     essid, brd);
+	}
+
+	zm_memzero_explicit(ekey, sizeof(ekey));
+	return n;
+}
+
+static int tp_build_wireless_json(const struct i1905_ctx *ctx,
+				  bool for_m8, bool compat_psk, bool bands_only,
+				  char *out, size_t out_cap)
+{
+	const struct i1905_bss_cfg *b2 = NULL;
+	const struct i1905_bss_cfg *b5 = NULL;
+	bool bs_en = false;
+	char f_bs[340], f_2g[320], f_5g[320];
+	int n_bs = 0, n_2g = 0, n_5g = 0, jn = -1;
+
+	tp_select_host_bss(ctx, &b2, &b5, &bs_en);
+
+	if (!for_m8 && !b2 && !b5) {
+		return snprintf(out, out_cap,
+				"{\"method\":\"set\",\"wireless\":{"
+				"\"wlan_bs\":{\"wifi_enable\":\"0\"},"
+				"\"wlan_host_2g\":{\"enable\":\"0\"},"
+				"\"wlan_host_5g\":{\"enable\":\"0\"}}}");
+	}
+
+	const struct i1905_bss_cfg *bs_ref = b2 ? b2 : b5;
+	struct i1905_bss_cfg fallback_bss;
+	if (for_m8 && !b2 && !b5) {
+		memset(&fallback_bss, 0, sizeof(fallback_bss));
+		fallback_bss.enabled = true;
+		snprintf(fallback_bss.ssid, sizeof(fallback_bss.ssid), "ZWRT");
+		fallback_bss.wsc_auth = 0x0001U;
+		b2 = &fallback_bss;
+		b5 = &fallback_bss;
+		bs_ref = &fallback_bss;
+		bs_en = ctx ? ctx->smart_connect : true;
+	}
+
+	if (!bands_only) {
+		if (!for_m8 && !bs_en) {
+			n_bs = snprintf(f_bs, sizeof(f_bs), "\"bs_enable\":\"0\",\"wifi_enable\":\"1\"");
+		} else {
+			n_bs = tp_fmt_band_fields(f_bs, sizeof(f_bs), bs_ref,
+						  true, bs_en, compat_psk);
+		}
+	}
+	n_2g = tp_fmt_band_fields(f_2g, sizeof(f_2g), b2, false, false, compat_psk);
+	n_5g = tp_fmt_band_fields(f_5g, sizeof(f_5g), b5, false, false, compat_psk);
+
+	if ((!bands_only && (n_bs <= 0 || (size_t)n_bs >= sizeof(f_bs))) ||
+	    n_2g <= 0 || (size_t)n_2g >= sizeof(f_2g) ||
+	    n_5g <= 0 || (size_t)n_5g >= sizeof(f_5g)) {
+		jn = -1;
+	} else if (for_m8) {
+		jn = snprintf(out, out_cap,
+			      "{\"wifi-web\":{"
+			      "\"wlan_bs\":{%s},"
+			      "\"wlan_host_2g\":{%s},"
+			      "\"wlan_host_5g\":{%s}}}",
+			      f_bs, f_2g, f_5g);
+	} else if (bands_only) {
+		jn = snprintf(out, out_cap,
+			      "{\"method\":\"set\",\"wireless\":{"
+			      "\"wlan_host_2g\":{%s},"
+			      "\"wlan_host_5g\":{%s}}}",
+			      f_2g, f_5g);
+	} else {
+		jn = snprintf(out, out_cap,
+			      "{\"method\":\"set\",\"wireless\":{"
+			      "\"wlan_bs\":{%s},"
+			      "\"wlan_host_2g\":{%s},"
+			      "\"wlan_host_5g\":{%s}}}",
+			      f_bs, f_2g, f_5g);
+	}
+
+	zm_memzero_explicit(f_bs, sizeof(f_bs));
+	zm_memzero_explicit(f_2g, sizeof(f_2g));
+	zm_memzero_explicit(f_5g, sizeof(f_5g));
+	if (jn <= 0 || (size_t)jn >= out_cap)
+		return -1;
+	return jn;
+}
+
+/*
+ * Build TP-Link EasyMesh (TL-7DR6430 dms) M8 encrypted settings plaintext.
+ * Clean-room interoperable layout derived from WSC 2.0 + TP-Link public CSM v1:
+ *  - 0x100E Credential containing: 0x1026/0x1045/0x1003/0x100F/0x1027 (hidden
+ *    backhaul credential & mesh_id), 0x1049 V1 Identity IE (CRC-32 of PKr),
+ *    V2 sub 0x03 (32B Mesh token), V2 sub 0x04 (identity_ver=0x0000),
+ *    V2 sub 0x02 (LZMA1-compressed CSM v1 wireless JSON), and 0x1020 MACAddress.
+ *  - Outside 0x100E: 0x1049 V2 sub 0x06 (cap_al_mac).
+ */
 static bool wsc_put_tplink_m8_credential(const struct i1905_ctx *ctx,
 					 const struct wsc_registrar_sess *s,
-					 const struct i1905_bss_cfg *bss,
 					 uint8_t *plain, size_t plain_cap,
 					 size_t *poff)
 {
-	uint8_t cred[1088];
+	uint8_t cred[1152];
 	size_t coff = 0;
-	const char *ssid = (bss && bss->ssid[0] != '\0') ? bss->ssid : "ZWRT";
-	const char *key = (bss && bss->wsc_auth != 0x0001U) ? bss->key : "";
+	const struct i1905_bss_cfg *b2 = NULL;
+	const struct i1905_bss_cfg *b5 = NULL;
+	bool bs_en = false;
+	tp_select_host_bss(ctx, &b2, &b5, &bs_en);
+	const struct i1905_bss_cfg *primary = b2 ? b2 : b5;
+	const char *ssid = (primary && primary->ssid[0] != '\0') ? primary->ssid : "ZWRT";
+	const char *tok_seed = (ctx->tp_token_ssid[0] != '\0') ? ctx->tp_token_ssid : ssid;
+	const char *key = (primary && primary->wsc_auth != 0x0001U) ? primary->key : "";
 	bool has_key = (key[0] != '\0');
 	uint8_t mid_buf[9];
 	char bh_ssid[9];
@@ -2036,42 +2764,17 @@ static bool wsc_put_tplink_m8_credential(const struct i1905_ctx *ctx,
 	bh_ssid[8] = '\0';
 
 	/* 1. Build TPDS wireless JSON inside CSM v1 container (84B header + 34B mod header + JSON) */
-	char essid[132], ekey[132], jbuf[768];
-	json_escape_copy(essid, sizeof(essid), ssid);
-	json_escape_copy(ekey, sizeof(ekey), key);
-	int jn;
-	if (has_key) {
-		jn = snprintf(jbuf, sizeof(jbuf),
-			      "{\"wifi-web\":{"
-			      "\"wlan_bs\":{\"bs_enable\":\"1\",\"wifi_enable\":\"1\",\"ssid\":\"%s\",\"ssidbrd\":\"1\","
-			      "\"encryption\":\"1\",\"key\":\"%s\",\"auth\":\"3\",\"cipher\":\"1\"},"
-			      "\"wlan_host_2g\":{\"enable\":\"1\",\"ssid\":\"%s\",\"ssidbrd\":\"1\","
-			      "\"encryption\":\"1\",\"key\":\"%s\",\"auth\":\"3\",\"cipher\":\"1\"},"
-			      "\"wlan_host_5g\":{\"enable\":\"1\",\"ssid\":\"%s\",\"ssidbrd\":\"1\","
-			      "\"encryption\":\"1\",\"key\":\"%s\",\"auth\":\"3\",\"cipher\":\"1\"}}}",
-			      essid, ekey, essid, ekey, essid, ekey);
-	} else {
-		jn = snprintf(jbuf, sizeof(jbuf),
-			      "{\"wifi-web\":{"
-			      "\"wlan_bs\":{\"bs_enable\":\"1\",\"wifi_enable\":\"1\",\"ssid\":\"%s\",\"ssidbrd\":\"1\","
-			      "\"encryption\":\"0\",\"key\":\"\"},"
-			      "\"wlan_host_2g\":{\"enable\":\"1\",\"ssid\":\"%s\",\"ssidbrd\":\"1\","
-			      "\"encryption\":\"0\",\"key\":\"\"},"
-			      "\"wlan_host_5g\":{\"enable\":\"1\",\"ssid\":\"%s\",\"ssidbrd\":\"1\","
-			      "\"encryption\":\"0\",\"key\":\"\"}}}",
-			      essid, essid, essid);
-	}
+	char jbuf[1088];
+	int jn = tp_build_wireless_json(ctx, true, false, false, jbuf, sizeof(jbuf));
 	if (jn <= 0 || (size_t)jn >= sizeof(jbuf)) {
-		zm_memzero_explicit(ekey, sizeof(ekey));
 		zm_memzero_explicit(jbuf, sizeof(jbuf));
 		return false;
 	}
 
-	uint8_t uncomp[1024];
+	uint8_t uncomp[1280];
 	size_t mod_payload_len = 34U + (size_t)jn;
 	size_t uncomp_len = 84U + mod_payload_len;
 	if (uncomp_len > sizeof(uncomp)) {
-		zm_memzero_explicit(ekey, sizeof(ekey));
 		zm_memzero_explicit(jbuf, sizeof(jbuf));
 		return false;
 	}
@@ -2083,13 +2786,12 @@ static bool wsc_put_tplink_m8_credential(const struct i1905_ctx *ctx,
 	memcpy(uncomp + 118U, jbuf, (size_t)jn);
 	zm_md5(uncomp + 84U, mod_payload_len, uncomp);
 
-	uint8_t cfg_blob[700];
+	uint8_t cfg_blob[840];
 	size_t lzma_len = 0;
 	if (zm_lzma1_compress(uncomp, uncomp_len, cfg_blob + 8U,
 			      sizeof(cfg_blob) - 8U, &lzma_len) < 0 ||
 	    8U + lzma_len > sizeof(cfg_blob)) {
 		zm_memzero_explicit(uncomp, sizeof(uncomp));
-		zm_memzero_explicit(ekey, sizeof(ekey));
 		zm_memzero_explicit(jbuf, sizeof(jbuf));
 		return false;
 	}
@@ -2097,7 +2799,6 @@ static bool wsc_put_tplink_m8_credential(const struct i1905_ctx *ctx,
 	wr_be32(cfg_blob + 4U, (uint32_t)lzma_len);
 	size_t cfg_blob_len = 8U + lzma_len;
 	zm_memzero_explicit(uncomp, sizeof(uncomp));
-	zm_memzero_explicit(ekey, sizeof(ekey));
 	zm_memzero_explicit(jbuf, sizeof(jbuf));
 
 	/* 2. Build 0x1049 V1 Identity IE: CRC-32(PKr, 192) LE bytes at payload[4,6,8,10] */
@@ -2118,7 +2819,7 @@ static bool wsc_put_tplink_m8_credential(const struct i1905_ctx *ctx,
 	tp_tok[0] = 0x00U; tp_tok[1] = 0x0AU; tp_tok[2] = 0xEBU;
 	tp_tok[3] = 0x00U; tp_tok[4] = 0x00U; tp_tok[5] = 0x02U; tp_tok[6] = 0x02U;
 	tp_tok[7] = 0x03U; tp_tok[8] = 0x00U; tp_tok[9] = 0x20U;
-	build_tplink_identity_token(ctx, ssid, tp_tok + 10U);
+	build_tplink_identity_token(ctx, tok_seed, tp_tok + 10U);
 
 	/* 4. Build 0x1049 V2 sub 0x04 (identity_ver = 0x0000) */
 	static const uint8_t tp_ver[12] = {
@@ -2127,7 +2828,7 @@ static bool wsc_put_tplink_m8_credential(const struct i1905_ctx *ctx,
 	};
 
 	/* 5. Build 0x1049 V2 sub 0x02 (WPS_TP_ID_JSON_CONFIG) */
-	uint8_t tp_cfg[720];
+	uint8_t tp_cfg[864];
 	if (12U + cfg_blob_len > sizeof(tp_cfg))
 		return false;
 	tp_cfg[0] = 0x00U; tp_cfg[1] = 0x0AU; tp_cfg[2] = 0xEBU;
@@ -2297,14 +2998,7 @@ static void handle_controller_wsc_m7(struct i1905_ctx *ctx, int rx_ifindex,
 		return;
 
 	if (s->is_tplink_ez) {
-		const struct i1905_bss_cfg *primary = NULL;
-		for (uint8_t i = 0; i < ctx->bss_count && i < I1905_MAX_BSS_SLOTS; i++) {
-			if (!ctx->bss[i].enabled)
-				continue;
-			if (!primary || (!ctx->bss[i].is_backhaul && primary->is_backhaul))
-				primary = &ctx->bss[i];
-		}
-		if (!wsc_put_tplink_m8_credential(ctx, s, primary, p8, sizeof(p8), &poff)) {
+		if (!wsc_put_tplink_m8_credential(ctx, s, p8, sizeof(p8), &poff)) {
 			emit_diag_event(ctx, now_mono, src_mac, rx_ifname, "wsc_m7_err",
 					"TP-Link M8 credential build failed");
 			zm_memzero_explicit(p8, sizeof(p8));
@@ -2534,7 +3228,8 @@ int i1905_slave_send_autoconfig_search(struct i1905_ctx *ctx, uint8_t band, int6
 	uint8_t tlvs[320];
 	size_t off = 0;
 	uint8_t role_reg = 0x00;
-	uint8_t freq = (band == 1) ? 0x01U : 0x00U;
+	/* IEEE 1905.1 Table 6-24 + Multi-AP R3: 0x00=2.4G, 0x01=5G, 0x04=6G */
+	uint8_t freq = (band == 2U) ? 0x04U : ((band == 1U) ? 0x01U : 0x00U);
 	uint8_t sup_svc[2] = { 0x01, 0x01 };
 	uint8_t srch_svc[2] = { 0x01, 0x00 };
 
@@ -2544,7 +3239,7 @@ int i1905_slave_send_autoconfig_search(struct i1905_ctx *ctx, uint8_t band, int6
 	    !tlv_put(tlvs, sizeof(tlvs), &off, TLV_AUTOCONFIG_FREQ_BAND, &freq, 1) ||
 	    !tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_SUPPORTED_SERVICE, sup_svc, 2) ||
 	    !tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_SEARCHED_SERVICE, srch_svc, 2) ||
-	    !tlv_put_map_profile_peer(NULL, tlvs, sizeof(tlvs), &off) ||
+	    !tlv_put_map_profile_peer(ctx, NULL, tlvs, sizeof(tlvs), &off) ||
 	    !tlv_put_zte_dev_iden_ext(ctx, tlvs, sizeof(tlvs), &off))
 		return -ENOSPC;
 
@@ -2559,16 +3254,29 @@ int i1905_slave_send_autoconfig_search(struct i1905_ctx *ctx, uint8_t band, int6
 	return rc;
 }
 
-static void slave_send_wsc_m1(struct i1905_ctx *ctx, int rx_ifindex,
-			      const uint8_t registrar_mac[6], uint8_t band)
+static const struct i1905_local_radio *find_local_radio_by_band(const struct i1905_ctx *ctx,
+								uint8_t band)
 {
-	uint8_t m1[512], tlvs[900], uuid_e[16], radio_attr[10];
+	for (uint8_t r = 0; r < ctx->local_radio_count && r < I1905_MAX_RADIOS; r++) {
+		if (ctx->local_radios[r].band == band)
+			return &ctx->local_radios[r];
+	}
+	return NULL;
+}
+
+static void slave_send_wsc_m1(struct i1905_ctx *ctx, int rx_ifindex,
+			      const uint8_t registrar_mac[6], uint8_t band,
+			      int64_t now_mono)
+{
+	uint8_t m1[512], tlvs[900], uuid_e[16], radio_attr[11];
 	size_t moff = 0, off = 0;
 	static const uint8_t dev_type[8] = { 0x00, 0x06, 0x00, 0x50, 0xF2, 0x04, 0x00, 0x01 };
 	static const uint8_t wsc_v2_ext[6] = { 0x00, 0x37, 0x2A, 0x00, 0x01, 0x20 };
 	static const uint8_t os_ver[4] = { 0x80, 0x00, 0x00, 0x01 };
 	const char *model_str = ctx->model[0] ? ctx->model : "ZXSLC SR1010";
 	const char *host_str = ctx->hostname[0] ? ctx->hostname : "ZWRT";
+	const struct i1905_local_radio *lr = find_local_radio_by_band(ctx, band);
+	uint8_t rf_attr = (band == 2U) ? 0x04U : ((band == 1U) ? 0x02U : 0x01U);
 
 	if (zm_dh1536_keypair(ctx->slave_priv, ctx->slave_pub) < 0 ||
 	    zm_csprng(ctx->slave_n1, 16) < 0)
@@ -2588,13 +3296,17 @@ static void slave_send_wsc_m1(struct i1905_ctx *ctx, int rx_ifindex,
 	    !wsc_put_u8(m1, sizeof(m1), &moff, 0x100DU, 0x01U) ||
 	    !wsc_put_be16(m1, sizeof(m1), &moff, 0x1008U, 0x2080U) ||
 	    !wsc_put_u8(m1, sizeof(m1), &moff, 0x1044U, 0x01U) ||
-	    !wsc_put(m1, sizeof(m1), &moff, 0x1021U, "ZTE", 3) ||
+	    !wsc_put(m1, sizeof(m1), &moff, 0x1021U,
+		     (ctx->proto_mode == PROTO_MODE_ZTE_OEM_1905 ||
+		      strcmp(i1905_classify_oui_vendor(ctx->al_mac), "ZTE") == 0) ? "ZTE" : "ZWRT",
+		     (ctx->proto_mode == PROTO_MODE_ZTE_OEM_1905 ||
+		      strcmp(i1905_classify_oui_vendor(ctx->al_mac), "ZTE") == 0) ? 3U : 4U) ||
 	    !wsc_put(m1, sizeof(m1), &moff, 0x1023U, model_str, (uint16_t)strlen(model_str)) ||
 	    !wsc_put(m1, sizeof(m1), &moff, 0x1024U, "V3.0", 4) ||
 	    !wsc_put(m1, sizeof(m1), &moff, 0x1042U, "00000000", 8) ||
 	    !wsc_put(m1, sizeof(m1), &moff, 0x1054U, dev_type, 8) ||
 	    !wsc_put(m1, sizeof(m1), &moff, 0x1011U, host_str, (uint16_t)strlen(host_str)) ||
-	    !wsc_put_u8(m1, sizeof(m1), &moff, 0x103CU, (band == 1) ? 0x02U : 0x01U) ||
+	    !wsc_put_u8(m1, sizeof(m1), &moff, 0x103CU, rf_attr) ||
 	    !wsc_put_be16(m1, sizeof(m1), &moff, 0x1002U, 0x0000U) ||
 	    !wsc_put_be16(m1, sizeof(m1), &moff, 0x1012U, 0x0004U) ||
 	    !wsc_put_be16(m1, sizeof(m1), &moff, 0x1009U, 0x0000U) ||
@@ -2606,16 +3318,29 @@ static void slave_send_wsc_m1(struct i1905_ctx *ctx, int rx_ifindex,
 	ctx->slave_m1_raw_len = moff;
 	ctx->slave_m1_band = band;
 	ctx->slave_m1_active = true;
+	ctx->slave_m1_mono = now_mono;
 
-	memcpy(radio_attr, ctx->al_mac, 6);
-	radio_attr[5] = (uint8_t)(radio_attr[5] + band);
-	radio_attr[6] = 4;
-	radio_attr[7] = 1;
-	radio_attr[8] = (band == 1) ? 115U : 81U;
-	radio_attr[9] = 20;
+	/* WFA Multi-AP §17.2.7 TLV 0x85: [6B RUID][1B max_bss][1B n_opcls][1B opcls][1B max_txp][1B n_nonop=0] */
+	if (lr && !is_zero_mac(lr->ruid)) {
+		memcpy(radio_attr, lr->ruid, 6U);
+	} else {
+		memcpy(radio_attr, ctx->al_mac, 6U);
+		radio_attr[5] = (uint8_t)(radio_attr[5] + band);
+	}
+	radio_attr[6] = 4U;
+	radio_attr[7] = 1U;
+	radio_attr[8] = (lr && lr->opclass > 0U) ? lr->opclass :
+			((band == 2U) ? 131U : ((band == 1U) ? 115U : 81U));
+	radio_attr[9] = (lr && lr->txpower > 0U) ? lr->txpower : 23U;
+	radio_attr[10] = 0U; /* Number of statically non-operable channels = 0 */
+
+	memcpy(ctx->ctrl_src_mac, registrar_mac, 6U);
+	ctx->ctrl_ifindex = (rx_ifindex > 0) ? rx_ifindex : ctx->default_ifindex;
 
 	struct i1905_peer *peer = find_peer_by_src_or_al(ctx, registrar_mac);
-	if (tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_AP_RADIO_BASIC_CAP, radio_attr, 10) &&
+	if (peer)
+		memcpy(ctx->ctrl_al_mac, peer->al_mac, 6U);
+	if (tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_AP_RADIO_BASIC_CAP, radio_attr, 11U) &&
 	    tlv_put(tlvs, sizeof(tlvs), &off, TLV_WSC, m1, (uint16_t)moff) &&
 	    tlv_put_zte_dev_iden_ext_peer(ctx, peer, tlvs, sizeof(tlvs), &off))
 		(void)send_cmdu_tlvs(ctx, rx_ifindex, registrar_mac,
@@ -2704,6 +3429,10 @@ static bool slave_handle_wsc_m2(struct i1905_ctx *ctx, const uint8_t src_mac[6],
 
 		if (kw_auth_ok && ctx->ev_cb && (ssid[0] || (map_flags & 0x10U))) {
 			const char *enc_str = "psk2";
+			const char *bstr = (ctx->slave_m1_band == 2U) ? "6g" :
+					   ((ctx->slave_m1_band == 1U) ? "5g" : "2g");
+			bool is_fh = (map_flags & 0x20U) != 0U || (map_flags & 0x70U) == 0U;
+			bool is_bh = (map_flags & 0x40U) != 0U;
 			if (auth_t == 0x0001U || key[0] == '\0')
 				enc_str = "none";
 			else if (auth_t == 0x0040U)
@@ -2711,14 +3440,15 @@ static bool slave_handle_wsc_m2(struct i1905_ctx *ctx, const uint8_t src_mac[6],
 			else if (auth_t == 0x0060U)
 				enc_str = "sae-mixed";
 
-			char jbuf[420];
+			char jbuf[460];
 			snprintf(jbuf, sizeof(jbuf),
 				 "{\"band\":\"%s\",\"slot\":%u,\"ssid\":\"%s\",\"key\":\"%s\","
-				 "\"encryption\":\"%s\",\"is_backhaul\":%s,\"teardown\":%s}",
-				 ctx->slave_m1_band == 1 ? "5g" : "2g",
-				 m2_idx_in_cmdu,
-				 ssid, key, enc_str,
-				 (map_flags & 0x40U) ? "true" : "false",
+				 "\"encryption\":\"%s\",\"is_fronthaul\":%s,\"is_backhaul\":%s,"
+				 "\"map_flags\":%u,\"teardown\":%s}",
+				 bstr, m2_idx_in_cmdu, ssid, key, enc_str,
+				 is_fh ? "true" : "false",
+				 is_bh ? "true" : "false",
+				 (unsigned int)map_flags,
 				 (map_flags & 0x10U) ? "true" : "false");
 			ctx->ev_cb(ctx->cb_priv, "wsc_m2_applied", src_mac, rx_ifname, jbuf);
 			ok = true;
@@ -2739,8 +3469,10 @@ int i1905_broadcast_renew(struct i1905_ctx *ctx)
 
 	/* Clear 1s M1 rate-limiter so immediate Renew M1 replies are never dropped (S1-PRE-19) */
 	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
-		if (ctx->peers[i].used)
+		if (ctx->peers[i].used) {
 			memset(ctx->peers[i].last_m1_mono, 0, sizeof(ctx->peers[i].last_m1_mono));
+			memset(ctx->peers[i].last_m1_ruid, 0, sizeof(ctx->peers[i].last_m1_ruid));
+		}
 	}
 
 	for (uint8_t band = 0; band <= 1; band++) {
@@ -2757,12 +3489,29 @@ int i1905_broadcast_renew(struct i1905_ctx *ctx)
 				    CMDU_AP_AUTOCONFIG_RENEW, alloc_mid(ctx),
 				    true, tlvs, off);
 	}
+
+	/*
+	 * TP-Link EasyMesh REs drop plaintext CMDU 0x000A once pairwise encryption
+	 * is established (dms @ 0x6e5cd8 whitelist excludes 0x000A). Push updated
+	 * wlan_bs / wlan_host_2g / wlan_host_5g directly via encrypted sub=0x6A TPDS.
+	 */
+	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
+		struct i1905_peer *p = &ctx->peers[i];
+		if (!p->used || !p->is_tplink_ez || !p->tp_pw_ready)
+			continue;
+		if (p->tp_ageout_until_mono > 0 && ctx->last_disc_mono > 0 &&
+		    p->tp_ageout_until_mono > ctx->last_disc_mono)
+			continue;
+		p->tp_wlan_sync_tries = 0;
+		p->tp_wlan_sync_mono = ctx->last_tick_mono;
+		(void)tp_send_wireless_config_peer(ctx, p, false, false);
+	}
 	return rc;
 }
 
 int i1905_send_policy_config(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6])
 {
-	uint8_t tlvs[256], mrp[36];
+	uint8_t tlvs[384], sp[36], mrp[36], zpol[48];
 	size_t off = 0;
 	int rssi2 = ctx->roam_rssi_2g;
 	int rssi5 = ctx->roam_rssi_5g;
@@ -2780,6 +3529,24 @@ int i1905_send_policy_config(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6])
 				tx_if = peer->rx_ifindex;
 			break;
 		}
+	}
+
+	if (peer && peer->radio_count > 0) {
+		uint8_t k = (peer->radio_count > 3U) ? 3U : peer->radio_count;
+		sp[0] = 0U; /* Local Steering Disallowed STA Count */
+		sp[1] = 0U; /* BTM Steering Disallowed STA Count */
+		sp[2] = k;
+		for (uint8_t r = 0; r < k; r++) {
+			size_t so = 3U + (size_t)r * 9U;
+			memcpy(sp + so, peer->radios[r].ruid, 6U);
+			/* 0x00=Disallowed when 11v off; 0x01=Agent-initiated RCPI; 0x02=Mandate */
+			sp[so + 6U] = ctx->ieee80211v ? (ctx->roam_force ? 0x02U : 0x01U) : 0x00U;
+			sp[so + 7U] = 80U;
+			sp[so + 8U] = (peer->radios[r].band == 0U) ? rcpi2 : rcpi5;
+		}
+		if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_STEERING_POLICY,
+			     sp, (uint16_t)(3U + (uint16_t)k * 9U)))
+			return -ENOSPC;
 	}
 
 	mrp[0] = 5;
@@ -2808,33 +3575,252 @@ int i1905_send_policy_config(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6])
 			return -ENOSPC;
 	}
 
-	return send_cmdu_tlvs(ctx, tx_if, tx_dst,
-			      CMDU_MULTIAP_POLICY_CFG_REQ, alloc_mid(ctx),
-			      false, tlvs, off);
+	if (peer && peer->map_profile >= 2U) {
+		uint8_t scan_pol = 0x00U; /* Report independent channel scans = 0 */
+		(void)tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_CHANNEL_SCAN_REPORT_POLICY, &scan_pol, 1U);
+		if (!tlv_put_r2_vlan_policy(ctx, tlvs, sizeof(tlvs), &off))
+			return -ENOSPC;
+	}
+
+	/*
+	 * ZTE OEM 00:19:C6 Policy sub-TLVs (FEATURE_MAP.md §1-§3 verified):
+	 *   0x4A[12]: RoamRssiLmt(2.4/5/6G RCPI) + LoadLmt(80,80,80) + AssocStart(10) + Refuse(0) + Age(BE32 300)
+	 *   0x4C[2] = 00 01, 0x5A[1] = EnBtmKickoff(roam_force), 0x4D[1] = 01, 0x60[2] = [mesh_v2, 01]
+	 */
+	if (peer_wants_zte_oem_ext(ctx, peer)) {
+		size_t zoff = 0;
+		memcpy(zpol, ZTE_1905_OUI, 3U);
+		zpol[3] = 0x02U; zpol[4] = 0x00U; zpol[5] = 0x07U;
+		zoff = 6U;
+
+		zpol[zoff++] = 0x4AU; wr_be16(zpol + zoff, 12U); zoff += 2U;
+		zpol[zoff++] = rcpi2; zpol[zoff++] = rcpi5; zpol[zoff++] = rcpi5;
+		zpol[zoff++] = 80U;   zpol[zoff++] = 80U;   zpol[zoff++] = 80U;
+		zpol[zoff++] = 10U;   zpol[zoff++] = 0U;
+		wr_be32(zpol + zoff, 300U); zoff += 4U;
+
+		zpol[zoff++] = 0x4CU; wr_be16(zpol + zoff, 2U); zoff += 2U;
+		zpol[zoff++] = 0x00U; zpol[zoff++] = 0x01U;
+
+		zpol[zoff++] = 0x5AU; wr_be16(zpol + zoff, 1U); zoff += 2U;
+		zpol[zoff++] = ctx->roam_force ? 0x01U : 0x00U;
+
+		zpol[zoff++] = 0x4DU; wr_be16(zpol + zoff, 1U); zoff += 2U;
+		zpol[zoff++] = 0x01U;
+
+		zpol[zoff++] = 0x60U; wr_be16(zpol + zoff, 2U); zoff += 2U;
+		zpol[zoff++] = ctx->mesh_v2 ? 0x01U : 0x00U;
+		zpol[zoff++] = 0x01U;
+
+		if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_VENDOR_SPECIFIC,
+			     zpol, (uint16_t)zoff))
+			return -ENOSPC;
+	}
+
+	uint16_t pmid = alloc_mid(ctx);
+	ctx->last_policy_mid = pmid;
+	ctx->policy_tx_cnt++;
+	int rc = send_cmdu_peer_auto(ctx, peer, tx_if, tx_dst,
+				     CMDU_MULTIAP_POLICY_CFG_REQ, pmid,
+				     tlvs, sizeof(tlvs), off);
+	if (rc == 0)
+		queue_reliable_cmdu(ctx, peer, tx_if, tx_dst,
+				    CMDU_MULTIAP_POLICY_CFG_REQ, pmid, tlvs, off);
+	return rc;
 }
 
-/* CMDU 0x8006 Channel Selection Request */
-int i1905_send_channel_selection(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
-				 uint8_t band, uint8_t channel, uint8_t txpower_dbm)
+static bool cpref_append_oc(uint8_t *buf, size_t cap, size_t *off, uint8_t *oc_cnt,
+			    uint8_t oc, const uint8_t *chs, uint8_t nch, uint8_t pref)
 {
-	uint8_t tlvs[128], cpref[16], txp[8], ruid[6];
+	if (*off + 3U + nch > cap || *oc_cnt == 255U)
+		return false;
+	buf[(*off)++] = oc;
+	buf[(*off)++] = nch;
+	if (nch > 0 && chs) {
+		memcpy(buf + *off, chs, nch);
+		*off += nch;
+	}
+	buf[(*off)++] = pref;
+	(*oc_cnt)++;
+	return true;
+}
+
+static bool cpref_append_oc_allow_one(uint8_t *buf, size_t cap, size_t *off, uint8_t *oc_cnt,
+				      uint8_t oc, const uint8_t *all_chs, size_t all_cnt,
+				      uint8_t allow_ch)
+{
+	uint8_t dis[24];
+	uint8_t ndis = 0;
+
+	for (size_t i = 0; i < all_cnt && ndis < sizeof(dis); i++) {
+		if (all_chs[i] != allow_ch)
+			dis[ndis++] = all_chs[i];
+	}
+	if (ndis > 0 && !cpref_append_oc(buf, cap, off, oc_cnt, oc, dis, ndis, 0x00U))
+		return false;
+	return cpref_append_oc(buf, cap, off, oc_cnt, oc, &allow_ch, 1U, 0xF0U);
+}
+
+static uint8_t map_5g_center_80(uint8_t ch)
+{
+	if (ch >= 36U && ch <= 48U) return 42U;
+	if (ch >= 52U && ch <= 64U) return 58U;
+	if (ch >= 100U && ch <= 112U) return 106U;
+	if (ch >= 116U && ch <= 128U) return 122U;
+	if (ch >= 132U && ch <= 144U) return 138U;
+	if (ch >= 149U && ch <= 161U) return 155U;
+	return 0U;
+}
+
+static uint8_t map_5g_center_160(uint8_t ch)
+{
+	if (ch >= 36U && ch <= 64U) return 50U;
+	if (ch >= 100U && ch <= 128U) return 114U;
+	return 0U;
+}
+
+static bool build_std_channel_pref_tlv(uint8_t *tlvs, size_t tlvs_cap, size_t *off,
+				       const uint8_t ruid[6], uint8_t band,
+				       uint8_t channel, uint16_t bw_mhz)
+{
+	static const uint8_t ch_81[]  = { 1,2,3,4,5,6,7,8,9,10,11,12,13 };
+	static const uint8_t ch_83[]  = { 1,2,3,4,5,6,7,8,9 };
+	static const uint8_t ch_84[]  = { 5,6,7,8,9,10,11,12,13 };
+	static const uint8_t ch_115[] = { 36,40,44,48 };
+	static const uint8_t ch_116[] = { 36,44 };
+	static const uint8_t ch_117[] = { 40,48 };
+	static const uint8_t ch_118[] = { 52,56,60,64 };
+	static const uint8_t ch_119[] = { 52,60 };
+	static const uint8_t ch_120[] = { 56,64 };
+	static const uint8_t ch_121[] = { 100,104,108,112,116,120,124,128,132,136,140,144 };
+	static const uint8_t ch_122[] = { 100,108,116,124,132,140 };
+	static const uint8_t ch_123[] = { 104,112,120,128,136,144 };
+	static const uint8_t ch_124[] = { 149,153,157,161 };
+	static const uint8_t ch_125[] = { 149,153,157,161,165,169 };
+	static const uint8_t ch_126[] = { 149,157 };
+	static const uint8_t ch_127[] = { 153,161 };
+	static const uint8_t ch_128[] = { 42,58,106,122,138,155 };
+	static const uint8_t ch_129[] = { 50,114 };
+	uint8_t cpref[256];
+	size_t coff = 7U;
+	uint8_t oc_cnt = 0U;
+
+	memcpy(cpref, ruid, 6U);
+	cpref[6] = 0U;
+
+	if (band == 0U) {
+		uint8_t target_oc = (bw_mhz == 40U) ? ((channel >= 5U) ? 84U : 83U) : 81U;
+		static const uint8_t ocs_2g[] = { 81U, 83U, 84U };
+		for (size_t i = 0; i < sizeof(ocs_2g); i++) {
+			uint8_t oc = ocs_2g[i];
+			if (oc != target_oc) {
+				if (!cpref_append_oc(cpref, sizeof(cpref), &coff, &oc_cnt,
+						     oc, NULL, 0U, 0x00U))
+					return false;
+			} else if (oc == 81U) {
+				if (!cpref_append_oc_allow_one(cpref, sizeof(cpref), &coff, &oc_cnt,
+							       81U, ch_81, sizeof(ch_81), channel))
+					return false;
+			} else if (oc == 83U) {
+				if (!cpref_append_oc_allow_one(cpref, sizeof(cpref), &coff, &oc_cnt,
+							       83U, ch_83, sizeof(ch_83), channel))
+					return false;
+			} else {
+				if (!cpref_append_oc_allow_one(cpref, sizeof(cpref), &coff, &oc_cnt,
+							       84U, ch_84, sizeof(ch_84), channel))
+					return false;
+			}
+		}
+	} else if (band == 1U) {
+		struct { uint8_t oc; const uint8_t *chs; size_t cnt; } tbl[] = {
+			{ 115U, ch_115, sizeof(ch_115) }, { 116U, ch_116, sizeof(ch_116) },
+			{ 117U, ch_117, sizeof(ch_117) }, { 118U, ch_118, sizeof(ch_118) },
+			{ 119U, ch_119, sizeof(ch_119) }, { 120U, ch_120, sizeof(ch_120) },
+			{ 121U, ch_121, sizeof(ch_121) }, { 122U, ch_122, sizeof(ch_122) },
+			{ 123U, ch_123, sizeof(ch_123) }, { 124U, ch_124, sizeof(ch_124) },
+			{ 125U, ch_125, sizeof(ch_125) }, { 126U, ch_126, sizeof(ch_126) },
+			{ 127U, ch_127, sizeof(ch_127) }, { 128U, ch_128, sizeof(ch_128) },
+			{ 129U, ch_129, sizeof(ch_129) }
+		};
+		uint8_t oc20 = (channel >= 149U) ? 125U :
+			       ((channel >= 100U) ? 121U :
+			       ((channel >= 52U) ? 118U : 115U));
+		uint8_t oc_hi = 0U, ch_hi = channel;
+		if (bw_mhz >= 160U && map_5g_center_160(channel)) {
+			oc_hi = 129U;
+			ch_hi = map_5g_center_160(channel);
+		} else if (bw_mhz >= 80U && map_5g_center_80(channel)) {
+			oc_hi = 128U;
+			ch_hi = map_5g_center_80(channel);
+		} else if (bw_mhz == 40U) {
+			for (size_t i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
+				uint8_t oc = tbl[i].oc;
+				if (oc == 116U || oc == 117U || oc == 119U || oc == 120U ||
+				    oc == 122U || oc == 123U || oc == 126U || oc == 127U) {
+					for (size_t j = 0; j < tbl[i].cnt; j++) {
+						if (tbl[i].chs[j] == channel) {
+							oc_hi = oc;
+							ch_hi = channel;
+							break;
+						}
+					}
+				}
+			}
+		}
+		for (size_t i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
+			uint8_t oc = tbl[i].oc;
+			if (oc == oc_hi && oc_hi != 0U) {
+				if (!cpref_append_oc_allow_one(cpref, sizeof(cpref), &coff, &oc_cnt,
+							       oc, tbl[i].chs, tbl[i].cnt, ch_hi))
+					return false;
+			} else if (oc == oc20 && (oc_hi == 0U || oc_hi == 128U || oc_hi == 129U)) {
+				/* Keep primary 20MHz channel operable for 20/80/160MHz selection */
+				if (!cpref_append_oc_allow_one(cpref, sizeof(cpref), &coff, &oc_cnt,
+							       oc, tbl[i].chs, tbl[i].cnt, channel))
+					return false;
+			} else if (oc == 124U && oc20 == 125U && channel <= 161U &&
+				   (oc_hi == 0U || oc_hi == 128U)) {
+				if (!cpref_append_oc_allow_one(cpref, sizeof(cpref), &coff, &oc_cnt,
+							       oc, tbl[i].chs, tbl[i].cnt, channel))
+					return false;
+			} else {
+				if (!cpref_append_oc(cpref, sizeof(cpref), &coff, &oc_cnt,
+						     oc, NULL, 0U, 0x00U))
+					return false;
+			}
+		}
+	} else {
+		if (!cpref_append_oc(cpref, sizeof(cpref), &coff, &oc_cnt,
+				     131U, &channel, 1U, 0xF0U))
+			return false;
+	}
+
+	cpref[6] = oc_cnt;
+	return tlv_put(tlvs, tlvs_cap, off, TLV_MAP_CHANNEL_PREFERENCE, cpref, (uint16_t)coff);
+}
+
+/* CMDU 0x8006 Channel Selection Request (DEF-08) */
+int i1905_send_channel_selection_ex(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
+				    uint8_t band, uint8_t channel, uint16_t bw_mhz,
+				    uint8_t txpower_dbm, bool restore_auto)
+{
+	uint8_t tlvs[384], cpref[16], txp[8], ruid[6];
+	const struct i1905_peer *peer = NULL;
 	const uint8_t *tx_dst = dst_al_mac;
 	int tx_if = ctx->default_ifindex;
 	size_t off = 0;
-	uint8_t opclass = (band == 0) ? 81U :
-			  (channel >= 149 ? 125U :
-			  (channel >= 100 ? 121U :
-			  (channel >= 52 ? 118U : 115U)));
+	uint8_t opclass;
 
 	memcpy(ruid, dst_al_mac, 6);
 	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
 		if (ctx->peers[i].used && memcmp(ctx->peers[i].al_mac, dst_al_mac, 6) == 0) {
-			tx_dst = ctx->peers[i].src_mac;
-			if (ctx->peers[i].rx_ifindex > 0)
-				tx_if = ctx->peers[i].rx_ifindex;
-			for (uint8_t r = 0; r < ctx->peers[i].radio_count; r++) {
-				if (ctx->peers[i].radios[r].band == band) {
-					memcpy(ruid, ctx->peers[i].radios[r].ruid, 6);
+			peer = &ctx->peers[i];
+			tx_dst = peer->src_mac;
+			if (peer->rx_ifindex > 0)
+				tx_if = peer->rx_ifindex;
+			for (uint8_t r = 0; r < peer->radio_count; r++) {
+				if (peer->radios[r].band == band) {
+					memcpy(ruid, peer->radios[r].ruid, 6);
 					break;
 				}
 			}
@@ -2842,14 +3828,49 @@ int i1905_send_channel_selection(struct i1905_ctx *ctx, const uint8_t dst_al_mac
 		}
 	}
 
+	if (band == 0) {
+		if (bw_mhz == 40U && channel >= 1U && channel <= 13U)
+			opclass = (channel >= 5U) ? 84U : 83U;
+		else
+			opclass = 81U;
+	} else if (band == 2) {
+		opclass = 131U;
+	} else {
+		/* Avoid CN-rejected opclass 121 (ch 100..144) on ZTE OEM APs */
+		if (peer && peer->is_zte_oem && channel >= 100U && channel <= 144U)
+			channel = 0U;
+		if (bw_mhz >= 160U && channel >= 36U && channel <= 64U)
+			opclass = 129U;
+		else if (bw_mhz >= 80U && ((channel >= 36U && channel <= 64U) || (channel >= 149U && channel <= 161U)))
+			opclass = 128U;
+		else if (bw_mhz == 40U && channel >= 36U && channel <= 161U)
+			opclass = (channel >= 149U) ? 126U : ((channel >= 52U) ? 119U : 116U);
+		else
+			opclass = (channel >= 149U) ? 125U :
+				  ((channel >= 100U && !(peer && peer->is_zte_oem)) ? 121U :
+				  ((channel >= 52U) ? 118U : 115U));
+	}
+
 	if (channel > 0) {
+		if (!peer || (!peer->is_zte_oem && !peer->is_tplink_ez)) {
+			if (!build_std_channel_pref_tlv(tlvs, sizeof(tlvs), &off,
+							ruid, band, channel, bw_mhz))
+				return -ENOSPC;
+		} else {
+			memcpy(cpref, ruid, 6);
+			cpref[6] = 1;
+			cpref[7] = opclass;
+			cpref[8] = 1;
+			cpref[9] = channel;
+			cpref[10] = 0xE0U; /* Preference=14 (highest explicit), Reason=0 */
+			if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_CHANNEL_PREFERENCE, cpref, 11))
+				return -ENOSPC;
+		}
+	} else if (restore_auto) {
+		/* Empty operating-class list signals Agent to clear fixed channel override */
 		memcpy(cpref, ruid, 6);
-		cpref[6] = 1;
-		cpref[7] = opclass;
-		cpref[8] = 1;
-		cpref[9] = channel;
-		cpref[10] = 0xE0U; /* Preference=14 (highest explicit), Reason=0 */
-		if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_CHANNEL_PREFERENCE, cpref, 11))
+		cpref[6] = 0;
+		if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_CHANNEL_PREFERENCE, cpref, 7))
 			return -ENOSPC;
 	}
 
@@ -2860,66 +3881,47 @@ int i1905_send_channel_selection(struct i1905_ctx *ctx, const uint8_t dst_al_mac
 			return -ENOSPC;
 	}
 
+	if (peer && peer->is_tplink_ez && peer->tp_pw_ready &&
+	    txpower_dbm >= 1 && txpower_dbm <= 30 && band <= 1U) {
+		uint8_t lv = (txpower_dbm >= 21U) ? 0U :
+			     ((txpower_dbm >= 15U) ? 1U : 2U);
+		(void)i1905_send_tplink_txpower(ctx, dst_al_mac, band, lv);
+	}
+
 	if (off == 0)
 		return 0;
-	return send_cmdu_tlvs(ctx, tx_if, tx_dst,
-			      CMDU_CHANNEL_SEL_REQ, alloc_mid(ctx), false, tlvs, off);
+	uint16_t cmid = alloc_mid(ctx);
+	int rc = send_cmdu_peer_auto(ctx, peer, tx_if, tx_dst,
+				     CMDU_CHANNEL_SEL_REQ, cmid,
+				     tlvs, sizeof(tlvs), off);
+	if (rc == 0)
+		queue_reliable_cmdu(ctx, peer, tx_if, tx_dst,
+				    CMDU_CHANNEL_SEL_REQ, cmid, tlvs, off);
+	return rc;
 }
 
-/* CMDU 0x8016 Client Association Control Request (WFA Multi-AP §17.2.33, D4-024) */
-int i1905_send_client_acl_ctrl(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
-			       const uint8_t sta_mac[6], bool block)
+int i1905_send_channel_selection(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
+				 uint8_t band, uint8_t channel, uint8_t txpower_dbm)
+{
+	return i1905_send_channel_selection_ex(ctx, dst_al_mac, band, channel, 0U, txpower_dbm, false);
+}
+
+/*
+ * CMDU 0x8016 Client Association Control Request (WFA Multi-AP §17.2.33, DEF-03):
+ * ZTE multiapd ClientAssocControlRequestReceive drops multi-TLV 0x8016 frames due
+ * to its 184B (2x92B) stack array. Always emit 1 separate CMDU 0x8016 per BSSID
+ * with TLV 0x01 (Controller AL MAC) + single TLV 0x9D.
+ */
+int i1905_send_client_acl_ctrl_ex(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
+				  const uint8_t sta_mac[6], bool block,
+				  uint16_t validity_sec)
 {
 	const struct i1905_peer *peer = NULL;
 	const uint8_t *tx_dst = dst_al_mac;
 	int tx_if = ctx->default_ifindex;
 	int rc = 0;
 
-	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
-		if (ctx->peers[i].used && memcmp(ctx->peers[i].al_mac, dst_al_mac, 6) == 0) {
-			peer = &ctx->peers[i];
-			tx_dst = peer->src_mac;
-			if (peer->rx_ifindex > 0)
-				tx_if = peer->rx_ifindex;
-			break;
-		}
-	}
-
-	uint8_t count = (peer && peer->bssid_count > 0) ? peer->bssid_count : 1U;
-	for (uint8_t b = 0; b < count; b++) {
-		uint8_t tlvs[32], body[16];
-		size_t off = 0;
-		const uint8_t *bssid = (peer && peer->bssid_count > 0) ?
-				       peer->bssids[b] : dst_al_mac;
-		memcpy(body, bssid, 6);
-		body[6] = block ? 0x00U : 0x01U;
-		wr_be16(body + 7, block ? 65535U : 0U);
-		body[9] = 1;
-		memcpy(body + 10, sta_mac, 6);
-		if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_CLIENT_ASSOC_CTRL_REQ, body, 16))
-			return -ENOSPC;
-		int r = send_cmdu_tlvs(ctx, tx_if, tx_dst,
-				       CMDU_CLIENT_ASSOC_CTRL_REQ, alloc_mid(ctx), false, tlvs, off);
-		if (r < 0)
-			rc = r;
-	}
-	return rc;
-}
-
-/* CMDU 0x8014 Client Steering Request (TLV 0x9B, WFA Multi-AP §17.2.29, S1-PRE-09) */
-int i1905_send_client_steering_req(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
-				   const uint8_t cur_bssid[6], const uint8_t sta_mac[6],
-				   const uint8_t target_bssid[6],
-				   uint8_t target_opclass, uint8_t target_channel)
-{
-	uint8_t tlvs[64], body[32];
-	const struct i1905_peer *peer = NULL;
-	const uint8_t *tx_dst = dst_al_mac;
-	const uint8_t *src_bssid = cur_bssid;
-	int tx_if = ctx->default_ifindex;
-	size_t off = 0;
-
-	if (!ctx || !dst_al_mac || !sta_mac || !target_bssid)
+	if (!ctx || !dst_al_mac || !sta_mac)
 		return -EINVAL;
 
 	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
@@ -2928,48 +3930,128 @@ int i1905_send_client_steering_req(struct i1905_ctx *ctx, const uint8_t dst_al_m
 			tx_dst = peer->src_mac;
 			if (peer->rx_ifindex > 0)
 				tx_if = peer->rx_ifindex;
-			if (!src_bssid && peer->bssid_count > 0)
-				src_bssid = peer->bssids[0];
 			break;
 		}
 	}
+
+	if (peer && peer->is_tplink_ez && peer->tp_pw_ready)
+		return i1905_send_tplink_authrej(ctx, dst_al_mac, sta_mac, block);
+
+	uint16_t vsec = block ? (validity_sec > 0U ? validity_sec : 3600U) : 0U;
+	uint8_t count = (peer && peer->bssid_count > 0) ? peer->bssid_count : 1U;
+	for (uint8_t b = 0; b < count; b++) {
+		uint8_t tlvs[128], body[16];
+		size_t off = 0;
+		const uint8_t *bssid = (peer && peer->bssid_count > 0) ?
+				       peer->bssids[b] : dst_al_mac;
+		memcpy(body, bssid, 6);
+		body[6] = block ? 0x00U : 0x01U;
+		wr_be16(body + 7, vsec);
+		body[9] = 1U;
+		memcpy(body + 10, sta_mac, 6);
+		if ((!peer || peer->is_zte_oem) &&
+		    !tlv_put(tlvs, sizeof(tlvs), &off, TLV_AL_MAC_ADDRESS, ctx->al_mac, 6U))
+			return -ENOSPC;
+		if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_CLIENT_ASSOC_CTRL_REQ, body, 16U))
+			return -ENOSPC;
+		uint16_t amid = alloc_mid(ctx);
+		int r = send_cmdu_peer_auto(ctx, peer, tx_if, tx_dst,
+					    CMDU_CLIENT_ASSOC_CTRL_REQ, amid,
+					    tlvs, sizeof(tlvs), off);
+		if (r == 0)
+			queue_reliable_cmdu(ctx, peer, tx_if, tx_dst,
+					    CMDU_CLIENT_ASSOC_CTRL_REQ, amid, tlvs, off);
+		else
+			rc = r;
+	}
+	return rc;
+}
+
+int i1905_send_client_acl_ctrl(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
+			       const uint8_t sta_mac[6], bool block)
+{
+	return i1905_send_client_acl_ctrl_ex(ctx, dst_al_mac, sta_mac, block,
+					     block ? 3600U : 0U);
+}
+
+/* CMDU 0x8014 Client Steering Request (WFA Multi-AP §17.1.25: TLV 0x9B only) */
+int i1905_send_client_steering_req(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
+				   const uint8_t cur_bssid[6], const uint8_t sta_mac[6],
+				   const uint8_t target_bssid[6],
+				   uint8_t target_opclass, uint8_t target_channel)
+{
+	uint8_t tlvs[160], body[32];
+	const struct i1905_peer *peer = NULL;
+	const uint8_t *tx_dst = dst_al_mac;
+	const uint8_t *src_bssid = (cur_bssid && !is_zero_mac(cur_bssid)) ? cur_bssid : NULL;
+	bool has_target = (target_bssid && !is_zero_mac(target_bssid));
+	int tx_if = ctx->default_ifindex;
+	size_t off = 0;
+
+	if (!ctx || !dst_al_mac || !sta_mac)
+		return -EINVAL;
+
+	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
+		if (ctx->peers[i].used && memcmp(ctx->peers[i].al_mac, dst_al_mac, 6) == 0) {
+			peer = &ctx->peers[i];
+			tx_dst = peer->src_mac;
+			if (peer->rx_ifindex > 0)
+				tx_if = peer->rx_ifindex;
+			if (!src_bssid) {
+				for (uint8_t s = 0; s < peer->sta_count; s++) {
+					if (memcmp(peer->sta_macs[s], sta_mac, 6) == 0 &&
+					    !is_zero_mac(peer->sta_bssid[s])) {
+						src_bssid = peer->sta_bssid[s];
+						break;
+					}
+				}
+				if (!src_bssid && peer->bssid_count > 0)
+					src_bssid = peer->bssids[0];
+			}
+			break;
+		}
+	}
+	if (peer && peer->is_tplink_ez && peer->tp_pw_ready && has_target)
+		return i1905_send_tplink_steer(ctx, dst_al_mac, sta_mac, target_bssid);
+
 	if (!src_bssid)
 		src_bssid = dst_al_mac;
-	if (target_opclass == 0)
+	if (has_target && target_opclass == 0)
 		target_opclass = (target_channel > 14U) ?
 				 (target_channel >= 149U ? 125U : 115U) : 81U;
 
-	/*
-	 * Steering Request TLV (0x9B):
-	 *   [0..5]   Current BSSID (6B)
-	 *   [6]      Request Mode: bit7=Mandate(1), bit6=BTM Disassoc Imminent(1), bit5=Abridged(1) -> 0xE0
-	 *   [7..8]   Steering Opportunity Window (0)
-	 *   [9..10]  BTM Disassociation Timer (100 TUs)
-	 *   [11]     STA List Count = 1
-	 *   [12..17] STA MAC (6B)
-	 *   [18]     Target BSSID List Count = 1
-	 *   [19..24] Target BSSID (6B)
-	 *   [25]     Target BSS Operating Class
-	 *   [26]     Target BSS Channel Number
-	 */
-	memcpy(body, src_bssid, 6);
-	body[6] = 0xE0U;
-	wr_be16(body + 7, 0U);
-	wr_be16(body + 9, 100U);
+	memcpy(body, src_bssid, 6U);
+	/* WFA §17.2.29: bit7=Mandate, bit6=DisassocImminent (only if roam_force), bit5=Abridged */
+	body[6] = has_target ? (ctx->roam_force ? 0xE0U : 0xA0U) : (ctx->roam_force ? 0x40U : 0x00U);
+	wr_be16(body + 7U, has_target ? 0U : 60U);
+	wr_be16(body + 9U, ctx->roam_force ? 100U : 0U);
 	body[11] = 1U;
-	memcpy(body + 12, sta_mac, 6);
-	body[18] = 1U;
-	memcpy(body + 19, target_bssid, 6);
-	body[25] = target_opclass;
-	body[26] = target_channel;
+	memcpy(body + 12U, sta_mac, 6U);
+	if (has_target) {
+		body[18] = 1U;
+		memcpy(body + 19U, target_bssid, 6U);
+		body[25] = target_opclass;
+		body[26] = target_channel;
+	} else {
+		body[18] = 0U;
+	}
 
-	if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_STEERING_REQUEST, body, 27U))
+	if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_STEERING_REQUEST,
+		     body, has_target ? 27U : 19U))
 		return -ENOSPC;
-	return send_cmdu_tlvs(ctx, tx_if, tx_dst,
-			      CMDU_CLIENT_STEERING_REQ, alloc_mid(ctx), false, tlvs, off);
+	uint16_t smid = alloc_mid(ctx);
+	ctx->last_steer_mid = smid;
+	ctx->steer_tx_cnt++;
+	int rc = send_cmdu_peer_auto(ctx, peer, tx_if, tx_dst,
+				     CMDU_CLIENT_STEERING_REQ, smid,
+				     tlvs, sizeof(tlvs), off);
+	if (rc == 0)
+		queue_reliable_cmdu(ctx, peer, tx_if, tx_dst,
+				    CMDU_CLIENT_STEERING_REQ, smid, tlvs, off);
+	return rc;
 }
 
-/* ZTE OEM 00:19:C6 Remote Reboot (MsgClass=0x07, Sub-TLV=0x21, len=7) (D-046) */
+/* ZTE OEM 00:19:C6 Remote Reboot (MsgClass=0x07, Sub-TLV=0x20, len=7, DEF-12 fix) */
 int i1905_send_zte_node_reboot(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6])
 {
 	uint8_t tlvs[64], zpay[16];
@@ -2989,7 +4071,7 @@ int i1905_send_zte_node_reboot(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6
 	ctx->zte_tunnel_seq = (uint8_t)((ctx->zte_tunnel_seq + 1U) & 7U);
 	memcpy(zpay, ZTE_1905_OUI, 3);
 	zpay[3] = 0x02; zpay[4] = ctx->zte_tunnel_seq; zpay[5] = 0x07;
-	zpay[6] = 0x21; wr_be16(zpay + 7, 7);
+	zpay[6] = 0x20U; wr_be16(zpay + 7, 7);
 	memcpy(zpay + 9, dst_al_mac, 6);
 	zpay[15] = 0x01;
 
@@ -3001,7 +4083,7 @@ int i1905_send_zte_node_reboot(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6
 			      CMDU_VENDOR_SPECIFIC, alloc_mid(ctx), false, tlvs, off);
 }
 
-/* ZTE OEM 00:19:C6 Panel LED Light On/Off (MsgClass=0x07, Sub-TLV=0x20, len=7) (D-046) */
+/* ZTE OEM 00:19:C6 Panel LED Light On/Off (MsgClass=0x07, Sub-TLV=0x21, len=7, DEF-12 fix) */
 int i1905_send_zte_node_light(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6], bool on)
 {
 	uint8_t tlvs[64], zpay[16];
@@ -3022,7 +4104,7 @@ int i1905_send_zte_node_light(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6]
 	ctx->zte_tunnel_seq = (uint8_t)((ctx->zte_tunnel_seq + 1U) & 7U);
 	memcpy(zpay, ZTE_1905_OUI, 3);
 	zpay[3] = 0x02; zpay[4] = ctx->zte_tunnel_seq; zpay[5] = 0x07;
-	zpay[6] = 0x20; wr_be16(zpay + 7, 7);
+	zpay[6] = 0x21U; wr_be16(zpay + 7, 7);
 	memcpy(zpay + 9, dst_al_mac, 6);
 	zpay[15] = on ? 0x01U : 0x00U;
 
@@ -3030,8 +4112,253 @@ int i1905_send_zte_node_light(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6]
 	    !tlv_put(tlvs, sizeof(tlvs), &off, TLV_VENDOR_SPECIFIC, zpay, 16))
 		return -ENOSPC;
 
-	return send_cmdu_tlvs(ctx, tx_if, tx_dst,
-			      CMDU_VENDOR_SPECIFIC, alloc_mid(ctx), false, tlvs, off);
+	int rc = send_cmdu_tlvs(ctx, tx_if, tx_dst,
+				CMDU_VENDOR_SPECIFIC, alloc_mid(ctx), false, tlvs, off);
+	/* PH-05: Immediately trigger 0x000D -> 0x000E (sub 0x21) authoritative LED readback */
+	(void)send_cmdu_tlvs(ctx, tx_if, tx_dst,
+			     CMDU_HIGHER_LAYER_QUERY, alloc_mid(ctx), false, NULL, 0U);
+	return rc;
+}
+
+/* TP-Link EasyMesh TPDS sub=0x6A LED On/Off & Remote Reboot */
+int i1905_send_tplink_led(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6], bool on)
+{
+	struct i1905_peer *peer = NULL;
+	char json[192];
+	const char *rid;
+
+	if (!ctx || !dst_al_mac)
+		return -EINVAL;
+	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
+		if (ctx->peers[i].used && memcmp(ctx->peers[i].al_mac, dst_al_mac, 6) == 0) {
+			peer = &ctx->peers[i];
+			break;
+		}
+	}
+	if (!peer || !peer->is_tplink_ez || !peer->tp_pw_ready)
+		return -ENOTCONN;
+
+	/* PH-02: Invalidate stale tp_led_json so UI never snaps back for 20s */
+	peer->light_state = on ? 1 : 0;
+	peer->tp_led_json[0] = '\0';
+	peer->tp_poll_step = 1U;
+	if (peer->tp_led_caps == 1U) {
+		rid = on ? "led_on_1" : "led_off_1";
+		snprintf(json, sizeof(json),
+			 "{\"method\":\"set\",\"led\":{\"config\":{\"mesh_led_enable\":%d}}}",
+			 on ? 1 : 0);
+	} else {
+		rid = on ? "led_on" : "led_off";
+		snprintf(json, sizeof(json),
+			 "{\"method\":\"set\",\"led\":{\"config\":{\"mesh_led_enable\":%d,\"sys_led_enable\":\"%s\"}}}",
+			 on ? 1 : 0, on ? "on" : "off");
+	}
+	tp_send_passthrough_ds(ctx, peer->rx_ifindex > 0 ? peer->rx_ifindex : ctx->default_ifindex,
+			       peer->src_mac, rid, json);
+	return 0;
+}
+
+int i1905_send_tplink_txpower(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
+			      uint8_t band, uint8_t level)
+{
+	struct i1905_peer *peer = NULL;
+	const char *bname;
+	char rid[16], json[128];
+
+	if (!ctx || !dst_al_mac || band > 1U || level > 2U)
+		return -EINVAL;
+	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
+		if (ctx->peers[i].used && memcmp(ctx->peers[i].al_mac, dst_al_mac, 6) == 0) {
+			peer = &ctx->peers[i];
+			break;
+		}
+	}
+	if (!peer || !peer->is_tplink_ez || !peer->tp_pw_ready)
+		return -ENOTCONN;
+
+	bname = (band == 0U) ? "wlan_host_2g" : "wlan_host_5g";
+	snprintf(rid, sizeof(rid), "pwr_%s_%u", (band == 0U) ? "2g" : "5g", (unsigned int)level);
+	snprintf(json, sizeof(json),
+		 "{\"method\":\"set\",\"wireless\":{\"%s\":{\"power\":\"%u\"}}}",
+		 bname, (unsigned int)level);
+	tp_send_passthrough_ds(ctx, peer->rx_ifindex > 0 ? peer->rx_ifindex : ctx->default_ifindex,
+			       peer->src_mac, rid, json);
+	return 0;
+}
+
+int i1905_send_tplink_radio_cfg(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
+				uint8_t band, int channel, int bw_code)
+{
+	struct i1905_peer *peer = NULL;
+	const char *bname;
+	char rid[16], fields[96], json[192];
+	size_t foff = 0;
+
+	if (!ctx || !dst_al_mac || band > 1U)
+		return -EINVAL;
+	if (channel < -1 || channel > 196 || bw_code < -1 || bw_code > 5)
+		return -EINVAL;
+	if (channel < 0 && bw_code < 0)
+		return 0;
+
+	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
+		if (ctx->peers[i].used && memcmp(ctx->peers[i].al_mac, dst_al_mac, 6) == 0) {
+			peer = &ctx->peers[i];
+			break;
+		}
+	}
+	if (!peer || !peer->is_tplink_ez || !peer->tp_pw_ready)
+		return -ENOTCONN;
+
+	if (channel >= 0) {
+		int n = snprintf(fields + foff, sizeof(fields) - foff,
+				 "\"channel\":\"%d\"", channel);
+		if (n > 0 && (size_t)n < sizeof(fields) - foff)
+			foff += (size_t)n;
+	}
+	if (bw_code >= 0) {
+		int n = snprintf(fields + foff, sizeof(fields) - foff,
+				 "%s\"bandwidth\":\"%d\"",
+				 (foff > 0) ? "," : "", bw_code);
+		if (n > 0 && (size_t)n < sizeof(fields) - foff)
+			foff += (size_t)n;
+	}
+	if (foff == 0)
+		return 0;
+
+	bname = (band == 0U) ? "wlan_host_2g" : "wlan_host_5g";
+	snprintf(rid, sizeof(rid), "rcfg_%s", (band == 0U) ? "2g" : "5g");
+	snprintf(json, sizeof(json),
+		 "{\"method\":\"set\",\"wireless\":{\"%s\":{%s}}}",
+		 bname, fields);
+	tp_send_passthrough_ds(ctx, peer->rx_ifindex > 0 ? peer->rx_ifindex : ctx->default_ifindex,
+			       peer->src_mac, rid, json);
+	return 0;
+}
+
+int i1905_send_tplink_wireless_config(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6])
+{
+	struct i1905_peer *peer = NULL;
+
+	if (!ctx || !dst_al_mac)
+		return -EINVAL;
+	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
+		if (ctx->peers[i].used && memcmp(ctx->peers[i].al_mac, dst_al_mac, 6) == 0) {
+			peer = &ctx->peers[i];
+			break;
+		}
+	}
+	if (!peer || !peer->is_tplink_ez || !peer->tp_pw_ready)
+		return -ENOTCONN;
+	peer->tp_wlan_sync_tries = 0;
+	peer->tp_wlan_sync_mono = 0;
+	return tp_send_wireless_config_peer(ctx, peer, false, false);
+}
+
+int i1905_send_tplink_reboot(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6])
+{
+	const struct i1905_peer *peer = NULL;
+
+	if (!ctx || !dst_al_mac)
+		return -EINVAL;
+	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
+		if (ctx->peers[i].used && memcmp(ctx->peers[i].al_mac, dst_al_mac, 6) == 0) {
+			peer = &ctx->peers[i];
+			break;
+		}
+	}
+	if (!peer || !peer->is_tplink_ez || !peer->tp_pw_ready)
+		return -ENOTCONN;
+
+	tp_send_passthrough_ds(ctx, peer->rx_ifindex > 0 ? peer->rx_ifindex : ctx->default_ifindex,
+			       peer->src_mac, "reboot",
+			       "{\"method\":\"do\",\"system\":{\"reboot\":null}}");
+	return 0;
+}
+
+/* TP-Link EasyMesh native remote BTM steer: encrypted sub=0x4A (steer_on_aps_request) */
+int i1905_send_tplink_steer(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
+			    const uint8_t sta_mac[6], const uint8_t target_bssid[6])
+{
+	const struct i1905_peer *peer = NULL;
+	uint8_t val[22], pay[48], inner[192];
+	size_t poff = 0, ioff = 0;
+	int out_if;
+
+	if (!ctx || !dst_al_mac || !sta_mac || !target_bssid || is_zero_mac(target_bssid))
+		return -EINVAL;
+	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
+		if (ctx->peers[i].used && memcmp(ctx->peers[i].al_mac, dst_al_mac, 6) == 0) {
+			peer = &ctx->peers[i];
+			break;
+		}
+	}
+	if (!peer || !peer->is_tplink_ez || !peer->tp_pw_ready)
+		return -ENOTCONN;
+
+	memcpy(val, ctx->al_mac, 6U);
+	memcpy(val + 6U, sta_mac, 6U);
+	wr_be32(val + 12U, 0U);
+	memcpy(val + 16U, target_bssid, 6U);
+
+	pay[0] = 0x01U;
+	wr_be16(pay + 1U, (uint16_t)sizeof(val));
+	memcpy(pay + 3U, val, sizeof(val));
+	poff = 3U + sizeof(val);
+	pay[poff++] = 0x00U;
+	pay[poff++] = 0x00U;
+	pay[poff++] = 0x00U;
+
+	if (!tlv_put_tplink_sub(inner, sizeof(inner), &ioff, 0x4AU, pay, (uint16_t)poff) ||
+	    !tlv_put_tplink_common_tail(ctx, inner, sizeof(inner), &ioff))
+		return -ENOSPC;
+
+	out_if = (peer->rx_ifindex > 0) ? peer->rx_ifindex : ctx->default_ifindex;
+	ctx->steer_tx_cnt++;
+	return tp_send_encrypted_cmdu(ctx, out_if, peer->src_mac,
+				      CMDU_VENDOR_SPECIFIC, alloc_mid(ctx),
+				      false, 0x4AU, inner, ioff);
+}
+
+/* TP-Link EasyMesh native STA auth-reject / abort: encrypted sub=0x49 */
+int i1905_send_tplink_authrej(struct i1905_ctx *ctx, const uint8_t dst_al_mac[6],
+			      const uint8_t sta_mac[6], bool block)
+{
+	const struct i1905_peer *peer = NULL;
+	uint8_t val[12], pay[32], inner[192];
+	size_t poff = 0, ioff = 0;
+	int out_if;
+
+	if (!ctx || !dst_al_mac || !sta_mac)
+		return -EINVAL;
+	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
+		if (ctx->peers[i].used && memcmp(ctx->peers[i].al_mac, dst_al_mac, 6) == 0) {
+			peer = &ctx->peers[i];
+			break;
+		}
+	}
+	if (!peer || !peer->is_tplink_ez || !peer->tp_pw_ready)
+		return -ENOTCONN;
+
+	memcpy(val, ctx->al_mac, 6U);
+	memcpy(val + 6U, sta_mac, 6U);
+
+	pay[0] = block ? 0x01U : 0x02U;
+	wr_be16(pay + 1U, (uint16_t)sizeof(val));
+	memcpy(pay + 3U, val, sizeof(val));
+	poff = 3U + sizeof(val);
+	pay[poff++] = 0x00U;
+	pay[poff++] = 0x00U;
+	pay[poff++] = 0x00U;
+
+	if (!tlv_put_tplink_sub(inner, sizeof(inner), &ioff, 0x49U, pay, (uint16_t)poff) ||
+	    !tlv_put_tplink_common_tail(ctx, inner, sizeof(inner), &ioff))
+		return -ENOSPC;
+
+	out_if = (peer->rx_ifindex > 0) ? peer->rx_ifindex : ctx->default_ifindex;
+	return tp_send_encrypted_cmdu(ctx, out_if, peer->src_mac,
+				      CMDU_VENDOR_SPECIFIC, alloc_mid(ctx),
+				      false, 0x49U, inner, ioff);
 }
 
 /* ZTE OEM 00:19:C6 Wi-Fi 7 MLO Tunnel Notification (02 00 fe) (D-044) */
@@ -3074,11 +4401,13 @@ int i1905_forget_peer(struct i1905_ctx *ctx, const uint8_t al_mac[6])
 {
 	if (!ctx || !al_mac)
 		return -EINVAL;
+	clear_peer_pending_acks(ctx, al_mac, NULL);
 	for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
 		if (!ctx->peers[i].used)
 			continue;
 		if (memcmp(ctx->peers[i].al_mac, al_mac, 6) == 0 ||
 		    memcmp(ctx->peers[i].src_mac, al_mac, 6) == 0) {
+			clear_peer_pending_acks(ctx, ctx->peers[i].al_mac, ctx->peers[i].src_mac);
 			memset(&ctx->peers[i], 0, sizeof(ctx->peers[i]));
 		}
 	}
@@ -3099,6 +4428,15 @@ int i1905_forget_peer(struct i1905_ctx *ctx, const uint8_t al_mac[6])
 static void send_1905_ack(struct i1905_ctx *ctx, int rx_ifindex,
 			  const uint8_t dst_mac[6], uint16_t rx_mid)
 {
+	uint8_t tlvs[96];
+	const struct i1905_peer *peer = find_peer_by_src_or_al(ctx, dst_mac);
+
+	if (peer && peer->is_tplink_ez && peer->tp_pw_ready) {
+		(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, dst_mac,
+					  CMDU_1905_ACK, rx_mid,
+					  tlvs, sizeof(tlvs), 0U);
+		return;
+	}
 	(void)send_cmdu_tlvs(ctx, rx_ifindex, dst_mac, CMDU_1905_ACK,
 			     rx_mid, false, NULL, 0);
 }
@@ -3129,18 +4467,27 @@ static void send_higher_layer_resp(struct i1905_ctx *ctx,
 	(void)tlv_put(tlvs, sizeof(tlvs), &off, TLV_DEVICE_IDENTIFICATION, dev_id, 192);
 	(void)tlv_put(tlvs, sizeof(tlvs), &off, TLV_IPV4, ipv4_tlv, 17);
 
-	/* ZTE OEM CurHop = 2 sub-TLV 0x43 (D-039, omitted for known third-party vendors) */
-	if (ctx->is_controller && ctx->proto_mode != PROTO_MODE_EASYMESH_STD &&
-	    !peer_is_known_non_zte(peer)) {
-		memcpy(zhop, ZTE_1905_OUI, 3);
-		zhop[3] = 0x02; zhop[4] = 0x00; zhop[5] = 0x00;
-		zhop[6] = 0x43; wr_be16(zhop + 7, 4);
-		wr_be32(zhop + 9, 2U);
-		(void)tlv_put(tlvs, sizeof(tlvs), &off, TLV_VENDOR_SPECIFIC, zhop, 13);
+	/* ZTE OEM CurHop = 2 sub-TLV 0x43 (Controller) or LED state sub-TLV 0x21 (Slave) */
+	if (peer_wants_zte_oem_ext(ctx, peer)) {
+		if (ctx->is_controller) {
+			memcpy(zhop, ZTE_1905_OUI, 3);
+			zhop[3] = 0x02; zhop[4] = 0x00; zhop[5] = 0x00;
+			zhop[6] = 0x43; wr_be16(zhop + 7, 4);
+			wr_be32(zhop + 9, 2U);
+			(void)tlv_put(tlvs, sizeof(tlvs), &off, TLV_VENDOR_SPECIFIC, zhop, 13);
+		} else {
+			memcpy(zhop, ZTE_1905_OUI, 3);
+			zhop[3] = 0x02; zhop[4] = 0x00; zhop[5] = 0x07;
+			zhop[6] = 0x21U; wr_be16(zhop + 7, 7U);
+			memcpy(zhop + 9, ctx->al_mac, 6U);
+			zhop[15] = ctx->local_led_on ? 0x01U : 0x00U;
+			(void)tlv_put(tlvs, sizeof(tlvs), &off, TLV_VENDOR_SPECIFIC, zhop, 16U);
+		}
 	}
 
-	(void)send_cmdu_tlvs(ctx, rx_ifindex, dst_mac, CMDU_HIGHER_LAYER_RESPONSE,
-			     rx_mid, false, tlvs, off);
+	(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, dst_mac,
+				  CMDU_HIGHER_LAYER_RESPONSE, rx_mid,
+				  tlvs, sizeof(tlvs), off);
 }
 
 static bool ipv4_same_slash24(const uint8_t a[4], const uint8_t b[4])
@@ -3236,6 +4583,37 @@ static uint16_t compute_dedup_mtype(uint16_t mtype, const uint8_t *tlvs, size_t 
 	return mtype;
 }
 
+static bool cmdu_needs_1905_ack(uint16_t mtype)
+{
+	switch (mtype) {
+	case CMDU_MULTIAP_POLICY_CFG_REQ:
+	case CMDU_CHAN_PREF_REPORT:
+	case CMDU_OPERATING_CHANNEL_REPORT:
+	case CMDU_UNASSOC_STA_LINK_METRICS_RSP:
+	case CMDU_BEACON_METRICS_RESPONSE:
+	case CMDU_COMBINED_INFRA_METRICS:
+	case CMDU_CLIENT_STEERING_REQ:
+	case CMDU_CLIENT_STEERING_BTM_REPORT:
+	case CMDU_CLIENT_ASSOC_CTRL_REQ:
+	case CMDU_STEERING_COMPLETED:
+	case CMDU_HIGHER_LAYER_DATA:
+	case CMDU_BACKHAUL_STEERING_RESP:
+	case CMDU_CHANNEL_SCAN_REPORT:
+	case CMDU_CAC_REQUEST:
+	case CMDU_CAC_TERMINATION:
+	case CMDU_CLIENT_DISASSOC_STATS:
+	case CMDU_SERVICE_PRIORITIZATION_REQ:
+	case CMDU_ERROR_RESPONSE:
+	case CMDU_ASSOC_STATUS_NOTIFY:
+	case CMDU_TUNNELED:
+	case CMDU_BH_STA_CAP_REPORT:
+	case 0x8033U:
+		return true;
+	default:
+		return false;
+	}
+}
+
 static bool cmdu_check_and_record_dedup(struct i1905_ctx *ctx,
 					const uint8_t src_mac[6],
 					uint16_t dedup_mtype, uint16_t mid,
@@ -3257,6 +4635,22 @@ static bool cmdu_check_and_record_dedup(struct i1905_ctx *ctx,
 }
 
 /* Parse TLV 0x96 Associated STA Link Metrics inside CMDU 0x800C / 0x800E (S1-PRE-09) */
+static uint16_t norm_1905_rate_mbps(uint32_t raw)
+{
+	/*
+	 * WFA Multi-AP §17.2.24 specifies Kbps (e.g. 2402000 for 2402 Mbps), while
+	 * several OEM agents emit Mbps directly (e.g. 2402). Convert >100000 as Kbps,
+	 * and reject impossible Wi-Fi PHY values (>11520 Mbps, 4x4 EHT320 max).
+	 */
+	if (raw == 0U || raw == 0xFFFFFFFFU)
+		return 0U;
+	if (raw > 100000U) {
+		uint32_t mbps = (raw + 500U) / 1000U;
+		return (mbps <= 11520U) ? (uint16_t)mbps : 0U;
+	}
+	return (raw <= 11520U) ? (uint16_t)raw : 0U;
+}
+
 static void parse_sta_link_metrics_tlvs(struct i1905_peer *peer,
 					const uint8_t *tlvs, size_t tlvs_len)
 {
@@ -3271,18 +4665,60 @@ static void parse_sta_link_metrics_tlvs(struct i1905_peer *peer,
 			break;
 		const uint8_t *v = tlvs + p + 3U;
 		if (t == TLV_MAP_ASSOC_STA_LINK_METRICS && l >= 7U) {
-			const uint8_t *sta_mac = v;
-			uint8_t nbss = v[6];
-			if (nbss >= 1U && 7U + 19U <= l) {
-				uint32_t dl_mbps = rd_be32(v + 7U + 10U);
-				uint32_t ul_mbps = rd_be32(v + 7U + 14U);
-				uint8_t rcpi = v[7U + 18U];
-				int rssi = ((int)rcpi / 2) - 110;
-				if (rssi < -105) rssi = -105;
-				if (rssi > -15)  rssi = -15;
-				uint16_t tx_m = (dl_mbps > 65000U) ? 65000U : (uint16_t)dl_mbps;
-				uint16_t rx_m = (ul_mbps > 65000U) ? 65000U : (uint16_t)ul_mbps;
-				peer_update_sta_metric(peer, sta_mac, (int8_t)rssi, rx_m, tx_m);
+			/*
+			 * Standard WFA emits one TLV 0x96 per STA; TP-Link packs multiple
+			 * consecutive [6B STA][1B nbss][nbss * 19B] entries inside one TLV 0x96.
+			 */
+			size_t off = 0;
+			while (off + 7U <= l) {
+				const uint8_t *sta_mac = v + off;
+				uint8_t nbss = v[off + 6U];
+				size_t rec_len = 7U + (size_t)nbss * 19U;
+				if (nbss == 0U || off + rec_len > l)
+					break;
+				const uint8_t *b0 = v + off + 7U;
+				uint32_t dl_raw = rd_be32(b0 + 10U);
+				uint32_t ul_raw = rd_be32(b0 + 14U);
+				uint8_t rcpi = b0[18U];
+				uint16_t dl_m = norm_1905_rate_mbps(dl_raw);
+				uint16_t ul_m = norm_1905_rate_mbps(ul_raw);
+				int8_t rssi_dbm = 0;
+
+				/*
+				 * Live two-point physical verification on TP-Link TL-7DR6430 proves:
+				 * 1. ul_raw carries exact negotiated PHY Mbps (e.g. 2402/2162/1921/1729).
+				 * 2. b0[18] (rcpi) is corrupted as (hosts_info.online_host.rssi + 110) * 2 mod 256.
+				 * 3. dl_raw (b0[10..13]) holds 00 00 <frac> <int8_dbm> — a little-endian
+				 *    signed Q8.8 AP-side uplink RSSI in dBm (e.g. 00 00 c8 d5 -> -42.22 dBm,
+				 *    tracking +21 dB lockstep when LittleAir moved from -47 to -28 dBm).
+				 * Report symmetrical PHY Mbps (rx=ul_m, tx=ul_m) and decode Q8.8 RSSI.
+				 */
+				if (peer->is_tplink_ez) {
+					dl_m = ul_m;
+					rssi_dbm = 0;
+					if (b0[10] == 0x00U && b0[11] == 0x00U &&
+					    dl_raw != ul_raw &&
+					    b0[13] >= 0x97U && b0[13] <= 0xF1U) {
+						int16_t q88 = (int16_t)((uint16_t)b0[12] |
+									((uint16_t)b0[13] << 8));
+						int rssi = (q88 >= 0 ? (q88 + 128) : (q88 - 128)) / 256;
+						if (rssi >= -105 && rssi <= -15)
+							rssi_dbm = (int8_t)rssi;
+					}
+				} else {
+					if (dl_m == 0U && ul_m > 0U)
+						dl_m = ul_m;
+					else if (ul_m == 0U && dl_m > 0U)
+						ul_m = dl_m;
+					if (rcpi >= 1U && rcpi <= 220U) {
+						int rssi = ((int)rcpi / 2) - 110;
+						if (rssi < -105) rssi = -105;
+						if (rssi > -15)  rssi = -15;
+						rssi_dbm = (int8_t)rssi;
+					}
+				}
+				peer_update_sta_metric(peer, sta_mac, rssi_dbm, ul_m, dl_m);
+				off += rec_len;
 			}
 		}
 		p += 3U + l;
@@ -3301,9 +4737,64 @@ static void tp_ensure_keys(struct i1905_ctx *ctx)
 		memset(ctx->tp_mcast_key, 0xA5U, 16U);
 	ctx->tp_ucast_key[0] |= 0x01U; /* guarantee non-zero */
 	ctx->tp_mcast_key[0] |= 0x02U;
-	ctx->tp_ucast_pn = 0;
-	ctx->tp_mcast_pn = 0;
+	/*
+	 * TP-Link dms Refresh PN (0x6bc684) rejects any PN <= RE's stored_pn via
+	 * signed 64-bit LE cmp_pn_bytes. Seed from wall-clock (sec << 20, < 2^52)
+	 * so CAP restarts and keep-settings sysupgrades are strictly monotonic.
+	 */
+	struct timespec ts;
+	uint64_t base_pn = (1ULL << 52);
+	if (clock_gettime(CLOCK_REALTIME, &ts) == 0 && ts.tv_sec > 1700000000LL)
+		base_pn = ((uint64_t)ts.tv_sec) << 20;
+	ctx->tp_ucast_pn = base_pn;
+	ctx->tp_mcast_pn = base_pn;
 	ctx->tp_keys_ready = true;
+}
+
+static const char *tp_pick_token_seed(const struct i1905_ctx *ctx, uint8_t idx)
+{
+	const char *pool[8];
+	uint8_t n = 0;
+
+	if (!ctx)
+		return "ZWRT";
+	for (uint8_t i = 0; i < ctx->tp_token_cand_cnt && i < 6U && n < 8U; i++) {
+		if (ctx->tp_token_cands[i][0] != '\0')
+			pool[n++] = ctx->tp_token_cands[i];
+	}
+	if (n == 0U) {
+		if (ctx->tp_token_ssid[0] != '\0')
+			pool[n++] = ctx->tp_token_ssid;
+		for (uint8_t bi = 0; bi < ctx->bss_count && bi < I1905_MAX_BSS_SLOTS && n < 7U; bi++) {
+			if (ctx->bss[bi].enabled && !ctx->bss[bi].is_backhaul &&
+			    ctx->bss[bi].ssid[0] != '\0') {
+				bool dup = false;
+				for (uint8_t k = 0; k < n; k++) {
+					if (strcmp(pool[k], ctx->bss[bi].ssid) == 0) {
+						dup = true;
+						break;
+					}
+				}
+				if (!dup)
+					pool[n++] = ctx->bss[bi].ssid;
+				break;
+			}
+		}
+		if (n < 8U) {
+			bool has_zwrt = false;
+			for (uint8_t k = 0; k < n; k++) {
+				if (strcmp(pool[k], "ZWRT") == 0) {
+					has_zwrt = true;
+					break;
+				}
+			}
+			if (!has_zwrt)
+				pool[n++] = "ZWRT";
+		}
+	}
+	if (n == 0U)
+		return "ZWRT";
+	return pool[idx % n];
 }
 
 static void tp_wr_le64(uint8_t out[8], uint64_t v)
@@ -3469,13 +4960,13 @@ static void tp_send_passthrough_ds(struct i1905_ctx *ctx, int ifindex,
 				   const uint8_t dst_mac[6],
 				   const char *req_id, const char *json)
 {
-	uint8_t pay[512], inner[640];
+	uint8_t pay[1152], inner[1280];
 	size_t poff = 0, ioff = 0;
 	uint8_t dir = 0x00U;
 	size_t id_len = strlen(req_id);
 	size_t j_len = strlen(json) + 1U; /* include NUL for jsonObjectFromString */
 
-	if (id_len == 0U || id_len > 31U || j_len > 440U)
+	if (id_len == 0U || id_len > 31U || j_len > 1080U)
 		return;
 	if (!tp_sub_tlv_put(pay, sizeof(pay), &poff, 0x02U, req_id, (uint16_t)id_len) ||
 	    !tp_sub_tlv_put(pay, sizeof(pay), &poff, 0x03U, &dir, 1U) ||
@@ -3491,6 +4982,142 @@ static void tp_send_passthrough_ds(struct i1905_ctx *ctx, int ifindex,
 		(void)tp_send_encrypted_cmdu(ctx, ifindex, dst_mac,
 					     CMDU_VENDOR_SPECIFIC, alloc_mid(ctx),
 					     false, 0x6AU, inner, ioff);
+}
+
+static void tp_send_wlan_get(struct i1905_ctx *ctx, int ifindex,
+			     const struct i1905_peer *peer)
+{
+	if (!ctx || !peer)
+		return;
+	if (peer->tp_wlan_no_bs) {
+		tp_send_passthrough_ds(ctx, ifindex, peer->src_mac, "wlan_get_2",
+			"{\"method\":\"get\",\"wireless\":{\"name\":[\"wlan_host_2g\",\"wlan_host_5g\"]}}");
+	} else {
+		tp_send_passthrough_ds(ctx, ifindex, peer->src_mac, "wlan_get",
+			"{\"method\":\"get\",\"wireless\":{\"name\":[\"wlan_bs\",\"wlan_host_2g\",\"wlan_host_5g\"]}}");
+	}
+}
+
+static int tp_send_wireless_config_peer(struct i1905_ctx *ctx,
+					struct i1905_peer *peer,
+					bool compat_psk, bool bands_only)
+{
+	char json[1080];
+	int jn, out_if;
+	const char *rid;
+
+	if (!ctx || !peer || !peer->is_tplink_ez || !peer->tp_pw_ready)
+		return -ENOTCONN;
+	jn = tp_build_wireless_json(ctx, false, compat_psk, bands_only,
+				    json, sizeof(json));
+	if (jn <= 0 || (size_t)jn >= sizeof(json)) {
+		zm_memzero_explicit(json, sizeof(json));
+		return -ENOSPC;
+	}
+	out_if = (peer->rx_ifindex > 0) ? peer->rx_ifindex : ctx->default_ifindex;
+	rid = compat_psk ? "wlan_set_c" : (bands_only ? "wlan_set_2" : "wlan_set");
+	tp_send_passthrough_ds(ctx, out_if, peer->src_mac, rid, json);
+	zm_memzero_explicit(json, sizeof(json));
+	return 0;
+}
+
+static bool extract_json_subobj_str(const char *jstr, const char *sec_quoted,
+				    const char *key_quoted, char *out, size_t out_cap)
+{
+	const char *sec, *lb, *rb, *p;
+	size_t o = 0;
+
+	if (!jstr || !sec_quoted || !key_quoted || !out || out_cap == 0U)
+		return false;
+	sec = strstr(jstr, sec_quoted);
+	if (!sec)
+		return false;
+	lb = strchr(sec + strlen(sec_quoted), '{');
+	if (!lb)
+		return false;
+	rb = strchr(lb + 1, '}');
+	if (!rb)
+		return false;
+	p = strstr(lb + 1, key_quoted);
+	if (!p || p >= rb)
+		return false;
+	p += strlen(key_quoted);
+	while (p < rb && (*p == ' ' || *p == '\t' || *p == ':'))
+		p++;
+	if (p >= rb)
+		return false;
+	if (*p == '"') {
+		p++;
+		while (p < rb && *p != '"' && o + 1U < out_cap) {
+			if (*p == '\\' && p + 1 < rb)
+				p++;
+			out[o++] = *p++;
+		}
+	} else {
+		while (p < rb && *p != ',' && *p != '}' && *p != ' ' && o + 1U < out_cap)
+			out[o++] = *p++;
+	}
+	out[o] = '\0';
+	return true;
+}
+
+static bool tp_band_json_matches(const char *jstr, const char *sec_quoted,
+				 const struct i1905_bss_cfg *bss)
+{
+	char val[72];
+
+	if (!extract_json_subobj_str(jstr, sec_quoted, "\"enable\"", val, sizeof(val)))
+		return true; /* section absent: cannot assert mismatch */
+	if (!bss || !bss->enabled || bss->ssid[0] == '\0')
+		return (strcmp(val, "0") == 0);
+	if (strcmp(val, "1") != 0)
+		return false;
+	if (extract_json_subobj_str(jstr, sec_quoted, "\"ssid\"", val, sizeof(val)) &&
+	    strcmp(val, bss->ssid) != 0)
+		return false;
+	if (extract_json_subobj_str(jstr, sec_quoted, "\"ssidbrd\"", val, sizeof(val)) &&
+	    strcmp(val, bss->hidden ? "0" : "1") != 0)
+		return false;
+	bool want_enc = (bss->wsc_auth != 0x0001U && bss->key[0] != '\0');
+	if (extract_json_subobj_str(jstr, sec_quoted, "\"encryption\"", val, sizeof(val)) &&
+	    strcmp(val, want_enc ? "1" : "0") != 0)
+		return false;
+	if (want_enc &&
+	    extract_json_subobj_str(jstr, sec_quoted, "\"key\"", val, sizeof(val)) &&
+	    val[0] != '\0' && strcmp(val, bss->key) != 0)
+		return false;
+	return true;
+}
+
+static bool tp_wlan_drift_detected(const struct i1905_ctx *ctx,
+				   const struct i1905_peer *peer,
+				   bool *bs_ok_out)
+{
+	const struct i1905_bss_cfg *b2 = NULL;
+	const struct i1905_bss_cfg *b5 = NULL;
+	bool want_bs = false, bs_ok = true;
+	char val[32];
+
+	if (bs_ok_out)
+		*bs_ok_out = false;
+	if (!ctx || !peer || peer->tp_wlan_json[0] == '\0')
+		return false;
+	tp_select_host_bss(ctx, &b2, &b5, &want_bs);
+
+	if ((b2 || b5) &&
+	    extract_json_subobj_str(peer->tp_wlan_json, "\"wlan_bs\"", "\"bs_enable\"",
+				    val, sizeof(val))) {
+		bs_ok = (strcmp(val, want_bs ? "1" : "0") == 0);
+	}
+	if (bs_ok_out)
+		*bs_ok_out = bs_ok;
+	if (!bs_ok)
+		return true;
+	if (!tp_band_json_matches(peer->tp_wlan_json, "\"wlan_host_2g\"", b2))
+		return true;
+	if (!tp_band_json_matches(peer->tp_wlan_json, "\"wlan_host_5g\"", b5))
+		return true;
+	return false;
 }
 
 /* Register CAP AL MAC into RE's /mapd/topology_db via sub=0x6A so parse_cmdu_message calls netif_eth_set_bh() */
@@ -3683,6 +5310,162 @@ static bool tp_try_decrypt_cmdu(const struct i1905_ctx *ctx,
 	return true;
 }
 
+static void extract_json_str_val(const char *jstr, const char *key_quoted,
+				 char *out, size_t out_cap)
+{
+	const char *p;
+	size_t o = 0;
+
+	if (!jstr || !key_quoted || !out || out_cap == 0U)
+		return;
+	p = strstr(jstr, key_quoted);
+	if (!p)
+		return;
+	p += strlen(key_quoted);
+	while (*p == ' ' || *p == '\t' || *p == ':')
+		p++;
+	if (*p != '"')
+		return;
+	p++;
+	while (*p != '\0' && *p != '"' && o + 1U < out_cap) {
+		if (*p == '\\' && p[1] != '\0')
+			p++;
+		out[o++] = *p++;
+	}
+	if (o > 0U)
+		out[o] = '\0';
+}
+
+static uint16_t opclass_to_bw_mhz(uint8_t opcls)
+{
+	switch (opcls) {
+	case 129U: case 134U:
+		return 160U;
+	case 128U: case 130U: case 133U:
+		return 80U;
+	case 83U: case 84U: case 116U: case 117U: case 119U:
+	case 120U: case 122U: case 123U: case 126U: case 127U: case 132U:
+		return 40U;
+	default:
+		return 20U;
+	}
+}
+
+static int score_ie_chain_start(const uint8_t *buf, size_t len, size_t start)
+{
+	if (start + 2U > len)
+		return -1;
+	int score = 0, cnt = 0;
+	bool saw_ssid = false, saw_rates = false, saw_cap = false;
+	size_t i = start;
+
+	while (i + 2U <= len) {
+		uint8_t eid = buf[i];
+		uint8_t elen = buf[i + 1U];
+		if (i + 2U + elen > len) {
+			/* Allow a single truncated trailing IE (e.g. TP-Link 155B TLV 0x91 cap) */
+			if (cnt >= 3 && (eid == 255U || eid == 221U || eid == 191U || eid == 45U))
+				score += 2;
+			else
+				score -= 6;
+			break;
+		}
+		cnt++;
+		if (eid == 0U && elen <= 32U) { saw_ssid = true; score += 4; }
+		else if (eid == 1U && elen >= 1U && elen <= 16U) { saw_rates = true; score += 4; }
+		else if (eid == 48U && elen >= 18U) { score += 3; }
+		else if (eid == 45U && elen == 26U) { saw_cap = true; score += 5; }
+		else if (eid == 191U && elen == 12U) { saw_cap = true; score += 5; }
+		else if (eid == 255U && elen >= 2U) { saw_cap = true; score += 5; }
+		i += 2U + elen;
+	}
+	if (i == len && cnt >= 2)
+		score += 4;
+	if (!saw_ssid && !saw_rates && !saw_cap)
+		return -1;
+	return score;
+}
+
+static void parse_client_cap_ies(const uint8_t *buf, size_t len,
+				 uint8_t *gen_out, uint8_t *kv_out)
+{
+	static const size_t cands[] = { 4U, 10U, 0U };
+	size_t start = 0;
+	int best_score = -1;
+	uint8_t gen = 0, kv = 0;
+
+	/*
+	 * WFA Multi-AP §17.2.19 TLV 0x91 (after stripping the leading 1B Result Code)
+	 * carries the (Re)Association Request frame body: 4B AssocReq fixed header,
+	 * 10B ReAssocReq fixed header, or 0B when stripped. Apple STAs prepend a
+	 * Vendor IE (0xDD) before SSID (0x00), so score the entire IE chain instead
+	 * of assuming SSID is first.
+	 */
+	for (size_t ci = 0; ci < sizeof(cands) / sizeof(cands[0]); ci++) {
+		int sc = score_ie_chain_start(buf, len, cands[ci]);
+		if (sc > best_score) {
+			best_score = sc;
+			start = cands[ci];
+		}
+	}
+	if (best_score < 0)
+		start = (len > 4U) ? 4U : 0U;
+
+	for (size_t i = start; i + 2U <= len; ) {
+		uint8_t eid = buf[i];
+		uint8_t elen = buf[i + 1U];
+		if (i + 2U + elen > len) {
+			/* Recover truncated trailing Extension IE (255 + ext_id) before stopping */
+			if (eid == 255U && i + 3U <= len) {
+				uint8_t ext_id = buf[i + 2U];
+				if (ext_id == 35U && gen < 6U)
+					gen = 6U;
+				else if ((ext_id == 108U || ext_id == 107U) && gen < 7U)
+					gen = 7U;
+			}
+			break;
+		}
+		const uint8_t *ev = buf + i + 2U;
+		if (eid == 45U && elen >= 26U && gen < 4U) {
+			gen = 4U; /* HT -> Wi-Fi 4 */
+		} else if (eid == 191U && elen >= 12U && gen < 5U) {
+			gen = 5U; /* VHT -> Wi-Fi 5 */
+		} else if (eid == 255U && elen >= 2U) {
+			if (ev[0] == 35U && gen < 6U)
+				gen = 6U; /* HE -> Wi-Fi 6 */
+			else if ((ev[0] == 108U || ev[0] == 107U) && gen < 7U)
+				gen = 7U; /* EHT / Multi-Link -> Wi-Fi 7 */
+		} else if (eid == 70U && elen >= 1U && ev[0] != 0U) {
+			kv |= 0x01U; /* 802.11k RM Enabled */
+		} else if (eid == 127U && elen >= 3U && (ev[2] & 0x08U) != 0U) {
+			kv |= 0x02U; /* 802.11v BSS Transition */
+		}
+		i += 2U + elen;
+	}
+	*gen_out = gen;
+	*kv_out = kv;
+}
+
+static void send_client_cap_query(struct i1905_ctx *ctx,
+				  const struct i1905_peer *peer,
+				  const uint8_t bssid[6],
+				  const uint8_t sta_mac[6])
+{
+	uint8_t tlvs[128], cinfo[12];
+	size_t off = 0;
+
+	if (!ctx || !peer || !bssid || !sta_mac || is_zero_mac(bssid) || is_zero_mac(sta_mac))
+		return;
+	memcpy(cinfo, bssid, 6U);
+	memcpy(cinfo + 6U, sta_mac, 6U);
+	if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_CLIENT_INFO, cinfo, 12U))
+		return;
+	(void)send_cmdu_peer_auto(ctx, peer,
+				  peer->rx_ifindex > 0 ? peer->rx_ifindex : ctx->default_ifindex,
+				  peer->src_mac, CMDU_CLIENT_CAP_QUERY, alloc_mid(ctx),
+				  tlvs, sizeof(tlvs), off);
+}
+
 /* Handle TP-Link 00:0A:EB vendor sub-CMDUs (0x53/0x55 pairwise + 0x60/0x62 LAN uplink) */
 static void tp_handle_vendor_sub(struct i1905_ctx *ctx, struct i1905_peer *peer,
 				 int rx_ifindex, const char *rx_ifname,
@@ -3725,7 +5508,47 @@ static void tp_handle_vendor_sub(struct i1905_ctx *ctx, struct i1905_peer *peer,
 			return;
 
 		bool anonce_changed = (memcmp(peer->tp_anonce, anonce, 32U) != 0);
+		bool prev_ready = peer->tp_pw_ready;
+		bool retry_after_54 = (!prev_ready && peer->tp_54_sent_mono > 0 &&
+				       (now_mono - peer->tp_54_sent_mono) <= 30);
 		memcpy(peer->tp_anonce, anonce, 32U);
+		if (anonce_changed) {
+			/* If RE retried 0x53 before encrypted topo sync succeeded, jump PN ahead of higher stored_pn */
+			if (prev_ready && !peer->tp_topo_synced && peer->tp_pw_ok_mono > 0 &&
+			    (now_mono - peer->tp_pw_ok_mono) <= 10 && ctx->tp_keys_ready) {
+				if (ctx->tp_ucast_pn < (1ULL << 60))
+					ctx->tp_ucast_pn += (1ULL << 42);
+				if (ctx->tp_mcast_pn < (1ULL << 60))
+					ctx->tp_mcast_pn += (1ULL << 42);
+			}
+			/* DEF-05 / PH-03: RE rebooted or restarted dms; reset pairwise, frags & topo sync state */
+			peer->tp_pw_ready = false;
+			peer->tp_topo_synced = false;
+			peer->tp_uplink_confirmed = false;
+			peer->tp_just_synced_new = false;
+			peer->tp_ageout_done = false;
+			peer->tp_ageout_until_mono = 0;
+			peer->tp_poll_step = 0;
+			if (retry_after_54) {
+				/* Previous 0x54 MIC failed on RE even with fresh ANonce: advance candidate seed */
+				peer->tp_pmk_locked = false;
+				peer->tp_pmk_idx++;
+			} else if (!peer->tp_pmk_locked) {
+				peer->tp_pmk_idx = 0;
+			}
+			if (peer->tp_wlan_sync_mono <= 0 || (now_mono - peer->tp_wlan_sync_mono) >= 60) {
+				peer->tp_wlan_sync_tries = 0;
+				peer->tp_wlan_sync_mono = 0;
+			}
+			for (unsigned int fi = 0; fi < 8U; fi++) {
+				if (ctx->frags[fi].used && memcmp(ctx->frags[fi].src_mac, src_mac, 6U) == 0)
+					ctx->frags[fi].used = false;
+			}
+		} else if (!prev_ready) {
+			/* RE retried 0x53 with same ANonce: advance candidate token seed */
+			peer->tp_pmk_locked = false;
+			peer->tp_pmk_idx++;
+		}
 		uint8_t z32[32] = { 0 };
 		if (anonce_changed || memcmp(peer->tp_snonce, z32, 32U) == 0) {
 			if (zm_csprng(peer->tp_snonce, 32U) < 0)
@@ -3733,7 +5556,8 @@ static void tp_handle_vendor_sub(struct i1905_ctx *ctx, struct i1905_peer *peer,
 		}
 
 		uint8_t tok[32], mid_buf[9];
-		build_tplink_identity_token(ctx, NULL, tok);
+		const char *seed_ssid = tp_pick_token_seed(ctx, peer->tp_pmk_idx);
+		build_tplink_identity_token(ctx, seed_ssid, tok);
 		if (!ctx->tp_pmk_valid || memcmp(ctx->tp_pmk_token, tok, 32U) != 0) {
 			build_tplink_ctrl_mesh_id(ctx, mid_buf);
 			zm_pbkdf2_hmac_sha1(tok, 32U, mid_buf + 1U, 8U, 4096U, ctx->tp_pmk, 32U);
@@ -3759,11 +5583,14 @@ static void tp_handle_vendor_sub(struct i1905_ctx *ctx, struct i1905_peer *peer,
 
 		if (tlv_put_tplink_sub(rtlv, sizeof(rtlv), &roff, 0x54U, pay, (uint16_t)poff) &&
 		    tlv_put_tplink_common_tail(ctx, rtlv, sizeof(rtlv), &roff)) {
+			char d54[64];
 			(void)send_cmdu_tlvs(ctx, rx_ifindex, src_mac,
 					     CMDU_VENDOR_SPECIFIC, alloc_mid(ctx),
 					     false, rtlv, roff);
-			emit_diag_event(ctx, now_mono, src_mac, rx_ifname,
-					"tp_pw_54_tx", "Sent TP-Link pairwise M2 (0x54)");
+			peer->tp_54_sent_mono = now_mono;
+			snprintf(d54, sizeof(d54), "Sent TP-Link pairwise M2 (0x54) cand=%u",
+				 (unsigned int)peer->tp_pmk_idx);
+			emit_diag_event(ctx, now_mono, src_mac, rx_ifname, "tp_pw_54_tx", d54);
 		}
 	} else if (sub == 0x55U) {
 		/* Pairwise Message 3 (RE -> CAP): verify sub-TLV 0x05 MIC, reply 0x56 with wrapped keys */
@@ -3788,9 +5615,23 @@ static void tp_handle_vendor_sub(struct i1905_ctx *ctx, struct i1905_peer *peer,
 		uint8_t exp_mic[20];
 		zm_hmac_sha1(peer->tp_ptk, 16U, sv, mic_off, exp_mic);
 		if (!zm_const_time_eq(exp_mic, peer_mic, 16U)) {
+			peer->tp_pmk_locked = false;
+			peer->tp_pmk_idx++;
 			emit_diag_event(ctx, now_mono, src_mac, rx_ifname,
-					"tp_pw_55_mic_fail", "TP-Link pairwise M3 (0x55) MIC mismatch");
+					"tp_pw_55_mic_fail", "TP-Link pairwise M3 (0x55) MIC mismatch; advancing token candidate");
 			return;
+		}
+		peer->tp_pmk_locked = true;
+		peer->tp_54_sent_mono = 0;
+		{
+			const char *won_seed = tp_pick_token_seed(ctx, peer->tp_pmk_idx);
+			if (ctx->ev_cb && won_seed && won_seed[0] != '\0' &&
+			    strcmp(won_seed, ctx->tp_token_ssid) != 0) {
+				char es[96], ej[144];
+				json_escape_copy(es, sizeof(es), won_seed);
+				snprintf(ej, sizeof(ej), "{\"token_ssid\":\"%s\"}", es);
+				ctx->ev_cb(ctx->cb_priv, "tp_token_resolved", peer->al_mac, rx_ifname, ej);
+			}
 		}
 
 		tp_ensure_keys(ctx);
@@ -3823,6 +5664,7 @@ static void tp_handle_vendor_sub(struct i1905_ctx *ctx, struct i1905_peer *peer,
 					     CMDU_VENDOR_SPECIFIC, alloc_mid(ctx),
 					     false, rtlv, roff);
 			peer->tp_pw_ready = true;
+			peer->tp_pw_ok_mono = now_mono;
 			peer->tp_last_bh_inform_mono = now_mono;
 			emit_diag_event(ctx, now_mono, src_mac, rx_ifname,
 					"tp_pw_56_tx", "Completed TP-Link pairwise M4 (0x56), sending bh_info (0x4C)");
@@ -3831,12 +5673,23 @@ static void tp_handle_vendor_sub(struct i1905_ctx *ctx, struct i1905_peer *peer,
 	} else if (sub == 0x57U) {
 		/* Pairwise M5 complete ACK from RE: sync CAP MAC to RE /mapd/topology_db FIRST (before 0x0000!) */
 		peer->tp_pw_ready = true;
+		peer->tp_pw_ok_mono = now_mono;
 		peer->tp_last_bh_inform_mono = now_mono;
+		if (!peer->is_enrolled)
+			enroll_mac_runtime(ctx, peer, peer->al_mac, rx_ifname);
 		tp_sync_cap_to_re_topo_db(ctx, rx_ifindex, src_mac, false);
 	} else if (sub == 0x6AU) {
-		/* Encrypted mesh_passthrough DS JSON response from RE */
-		char rid[24] = "?";
-		size_t p = 0;
+		/*
+		 * Encrypted mesh_passthrough DS JSON response from RE (DEF-02, DEF-07):
+		 * Walk all sub-TLVs without early break, ignore requests (dir == 0),
+		 * trim at first NUL, and cache RFC 3629 UTF-8 sanitized JSON for pull.
+		 */
+		char rid[32] = "?";
+		bool has_dir = false;
+		uint8_t dir = 0x01U;
+		const uint8_t *js_raw = NULL;
+		size_t jlen = 0, p = 0;
+
 		while (p + 3U <= (size_t)sl) {
 			uint8_t st = sv[p];
 			uint16_t stl = rd_be16(sv + p + 1U);
@@ -3848,39 +5701,194 @@ static void tp_handle_vendor_sub(struct i1905_ctx *ctx, struct i1905_peer *peer,
 				size_t rl = stl < sizeof(rid) - 1U ? (size_t)stl : sizeof(rid) - 1U;
 				memcpy(rid, sv + p + 3U, rl);
 				rid[rl] = '\0';
+				char *nul = memchr(rid, '\0', rl);
+				(void)nul;
+			} else if (st == 0x03U && stl == 1U) {
+				has_dir = true;
+				dir = sv[p + 3U];
 			} else if (st == 0x04U && stl > 0U) {
-				const char *js = (const char *)(sv + p + 3U);
-				size_t jlen = (size_t)stl;
-				char dbuf[128];
-				int hdr_n = snprintf(dbuf, sizeof(dbuf), "id=%s ", rid);
-				size_t off = (hdr_n > 0 && (size_t)hdr_n < sizeof(dbuf) - 1U) ? (size_t)hdr_n : 0U;
-				size_t cl = jlen < (sizeof(dbuf) - 1U - off) ? jlen : (sizeof(dbuf) - 1U - off);
-				memcpy(dbuf + off, js, cl);
-				dbuf[off + cl] = '\0';
-				for (size_t i = off; i < off + cl; i++) {
-					if (dbuf[i] == '"' || dbuf[i] == '\\' || (unsigned char)dbuf[i] < 0x20U)
-						dbuf[i] = ' ';
-				}
-				emit_diag_event(ctx, now_mono, src_mac, rx_ifname, "tp_6a_resp", dbuf);
-				if (strcmp(rid, "1") == 0) {
-					if (memmem(js, jlen, "-40203", 6)) {
-						tp_sync_cap_to_re_topo_db(ctx, rx_ifindex, src_mac, true);
-					} else if (memmem(js, jlen, "\"error_code\":0", 14)) {
-						peer->tp_topo_synced = true;
-						peer->tp_just_synced_new = true;
-						peer->tp_topo_sync_mono = now_mono;
-						tp_send_cap_discovery(ctx, rx_ifindex);
-						tp_send_bh_info_inform(ctx, rx_ifindex);
-					}
-				} else if (strcmp(rid, "2") == 0) {
-					peer->tp_topo_synced = true;
-					peer->tp_topo_sync_mono = now_mono;
-					tp_send_cap_discovery(ctx, rx_ifindex);
-					tp_send_bh_info_inform(ctx, rx_ifindex);
-				}
-				break;
+				js_raw = sv + p + 3U;
+				jlen = (size_t)stl;
+				const uint8_t *zn = memchr(js_raw, 0, jlen);
+				if (zn)
+					jlen = (size_t)(zn - js_raw);
 			}
 			p += 3U + stl;
+		}
+		if ((has_dir && dir == 0U) || !js_raw || jlen == 0U)
+			return;
+
+		const char *js = (const char *)js_raw;
+		char dbuf[144];
+		int hdr_n = snprintf(dbuf, sizeof(dbuf), "id=%s ", rid);
+		size_t off = (hdr_n > 0 && (size_t)hdr_n < sizeof(dbuf) - 1U) ? (size_t)hdr_n : 0U;
+		size_t cl = jlen < (sizeof(dbuf) - 1U - off) ? jlen : (sizeof(dbuf) - 1U - off);
+		memcpy(dbuf + off, js, cl);
+		dbuf[off + cl] = '\0';
+		for (size_t i = off; i < off + cl; i++) {
+			if (dbuf[i] == '"' || dbuf[i] == '\\' || (unsigned char)dbuf[i] < 0x20U ||
+			    (unsigned char)dbuf[i] >= 0x7FU)
+				dbuf[i] = ' ';
+		}
+		emit_diag_event(ctx, now_mono, src_mac, rx_ifname, "tp_6a_resp", dbuf);
+
+		if (strcmp(rid, "1") == 0) {
+			if (memmem(js, jlen, "-40203", 6)) {
+				tp_sync_cap_to_re_topo_db(ctx, rx_ifindex, src_mac, true);
+			} else if (memmem(js, jlen, "\"error_code\":0", 14)) {
+				peer->tp_topo_synced = true;
+				peer->tp_just_synced_new = true;
+				peer->tp_topo_sync_mono = now_mono;
+				tp_send_cap_discovery(ctx, rx_ifindex);
+				tp_send_bh_info_inform(ctx, rx_ifindex);
+			}
+		} else if (strcmp(rid, "2") == 0) {
+			peer->tp_topo_synced = true;
+			peer->tp_topo_sync_mono = now_mono;
+			tp_send_cap_discovery(ctx, rx_ifindex);
+			tp_send_bh_info_inform(ctx, rx_ifindex);
+		} else if (strcmp(rid, "dev_info") == 0) {
+			(void)store_sanitized_json_utf8(js_raw, jlen, peer->tp_dev_json, sizeof(peer->tp_dev_json));
+			extract_json_str_val(peer->tp_dev_json, "\"modelName\"", peer->model, sizeof(peer->model));
+			extract_json_str_val(peer->tp_dev_json, "\"device_model\"", peer->model, sizeof(peer->model));
+			extract_json_str_val(peer->tp_dev_json, "\"model_name\"", peer->model, sizeof(peer->model));
+			extract_json_str_val(peer->tp_dev_json, "\"softVer\"", peer->fw_ver, sizeof(peer->fw_ver));
+			extract_json_str_val(peer->tp_dev_json, "\"sw_version\"", peer->fw_ver, sizeof(peer->fw_ver));
+			extract_json_str_val(peer->tp_dev_json, "\"sw_ver\"", peer->fw_ver, sizeof(peer->fw_ver));
+			extract_json_str_val(peer->tp_dev_json, "\"hardVer\"", peer->hw_ver, sizeof(peer->hw_ver));
+			extract_json_str_val(peer->tp_dev_json, "\"hw_version\"", peer->hw_ver, sizeof(peer->hw_ver));
+			extract_json_str_val(peer->tp_dev_json, "\"hw_ver\"", peer->hw_ver, sizeof(peer->hw_ver));
+		} else if (strcmp(rid, "led_get") == 0) {
+			(void)store_sanitized_json_utf8(js_raw, jlen, peer->tp_led_json, sizeof(peer->tp_led_json));
+			uint8_t lcaps = 0U;
+			if (strstr(peer->tp_led_json, "\"mesh_led_enable\"") != NULL)
+				lcaps |= 0x01U;
+			if (strstr(peer->tp_led_json, "\"sys_led_enable\"") != NULL)
+				lcaps |= 0x02U;
+			if (lcaps != 0U)
+				peer->tp_led_caps = lcaps;
+			if (strstr(peer->tp_led_json, "\"sys_led_enable\":\"off\"") != NULL ||
+			    strstr(peer->tp_led_json, "\"mesh_led_enable\":0") != NULL ||
+			    strstr(peer->tp_led_json, "\"mesh_led_enable\":\"0\"") != NULL)
+				peer->light_state = 0;
+			else if (strstr(peer->tp_led_json, "\"sys_led_enable\":\"on\"") != NULL ||
+				 strstr(peer->tp_led_json, "\"mesh_led_enable\":1") != NULL ||
+				 strstr(peer->tp_led_json, "\"mesh_led_enable\":\"1\"") != NULL)
+				peer->light_state = 1;
+		} else if (strcmp(rid, "led_on") == 0 || strcmp(rid, "led_off") == 0) {
+			bool want_on = (strcmp(rid, "led_on") == 0);
+			if (!memmem(js, jlen, "\"error_code\":0", 14)) {
+				char fb_json[128];
+				peer->tp_led_caps = 1U;
+				snprintf(fb_json, sizeof(fb_json),
+					 "{\"method\":\"set\",\"led\":{\"config\":{\"mesh_led_enable\":%d}}}",
+					 want_on ? 1 : 0);
+				tp_send_passthrough_ds(ctx, rx_ifindex, src_mac,
+						       want_on ? "led_on_1" : "led_off_1", fb_json);
+			} else {
+				peer->light_state = want_on ? 1 : 0;
+				peer->tp_led_json[0] = '\0';
+			}
+		} else if (strcmp(rid, "led_on_1") == 0 || strcmp(rid, "led_off_1") == 0) {
+			if (memmem(js, jlen, "\"error_code\":0", 14)) {
+				peer->light_state = (strcmp(rid, "led_on_1") == 0) ? 1 : 0;
+				peer->tp_led_json[0] = '\0';
+			}
+		} else if (strcmp(rid, "port_get") == 0) {
+			(void)store_sanitized_json_utf8(js_raw, jlen, peer->tp_port_json, sizeof(peer->tp_port_json));
+		} else if (strcmp(rid, "wlan_get") == 0 || strcmp(rid, "wlan_get_2") == 0) {
+			if (strcmp(rid, "wlan_get") == 0 &&
+			    !memmem(js, jlen, "wlan_host_2g", 12) &&
+			    !memmem(js, jlen, "\"error_code\":0", 14)) {
+				peer->tp_wlan_no_bs = true;
+				tp_send_wlan_get(ctx, rx_ifindex, peer);
+			} else {
+				(void)store_sanitized_json_utf8(js_raw, jlen, peer->tp_wlan_json, sizeof(peer->tp_wlan_json));
+				if (ctx->enabled && ctx->is_controller && ctx->bss_count > 0U &&
+				    peer->tp_pw_ready && peer->tp_topo_synced &&
+				    peer->tp_ageout_until_mono <= now_mono &&
+				    peer->tp_wlan_sync_tries < 2U &&
+				    (now_mono - peer->tp_wlan_sync_mono) >= 15) {
+					bool bs_ok = false;
+					if (tp_wlan_drift_detected(ctx, peer, &bs_ok)) {
+						bool want_bs = false;
+						tp_select_host_bss(ctx, NULL, NULL, &want_bs);
+						bool bands_only = (!want_bs && bs_ok);
+						peer->tp_wlan_sync_tries++;
+						peer->tp_wlan_sync_mono = now_mono;
+						(void)tp_send_wireless_config_peer(ctx, peer, false, bands_only);
+						emit_diag_event(ctx, now_mono, src_mac, rx_ifname,
+								"tp_wlan_resync",
+								bands_only ? "TP-Link band SSID drift; pushing 2G+5G" :
+									     "TP-Link wireless drift; pushing wlan_bs+2G+5G");
+					} else {
+						peer->tp_wlan_sync_tries = 0;
+					}
+				}
+			}
+		} else if (strcmp(rid, "wlan_set") == 0 || strcmp(rid, "wlan_set_2") == 0 ||
+			   strcmp(rid, "wlan_set_c") == 0) {
+			if (memmem(js, jlen, "\"error_code\":0", 14)) {
+				peer->tp_wlan_json[0] = '\0';
+				emit_diag_event(ctx, now_mono, src_mac, rx_ifname,
+						"tp_wlan_set_ok", "TP-Link wireless config updated via TPDS 0x6A");
+				tp_send_wlan_get(ctx, rx_ifindex, peer);
+			} else if (strcmp(rid, "wlan_set") == 0) {
+				emit_diag_event(ctx, now_mono, src_mac, rx_ifname,
+						"tp_wlan_set_fb", "TP-Link wlan_set rejected; retrying WPA/WPA2 compat");
+				(void)tp_send_wireless_config_peer(ctx, peer, true, false);
+			} else {
+				emit_diag_event(ctx, now_mono, src_mac, rx_ifname,
+						"tp_wlan_set_err", "TP-Link wireless config set rejected");
+			}
+		} else if (strncmp(rid, "pwr_", 4) == 0 && strlen(rid) == 8 &&
+			   (rid[4] == '2' || rid[4] == '5') && rid[5] == 'g' && rid[6] == '_' &&
+			   rid[7] >= '0' && rid[7] <= '2') {
+			const char *bname = (rid[4] == '2') ? "wlan_host_2g" : "wlan_host_5g";
+			if (memmem(js, jlen, "\"error_code\":0", 14)) {
+				tp_send_wlan_get(ctx, rx_ifindex, peer);
+			} else {
+				const char *lv_str = (rid[7] == '0') ? "high" :
+						     ((rid[7] == '1') ? "middle" : "low");
+				char fb_json[128];
+				snprintf(fb_json, sizeof(fb_json),
+					 "{\"method\":\"set\",\"wireless\":{\"%s\":{\"power\":\"%s\"}}}",
+					 bname, lv_str);
+				tp_send_passthrough_ds(ctx, rx_ifindex, src_mac, "pwr_s", fb_json);
+			}
+		} else if (strcmp(rid, "pwr_s") == 0) {
+			if (memmem(js, jlen, "\"error_code\":0", 14)) {
+				tp_send_wlan_get(ctx, rx_ifindex, peer);
+			} else {
+				emit_diag_event(ctx, now_mono, src_mac, rx_ifname,
+						"tp_txpower_err", "TP-Link wireless power set rejected");
+			}
+		} else if (strcmp(rid, "rcfg_2g") == 0 || strcmp(rid, "rcfg_5g") == 0) {
+			if (memmem(js, jlen, "\"error_code\":0", 14)) {
+				emit_diag_event(ctx, now_mono, src_mac, rx_ifname,
+						"tp_rcfg_ok", "TP-Link channel/bandwidth updated via TPDS 0x6A");
+				tp_send_wlan_get(ctx, rx_ifindex, peer);
+			} else {
+				emit_diag_event(ctx, now_mono, src_mac, rx_ifname,
+						"tp_rcfg_err", "TP-Link channel/bandwidth set rejected");
+			}
+		} else if (strcmp(rid, "sta_mapd") == 0 || strcmp(rid, "sta_mapd_2") == 0) {
+			if (strcmp(rid, "sta_mapd") == 0 &&
+			    !memmem(js, jlen, "wlan_sta_list_2g", 16) &&
+			    !memmem(js, jlen, "\"error_code\":0", 14)) {
+				/* PH-03c: RE mapd schema lacks wlan_sta_list_guest; downgrade to 2G+5G */
+				peer->tp_sta_no_guest = true;
+				tp_send_passthrough_ds(ctx, rx_ifindex, src_mac, "sta_mapd_2",
+					"{\"method\":\"get\",\"mapd\":{\"name\":[\"wlan_sta_list_2g\",\"wlan_sta_list_5g\"]}}");
+			} else {
+				(void)store_sanitized_json_utf8(js_raw, jlen, peer->tp_sta_json, sizeof(peer->tp_sta_json));
+			}
+		} else if (strcmp(rid, "hosts_get") == 0) {
+			(void)store_sanitized_json_utf8(js_raw, jlen, peer->tp_hosts_json, sizeof(peer->tp_hosts_json));
+		} else if (strcmp(rid, "reboot") == 0) {
+			if (!memmem(js, jlen, "\"error_code\":0", 14))
+				tp_send_passthrough_ds(ctx, rx_ifindex, src_mac, "reboot_obj",
+						       "{\"method\":\"do\",\"system\":{\"reboot\":{}}}");
 		}
 	} else if (sub == 0x60U) {
 		/* Encrypted LAN Uplink Confirm (RE -> CAP): reply encrypted 0x61 echoing EXACT mid! */
@@ -3911,15 +5919,288 @@ static void tp_handle_vendor_sub(struct i1905_ctx *ctx, struct i1905_peer *peer,
 	}
 }
 
+static uint8_t rssi_dbm_to_rcpi(int8_t rssi)
+{
+	int v = (int)rssi;
+	if (v < -110)
+		return 0U;
+	if (v >= 0)
+		return 220U;
+	return (uint8_t)((v + 110) * 2);
+}
+
+int i1905_send_topology_notification(struct i1905_ctx *ctx,
+				     const uint8_t sta_mac[6],
+				     const uint8_t bssid[6], bool joined)
+{
+	uint8_t tlvs[96], ev[13];
+	size_t off = 0;
+
+	if (!ctx || !ctx->enabled || ctx->proto_mode == PROTO_MODE_PASSIVE_ONLY)
+		return -EINVAL;
+	if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_AL_MAC_ADDRESS, ctx->al_mac, 6U))
+		return -ENOSPC;
+	if (sta_mac && bssid && !is_zero_mac(sta_mac) && !is_zero_mac(bssid)) {
+		memcpy(ev, sta_mac, 6U);
+		memcpy(ev + 6U, bssid, 6U);
+		ev[12] = joined ? 0x80U : 0x00U;
+		if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_CLIENT_ASSOC_EVENT, ev, sizeof(ev)))
+			return -ENOSPC;
+		ctx->assoc_evt_tx++;
+	}
+	return send_cmdu_tlvs(ctx, ctx->default_ifindex, I1905_MCAST_MAC,
+			      CMDU_TOPOLOGY_NOTIFICATION, alloc_mid(ctx),
+			      true, tlvs, off);
+}
+
+void i1905_sync_local_state(struct i1905_ctx *ctx,
+			    const struct i1905_local_radio *radios, uint8_t n_radios,
+			    const struct i1905_local_bss *bsss, uint8_t n_bsss,
+			    const struct i1905_local_sta *stas, uint8_t n_stas,
+			    int64_t now_mono)
+{
+	(void)now_mono;
+	if (!ctx)
+		return;
+	if (n_radios > I1905_MAX_RADIOS)
+		n_radios = I1905_MAX_RADIOS;
+	if (n_bsss > I1905_MAX_PEER_BSSIDS)
+		n_bsss = I1905_MAX_PEER_BSSIDS;
+	if (n_stas > I1905_MAX_STAS_PER_PEER)
+		n_stas = I1905_MAX_STAS_PER_PEER;
+
+	if (ctx->local_stas_seeded && ctx->enabled &&
+	    ctx->proto_mode != PROTO_MODE_PASSIVE_ONLY) {
+		uint8_t emitted = 0U;
+		for (uint8_t o = 0; o < ctx->local_sta_count && emitted < 8U; o++) {
+			bool still_here = false;
+			for (uint8_t n = 0; n < n_stas; n++) {
+				if (memcmp(ctx->local_stas[o].mac, stas[n].mac, 6U) == 0 &&
+				    memcmp(ctx->local_stas[o].bssid, stas[n].bssid, 6U) == 0) {
+					still_here = true;
+					break;
+				}
+			}
+			if (!still_here) {
+				(void)i1905_send_topology_notification(ctx,
+					ctx->local_stas[o].mac, ctx->local_stas[o].bssid, false);
+				emitted++;
+			}
+		}
+		for (uint8_t n = 0; n < n_stas && emitted < 8U; n++) {
+			bool was_here = false;
+			for (uint8_t o = 0; o < ctx->local_sta_count; o++) {
+				if (memcmp(ctx->local_stas[o].mac, stas[n].mac, 6U) == 0 &&
+				    memcmp(ctx->local_stas[o].bssid, stas[n].bssid, 6U) == 0) {
+					was_here = true;
+					break;
+				}
+			}
+			if (!was_here) {
+				(void)i1905_send_topology_notification(ctx,
+					stas[n].mac, stas[n].bssid, true);
+				emitted++;
+			}
+		}
+	}
+
+	ctx->local_radio_count = n_radios;
+	if (n_radios > 0U && radios)
+		memcpy(ctx->local_radios, radios, (size_t)n_radios * sizeof(*radios));
+	ctx->local_bss_count = n_bsss;
+	if (n_bsss > 0U && bsss)
+		memcpy(ctx->local_bsss, bsss, (size_t)n_bsss * sizeof(*bsss));
+	ctx->local_sta_count = n_stas;
+	if (n_stas > 0U && stas)
+		memcpy(ctx->local_stas, stas, (size_t)n_stas * sizeof(*stas));
+	ctx->local_stas_seeded = true;
+}
+
+int i1905_agent_send_oper_chan_report(struct i1905_ctx *ctx, int64_t now_mono)
+{
+	uint8_t tlvs[128];
+	size_t off = 0;
+
+	(void)now_mono;
+	if (!ctx || !ctx->enabled || ctx->is_controller || is_zero_mac(ctx->ctrl_src_mac))
+		return 0;
+
+	uint8_t rcnt = ctx->local_radio_count;
+	if (rcnt == 0U) {
+		for (uint8_t r = 0; r < 2U; r++) {
+			uint8_t rpt[10];
+			memcpy(rpt, ctx->al_mac, 6U);
+			rpt[5] = (uint8_t)(rpt[5] + r);
+			rpt[6] = 1U;
+			rpt[7] = (r == 0U) ? 81U : 115U;
+			rpt[8] = (r == 0U) ? 6U : 36U;
+			rpt[9] = 20U;
+			if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_OPERATING_CHANNEL_RPT, rpt, 10U))
+				return -ENOSPC;
+		}
+	} else {
+		for (uint8_t r = 0; r < rcnt && r < I1905_MAX_RADIOS; r++) {
+			const struct i1905_local_radio *lr = &ctx->local_radios[r];
+			uint8_t rpt[10];
+			memcpy(rpt, lr->ruid, 6U);
+			rpt[6] = 1U;
+			rpt[7] = lr->opclass ? lr->opclass :
+				 ((lr->band == 2U) ? 131U : ((lr->band == 1U) ? 115U : 81U));
+			rpt[8] = lr->channel ? lr->channel : ((lr->band == 0U) ? 6U : 36U);
+			rpt[9] = lr->txpower ? lr->txpower : 20U;
+			if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_OPERATING_CHANNEL_RPT, rpt, 10U))
+				return -ENOSPC;
+		}
+	}
+	if (off == 0U)
+		return 0;
+
+	const struct i1905_peer *cpeer = find_peer_by_src_or_al(ctx, ctx->ctrl_src_mac);
+	int tx_if = (ctx->ctrl_ifindex > 0) ? ctx->ctrl_ifindex : ctx->default_ifindex;
+	uint16_t mid = alloc_mid(ctx);
+	int rc = send_cmdu_peer_auto(ctx, cpeer, tx_if, ctx->ctrl_src_mac,
+				     CMDU_OPERATING_CHANNEL_REPORT, mid,
+				     tlvs, sizeof(tlvs), off);
+	if (rc == 0) {
+		ctx->oper_chan_tx++;
+		queue_reliable_cmdu(ctx, cpeer, tx_if, ctx->ctrl_src_mac,
+				    CMDU_OPERATING_CHANNEL_REPORT, mid, tlvs, off);
+	}
+	return rc;
+}
+
+int i1905_agent_send_btm_report(struct i1905_ctx *ctx, const uint8_t bssid[6],
+				const uint8_t sta_mac[6], uint8_t status_code,
+				const uint8_t target_bssid[6], int64_t now_mono)
+{
+	uint8_t tlvs[96], body[19];
+	size_t off = 0, blen = 13U;
+
+	(void)now_mono;
+	if (!ctx || !ctx->enabled || !bssid || !sta_mac || is_zero_mac(ctx->ctrl_src_mac))
+		return -EINVAL;
+	memcpy(body, bssid, 6U);
+	memcpy(body + 6U, sta_mac, 6U);
+	body[12] = status_code;
+	if (target_bssid && !is_zero_mac(target_bssid)) {
+		memcpy(body + 13U, target_bssid, 6U);
+		blen = 19U;
+	}
+	if (!tlv_put(tlvs, sizeof(tlvs), &off, TLV_MAP_STEERING_BTM_REPORT, body, (uint16_t)blen))
+		return -ENOSPC;
+
+	const struct i1905_peer *cpeer = find_peer_by_src_or_al(ctx, ctx->ctrl_src_mac);
+	int tx_if = (ctx->ctrl_ifindex > 0) ? ctx->ctrl_ifindex : ctx->default_ifindex;
+	uint16_t mid = alloc_mid(ctx);
+	int rc = send_cmdu_peer_auto(ctx, cpeer, tx_if, ctx->ctrl_src_mac,
+				     CMDU_CLIENT_STEERING_BTM_REPORT, mid,
+				     tlvs, sizeof(tlvs), off);
+	if (rc == 0)
+		queue_reliable_cmdu(ctx, cpeer, tx_if, ctx->ctrl_src_mac,
+				    CMDU_CLIENT_STEERING_BTM_REPORT, mid, tlvs, off);
+	return rc;
+}
+
+static int agent_send_ap_metrics_response(struct i1905_ctx *ctx,
+					  const struct i1905_peer *peer,
+					  int rx_ifindex,
+					  const uint8_t dst_mac[6],
+					  uint16_t rx_mid,
+					  const uint8_t (*q_bssids)[6],
+					  uint8_t n_q_bssids)
+{
+	uint8_t *rtlvs = ctx->tx_scratch;
+	size_t cap = (peer && peer->is_tplink_ez) ? 1280U : (sizeof(ctx->tx_scratch) - 64U);
+	size_t roff = 0;
+
+	for (uint8_t b = 0; b < ctx->local_bss_count && b < I1905_MAX_PEER_BSSIDS; b++) {
+		const struct i1905_local_bss *lb = &ctx->local_bsss[b];
+		if (n_q_bssids > 0U) {
+			bool match = false;
+			for (uint8_t qi = 0; qi < n_q_bssids; qi++) {
+				if (memcmp(lb->bssid, q_bssids[qi], 6U) == 0) {
+					match = true;
+					break;
+				}
+			}
+			if (!match)
+				continue;
+		}
+		uint16_t assoc_cnt = 0U;
+		for (uint8_t s = 0; s < ctx->local_sta_count; s++) {
+			if (memcmp(ctx->local_stas[s].bssid, lb->bssid, 6U) == 0)
+				assoc_cnt++;
+		}
+		uint8_t apm[13];
+		memcpy(apm, lb->bssid, 6U);
+		apm[6] = (uint8_t)(((uint16_t)lb->chan_util_pct * 255U) / 100U);
+		wr_be16(apm + 7U, assoc_cnt);
+		apm[9] = 0x80U; /* Include ESP AC_BE */
+		apm[10] = 0xF9U; apm[11] = 0xFFU; apm[12] = 0x40U;
+		if (!tlv_put(rtlvs, cap, &roff, TLV_MAP_AP_METRICS, apm, sizeof(apm)))
+			break;
+
+		uint8_t extm[30];
+		memset(extm, 0, sizeof(extm));
+		memcpy(extm, lb->bssid, 6U);
+		(void)tlv_put(rtlvs, cap, &roff, TLV_MAP_AP_EXT_METRICS, extm, sizeof(extm));
+
+		for (uint8_t s = 0; s < ctx->local_sta_count; s++) {
+			const struct i1905_local_sta *ls = &ctx->local_stas[s];
+			if (memcmp(ls->bssid, lb->bssid, 6U) != 0)
+				continue;
+			if (ctx->agent_metric_sta_link) {
+				uint8_t slm[26], eslm[29];
+				uint32_t dl_kbps = (uint32_t)ls->tx_mbps * 1000U;
+				uint32_t ul_kbps = (uint32_t)ls->rx_mbps * 1000U;
+				memcpy(slm, ls->mac, 6U);
+				slm[6] = 1U;
+				memcpy(slm + 7U, lb->bssid, 6U);
+				wr_be32(slm + 13U, 1000U);
+				wr_be32(slm + 17U, dl_kbps);
+				wr_be32(slm + 21U, ul_kbps);
+				slm[25] = rssi_dbm_to_rcpi(ls->rssi);
+				(void)tlv_put(rtlvs, cap, &roff, TLV_MAP_ASSOC_STA_LINK_METRICS,
+					      slm, sizeof(slm));
+
+				memset(eslm, 0, sizeof(eslm));
+				memcpy(eslm, ls->mac, 6U);
+				eslm[6] = 1U;
+				memcpy(eslm + 7U, lb->bssid, 6U);
+				wr_be32(eslm + 13U, dl_kbps);
+				wr_be32(eslm + 17U, ul_kbps);
+				(void)tlv_put(rtlvs, cap, &roff,
+					      TLV_MAP_ASSOC_STA_EXT_LINK_METRICS,
+					      eslm, sizeof(eslm));
+			}
+			if (ctx->agent_metric_sta_traffic) {
+				uint8_t stf[34];
+				memset(stf, 0, sizeof(stf));
+				memcpy(stf, ls->mac, 6U);
+				(void)tlv_put(rtlvs, cap, &roff, TLV_MAP_ASSOC_STA_TRAFFIC,
+					      stf, sizeof(stf));
+			}
+		}
+	}
+	ctx->metrics_tx++;
+	uint16_t mid = (rx_mid != 0U) ? rx_mid : alloc_mid(ctx);
+	return send_cmdu_peer_auto(ctx, peer, rx_ifindex, dst_mac,
+				   CMDU_AP_METRICS_RESPONSE, mid,
+				   rtlvs, sizeof(ctx->tx_scratch), roff);
+}
+
 static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 				   const char *rx_ifname, bool is_wired_rx,
 				   const uint8_t src_mac[6],
+				   const uint8_t dst_mac[6],
 				   uint16_t mtype, uint16_t mid,
 				   const uint8_t *tlvs, size_t tlvs_len,
 				   int64_t now_mono)
 {
 	uint8_t peer_al[6];
 	bool has_al = false;
+	bool is_direct_rx = ((dst_mac[0] & 0x01U) == 0U) ||
+			    (mtype == CMDU_TOPOLOGY_DISCOVERY);
 	size_t off = 0;
 
 	memcpy(peer_al, src_mac, 6);
@@ -3955,15 +6236,25 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 	struct i1905_peer *peer = NULL;
 	if (has_al || mtype == CMDU_TOPOLOGY_RESPONSE ||
 	    mtype == CMDU_AP_AUTOCONFIG_WSC ||
+	    mtype == CMDU_AP_CAP_REPORT ||
+	    mtype == CMDU_CHAN_PREF_REPORT ||
+	    mtype == CMDU_OPERATING_CHANNEL_REPORT ||
+	    mtype == CMDU_CLIENT_CAP_REPORT ||
 	    mtype == CMDU_AP_METRICS_RESPONSE ||
-	    mtype == CMDU_ASSOC_STA_LINK_METRICS_RSP) {
+	    mtype == CMDU_ASSOC_STA_LINK_METRICS_RSP ||
+	    mtype == CMDU_LINK_METRIC_RESPONSE ||
+	    mtype == CMDU_CLIENT_STEERING_BTM_REPORT ||
+	    mtype == CMDU_BH_STA_CAP_REPORT) {
 		if (!has_al) {
 			peer = find_peer_by_src_or_al(ctx, src_mac);
 			if (peer) {
-				peer->rx_ifindex = rx_ifindex;
-				if (rx_ifname && rx_ifname[0])
-					snprintf(peer->rx_ifname, sizeof(peer->rx_ifname), "%.*s",
-						 (int)(sizeof(peer->rx_ifname) - 1U), rx_ifname);
+				if (is_direct_rx || peer->last_direct_mono == 0 ||
+				    (now_mono - peer->last_direct_mono) > 25) {
+					peer->rx_ifindex = rx_ifindex;
+					if (rx_ifname && rx_ifname[0])
+						snprintf(peer->rx_ifname, sizeof(peer->rx_ifname), "%.*s",
+							 (int)(sizeof(peer->rx_ifname) - 1U), rx_ifname);
+				}
 				peer->last_seen_mono = now_mono;
 			}
 		}
@@ -3973,7 +6264,17 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 		peer = find_peer_by_src_or_al(ctx, src_mac);
 	}
 
-	/* Learn ZTE OEM vendor/model/light from TLV 0x0B on ANY CMDU */
+	if (peer && is_direct_rx) {
+		memcpy(peer->src_mac, src_mac, 6U);
+		peer->rx_ifindex = rx_ifindex;
+		if (rx_ifname && rx_ifname[0])
+			snprintf(peer->rx_ifname, sizeof(peer->rx_ifname), "%.*s",
+				 (int)(sizeof(peer->rx_ifname) - 1U), rx_ifname);
+		peer->last_direct_mono = now_mono;
+		peer->last_seen_mono = now_mono;
+	}
+
+	/* Learn ZTE OEM / TP-Link vendor & WFA Multi-AP Profile (0xB3) on ANY CMDU */
 	if (peer) {
 		size_t p = 0;
 		while (p + 3U <= tlvs_len) {
@@ -3984,6 +6285,8 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 			if (t == TLV_VENDOR_SPECIFIC && l >= 6U) {
 				parse_zte_vendor_tlv(peer, tlvs + p + 3U, l);
 				parse_tplink_vendor_tlv(peer, tlvs + p + 3U, l);
+			} else if (t == TLV_MAP_PROFILE && l == 1U && tlvs[p + 3U] >= 1U) {
+				peer->map_profile = tlvs[p + 3U];
 			}
 			p += 3U + l;
 		}
@@ -3993,7 +6296,11 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 		return;
 
 	if (mtype == CMDU_TOPOLOGY_DISCOVERY && peer && ctx->enabled && ctx->is_controller) {
+		if (peer->is_tplink_ez && peer->tp_ageout_until_mono > now_mono)
+			return;
 		if (peer->is_tplink_ez) {
+			emit_diag_event(ctx, now_mono, src_mac, rx_ifname,
+					"0x0000_rx", "Received TP-Link Topology Discovery (0x0000)");
 			/* Reply immediately if peer requested discovery response (sub=0x00) */
 			size_t dp = 0;
 			while (dp + 3U <= tlvs_len) {
@@ -4013,88 +6320,310 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 		}
 		if (peer->model[0] == '\0' || peer->ipv4[0] == '\0') {
 			uint8_t qtlvs[320], htlvs[128];
-			size_t qoff = 0, hoff = 0;
+			size_t qoff = 0;
 			if (peer->is_tplink_ez) {
-				(void)tlv_put_tplink_common_tail(ctx, qtlvs, sizeof(qtlvs), &qoff);
-				(void)tlv_put_tplink_common_tail(ctx, htlvs, sizeof(htlvs), &hoff);
+				uint8_t b_one = 0x01U;
+				(void)tlv_put_tplink_sub(qtlvs, sizeof(qtlvs), &qoff, 0x92U, &b_one, 1U);
 			} else {
-				(void)tlv_put_map_profile_peer(peer, qtlvs, sizeof(qtlvs), &qoff);
+				(void)tlv_put_map_profile_peer(ctx, peer, qtlvs, sizeof(qtlvs), &qoff);
 				(void)tlv_put_zte_dev_iden_ext_peer(ctx, peer, qtlvs, sizeof(qtlvs), &qoff);
 			}
-			(void)send_cmdu_tlvs(ctx, rx_ifindex, src_mac,
-					     CMDU_TOPOLOGY_QUERY, alloc_mid(ctx), false, qtlvs, qoff);
-			(void)send_cmdu_tlvs(ctx, rx_ifindex, src_mac,
-					     CMDU_HIGHER_LAYER_QUERY, alloc_mid(ctx), false,
-					     hoff ? htlvs : NULL, hoff);
+			(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, peer->src_mac,
+						  CMDU_TOPOLOGY_QUERY, alloc_mid(ctx),
+						  qtlvs, sizeof(qtlvs), qoff);
+			(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, peer->src_mac,
+						  CMDU_HIGHER_LAYER_QUERY, alloc_mid(ctx),
+						  htlvs, sizeof(htlvs), 0U);
 		}
 	} else if (mtype == CMDU_TOPOLOGY_NOTIFICATION && ctx->enabled && ctx->is_controller) {
-		/* Instant topology refresh when an Agent notifies STA join/leave (S1-PRE-22) */
-		uint8_t qtlvs[320];
-		size_t qoff = 0;
-		if (peer && peer->is_tplink_ez) {
-			(void)tlv_put_tplink_common_tail(ctx, qtlvs, sizeof(qtlvs), &qoff);
-		} else {
-			(void)tlv_put_map_profile_peer(peer, qtlvs, sizeof(qtlvs), &qoff);
-			(void)tlv_put_zte_dev_iden_ext_peer(ctx, peer, qtlvs, sizeof(qtlvs), &qoff);
+		if (peer && peer->is_tplink_ez && peer->tp_ageout_until_mono > now_mono)
+			return;
+		/* Parse TLV 0x92 Client Association Event for instant roam convergence + 0x8009 query */
+		if (peer) {
+			size_t p = 0;
+			while (p + 3U <= tlvs_len) {
+				uint8_t t = tlvs[p];
+				uint16_t l = rd_be16(tlvs + p + 1U);
+				if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+					break;
+				const uint8_t *v = tlvs + p + 3U;
+				if (t == TLV_MAP_CLIENT_ASSOC_EVENT && l >= 13U) {
+					const uint8_t *sta_m = v;
+					const uint8_t *bss_m = v + 6U;
+					bool joined = (v[12] & 0x80U) != 0U;
+					ctx->assoc_evt_rx++;
+					if (joined) {
+						/* Purge stale STA entry on previous APs for sub-second roam table convergence */
+						for (unsigned int pi = 0; pi < I1905_MAX_PEERS; pi++) {
+							struct i1905_peer *op = &ctx->peers[pi];
+							if (!op->used || op == peer)
+								continue;
+							uint8_t w = 0U;
+							for (uint8_t s = 0; s < op->sta_count; s++) {
+								if (memcmp(op->sta_macs[s], sta_m, 6U) == 0)
+									continue;
+								if (w != s) {
+									memcpy(op->sta_macs[w], op->sta_macs[s], 6U);
+									memcpy(op->sta_bssid[w], op->sta_bssid[s], 6U);
+									op->sta_band[w] = op->sta_band[s];
+									op->sta_age_sec[w] = op->sta_age_sec[s];
+									op->sta_wifi_gen[w] = op->sta_wifi_gen[s];
+									op->sta_cap_retries[w] = op->sta_cap_retries[s];
+									op->sta_11kv[w] = op->sta_11kv[s];
+									op->sta_rssi[w] = op->sta_rssi[s];
+									op->sta_rx_mbps[w] = op->sta_rx_mbps[s];
+									op->sta_tx_mbps[w] = op->sta_tx_mbps[s];
+								}
+								w++;
+							}
+							op->sta_count = w;
+						}
+						bool found = false;
+						for (uint8_t s = 0; s < peer->sta_count; s++) {
+							if (memcmp(peer->sta_macs[s], sta_m, 6U) == 0) {
+								memcpy(peer->sta_bssid[s], bss_m, 6U);
+								peer->sta_band[s] = peer_resolve_bssid_band(peer, bss_m);
+								peer->sta_age_sec[s] = 0U;
+								found = true;
+								break;
+							}
+						}
+						if (!found && peer->sta_count < I1905_MAX_STAS_PER_PEER) {
+							uint8_t idx = peer->sta_count++;
+							memcpy(peer->sta_macs[idx], sta_m, 6U);
+							memcpy(peer->sta_bssid[idx], bss_m, 6U);
+							peer->sta_band[idx] = peer_resolve_bssid_band(peer, bss_m);
+							peer->sta_age_sec[idx] = 0U;
+							peer->sta_wifi_gen[idx] = 0U;
+							peer->sta_cap_retries[idx] = 0U;
+							peer->sta_11kv[idx] = 0U;
+							peer->sta_rssi[idx] = 0;
+							peer->sta_rx_mbps[idx] = 0U;
+							peer->sta_tx_mbps[idx] = 0U;
+						}
+						send_client_cap_query(ctx, peer, bss_m, sta_m);
+						if (ctx->ev_cb) {
+							char sta_s[18], bss_s[18], jbuf[128];
+							mac_to_colon(sta_m, sta_s);
+							mac_to_colon(bss_m, bss_s);
+							snprintf(jbuf, sizeof(jbuf),
+								 "{\"sta\":\"%s\",\"bssid\":\"%s\"}", sta_s, bss_s);
+							ctx->ev_cb(ctx->cb_priv, "sta_roam_join", peer->al_mac, rx_ifname, jbuf);
+						}
+					} else {
+						uint8_t w = 0U;
+						for (uint8_t s = 0; s < peer->sta_count; s++) {
+						if (memcmp(peer->sta_macs[s], sta_m, 6U) == 0 &&
+						    (is_zero_mac(peer->sta_bssid[s]) ||
+						     memcmp(peer->sta_bssid[s], bss_m, 6U) == 0))
+							continue;
+						if (w != s) {
+							memcpy(peer->sta_macs[w], peer->sta_macs[s], 6U);
+							memcpy(peer->sta_bssid[w], peer->sta_bssid[s], 6U);
+							peer->sta_band[w] = peer->sta_band[s];
+							peer->sta_age_sec[w] = peer->sta_age_sec[s];
+							peer->sta_wifi_gen[w] = peer->sta_wifi_gen[s];
+							peer->sta_cap_retries[w] = peer->sta_cap_retries[s];
+							peer->sta_11kv[w] = peer->sta_11kv[s];
+							peer->sta_rssi[w] = peer->sta_rssi[s];
+							peer->sta_rx_mbps[w] = peer->sta_rx_mbps[s];
+							peer->sta_tx_mbps[w] = peer->sta_tx_mbps[s];
+						}
+						w++;
+					}
+					peer->sta_count = w;
+				}
+			}
+			p += 3U + l;
 		}
-		(void)send_cmdu_tlvs(ctx, rx_ifindex, src_mac,
-				     CMDU_TOPOLOGY_QUERY, alloc_mid(ctx), false, qtlvs, qoff);
+	}
+	/* Instant topology refresh when an Agent notifies STA join/leave (S1-PRE-22) */
+	uint8_t qtlvs[320];
+	size_t qoff = 0;
+	const uint8_t *qdst = peer ? peer->src_mac : src_mac;
+	int qif = (peer && peer->rx_ifindex > 0) ? peer->rx_ifindex : rx_ifindex;
+	if (peer && peer->is_tplink_ez) {
+		uint8_t b_one = 0x01U;
+		(void)tlv_put_tplink_sub(qtlvs, sizeof(qtlvs), &qoff, 0x92U, &b_one, 1U);
+	} else {
+		(void)tlv_put_map_profile_peer(ctx, peer, qtlvs, sizeof(qtlvs), &qoff);
+		(void)tlv_put_zte_dev_iden_ext_peer(ctx, peer, qtlvs, sizeof(qtlvs), &qoff);
+	}
+	(void)send_cmdu_peer_auto(ctx, peer, qif, qdst,
+				  CMDU_TOPOLOGY_QUERY, alloc_mid(ctx),
+				  qtlvs, sizeof(qtlvs), qoff);
 	} else if (mtype == CMDU_TOPOLOGY_QUERY && ctx->enabled) {
-		uint8_t rtlvs[768], dev_info[7], sup_svc[2], op_bss[384];
-		size_t roff = 0, boff = 0;
+		uint8_t *rtlvs = ctx->tx_scratch;
+		size_t rcap = sizeof(ctx->tx_scratch) - 64U;
+		uint8_t dev_info[48], sup_svc[2], op_bss[384], assoc_tlv[600], bss_cfg[260], neigh1905[128];
+		size_t roff = 0, doff = 0, boff = 0, aoff = 0, coff = 0, noff = 0;
 
-		memcpy(dev_info, ctx->al_mac, 6);
-		dev_info[6] = 0;
+		/* IEEE 1905.1 §6.4.5 Device Info: Ethernet + optional wireless backhaul bSTA (role=0x40) */
+		memcpy(dev_info, ctx->al_mac, 6U);
+		dev_info[6] = 1U;
+		memcpy(dev_info + 7U, ctx->al_mac, 6U);
+		dev_info[13] = 0x00U;
+		dev_info[14] = 0x01U; /* IEEE 802.3ab Gigabit Ethernet */
+		dev_info[15] = 0x00U; /* media_spec_len = 0 */
+		doff = 16U;
+		if (!is_zero_mac(ctx->bsta_mac) && memcmp(ctx->bsta_mac, ctx->al_mac, 6U) != 0) {
+			dev_info[6] = 2U;
+			memcpy(dev_info + doff, ctx->bsta_mac, 6U);
+			dev_info[doff + 6U] = 0x01U;
+			dev_info[doff + 7U] = 0x05U; /* IEEE 802.11ax */
+			dev_info[doff + 8U] = 10U;   /* 10B 802.11 media-specific info */
+			memcpy(dev_info + doff + 9U, !is_zero_mac(ctx->ctrl_al_mac) ? ctx->ctrl_al_mac : ctx->al_mac, 6U);
+			dev_info[doff + 15U] = 0x40U; /* role = non-AP STA (bits 7..4 = 0100) */
+			dev_info[doff + 16U] = 0x00U;
+			dev_info[doff + 17U] = 0x00U;
+			dev_info[doff + 18U] = 0x00U;
+			doff += 19U;
+		}
+
+		/* IEEE 1905.1 §6.4.9 1905 Neighbor Device TLV: link CAP <-> active agents */
+		memcpy(neigh1905, ctx->al_mac, 6);
+		noff = 6U;
+		for (unsigned int ni = 0; ni < I1905_MAX_PEERS && noff + 7U <= sizeof(neigh1905); ni++) {
+			const struct i1905_peer *np = &ctx->peers[ni];
+			if (!np->used || (now_mono - np->last_seen_mono) > 60)
+				continue;
+			memcpy(neigh1905 + noff, np->al_mac, 6);
+			neigh1905[noff + 6U] = 0x00U;
+			noff += 7U;
+		}
 		sup_svc[0] = 0x01;
 		sup_svc[1] = ctx->is_controller ? 0x00U : 0x01U;
 
-		op_bss[boff++] = 2;
-		for (uint8_t r = 0; r < 2; r++) {
-			uint8_t ruid[6];
-			uint8_t bmask = (r == 0) ? 0x01U : 0x02U;
-			memcpy(ruid, ctx->al_mac, 6);
-			ruid[5] = (uint8_t)(ruid[5] + r);
-			if (boff + 7U > sizeof(op_bss))
-				break;
-			memcpy(op_bss + boff, ruid, 6);
-			boff += 6;
-			size_t nbss_pos = boff++;
-			uint8_t nbss = 0;
-			for (uint8_t bi = 0; bi < ctx->bss_count && bi < I1905_MAX_BSS_SLOTS; bi++) {
-				if (!ctx->bss[bi].enabled || !(ctx->bss[bi].band_mask & bmask))
-					continue;
-				uint8_t slen = (uint8_t)strlen(ctx->bss[bi].ssid);
-				if (boff + 7U + slen > sizeof(op_bss))
+		/* TLV 0x83 AP Operational BSS + TLV 0xB7 R2 BSS Config Report from real local state when available */
+		if (ctx->local_radio_count > 0U && ctx->local_bss_count > 0U) {
+			uint8_t nr = (ctx->local_radio_count > I1905_MAX_RADIOS) ?
+				     I1905_MAX_RADIOS : ctx->local_radio_count;
+			uint8_t written_r = 0U;
+			size_t boff_cnt = boff++;
+			size_t coff_cnt = coff++;
+			for (uint8_t r = 0; r < nr; r++) {
+				const struct i1905_local_radio *lr = &ctx->local_radios[r];
+				if (boff + 7U > sizeof(op_bss) || coff + 7U > sizeof(bss_cfg))
 					break;
-				uint8_t bssid[6];
-				memcpy(bssid, ruid, 6);
-				bssid[5] = (uint8_t)(ruid[5] + (nbss * 2U));
-				memcpy(op_bss + boff, bssid, 6);
-				boff += 6;
-				op_bss[boff++] = slen;
-				memcpy(op_bss + boff, ctx->bss[bi].ssid, slen);
-				boff += slen;
-				nbss++;
+				written_r++;
+				memcpy(op_bss + boff, lr->ruid, 6U); boff += 6U;
+				memcpy(bss_cfg + coff, lr->ruid, 6U); coff += 6U;
+				size_t nbss_pos = boff++;
+				size_t cbss_pos = coff++;
+				uint8_t nbss = 0U, cbss = 0U;
+				for (uint8_t bi = 0; bi < ctx->local_bss_count; bi++) {
+					const struct i1905_local_bss *lb = &ctx->local_bsss[bi];
+					if (memcmp(lb->ruid, lr->ruid, 6U) != 0)
+						continue;
+					uint8_t slen = (uint8_t)strlen(lb->ssid);
+					if (boff + 7U + slen <= sizeof(op_bss)) {
+						memcpy(op_bss + boff, lb->bssid, 6U); boff += 6U;
+						op_bss[boff++] = slen;
+						memcpy(op_bss + boff, lb->ssid, slen); boff += slen;
+						nbss++;
+					}
+					if (coff + 9U + slen <= sizeof(bss_cfg)) {
+						memcpy(bss_cfg + coff, lb->bssid, 6U); coff += 6U;
+						bss_cfg[coff++] = lb->is_backhaul ? 0x40U : 0x80U;
+						bss_cfg[coff++] = 0x00U;
+						bss_cfg[coff++] = slen;
+						memcpy(bss_cfg + coff, lb->ssid, slen); coff += slen;
+						cbss++;
+					}
+				}
+				op_bss[nbss_pos] = nbss;
+				bss_cfg[cbss_pos] = cbss;
 			}
-			op_bss[nbss_pos] = nbss;
+			op_bss[boff_cnt] = written_r;
+			bss_cfg[coff_cnt] = written_r;
+		} else {
+			op_bss[boff++] = 2U;
+			for (uint8_t r = 0; r < 2U; r++) {
+				uint8_t ruid[6];
+				uint8_t bmask = (r == 0U) ? 0x01U : 0x02U;
+				memcpy(ruid, ctx->al_mac, 6U);
+				ruid[5] = (uint8_t)(ruid[5] + r);
+				if (boff + 7U > sizeof(op_bss))
+					break;
+				memcpy(op_bss + boff, ruid, 6U);
+				boff += 6U;
+				size_t nbss_pos = boff++;
+				uint8_t nbss = 0U;
+				for (uint8_t bi = 0; bi < ctx->bss_count && bi < I1905_MAX_BSS_SLOTS; bi++) {
+					if (!ctx->bss[bi].enabled || !(ctx->bss[bi].band_mask & bmask))
+						continue;
+					uint8_t slen = (uint8_t)strlen(ctx->bss[bi].ssid);
+					if (boff + 7U + slen > sizeof(op_bss))
+						break;
+					uint8_t bssid[6];
+					memcpy(bssid, ruid, 6U);
+					bssid[5] = (uint8_t)(ruid[5] + (nbss * 2U));
+					memcpy(op_bss + boff, bssid, 6U);
+					boff += 6U;
+					op_bss[boff++] = slen;
+					memcpy(op_bss + boff, ctx->bss[bi].ssid, slen);
+					boff += slen;
+					nbss++;
+				}
+				op_bss[nbss_pos] = nbss;
+			}
+		}
+
+		/* TLV 0x84 Associated Clients (WFA Multi-AP §17.2.5) */
+		if (ctx->local_bss_count > 0U && ctx->local_sta_count > 0U) {
+			uint8_t abss_cnt = 0U;
+			aoff = 1U;
+			for (uint8_t bi = 0; bi < ctx->local_bss_count; bi++) {
+				const uint8_t *bm = ctx->local_bsss[bi].bssid;
+				uint16_t nsta = 0U;
+				for (uint8_t s = 0; s < ctx->local_sta_count; s++) {
+					if (memcmp(ctx->local_stas[s].bssid, bm, 6U) == 0)
+						nsta++;
+				}
+				if (nsta == 0U || aoff + 8U + (size_t)nsta * 8U > sizeof(assoc_tlv))
+					continue;
+				memcpy(assoc_tlv + aoff, bm, 6U); aoff += 6U;
+				wr_be16(assoc_tlv + aoff, nsta); aoff += 2U;
+				for (uint8_t s = 0; s < ctx->local_sta_count; s++) {
+					if (memcmp(ctx->local_stas[s].bssid, bm, 6U) != 0)
+						continue;
+					memcpy(assoc_tlv + aoff, ctx->local_stas[s].mac, 6U); aoff += 6U;
+					wr_be16(assoc_tlv + aoff, ctx->local_stas[s].age_sec); aoff += 2U;
+				}
+				abss_cnt++;
+			}
+			if (abss_cnt > 0U)
+				assoc_tlv[0] = abss_cnt;
+			else
+				aoff = 0U;
 		}
 
 		bool is_tp = (peer && peer->is_tplink_ez);
 		if (is_tp) {
 			uint8_t b_one = 0x01U;
-			(void)tlv_put_tplink_sub(rtlvs, sizeof(rtlvs), &roff, 0x92U, &b_one, 1U);
+			emit_diag_event(ctx, now_mono, src_mac, rx_ifname,
+					"0x0002_rx", "Received TP-Link Topology Query (0x0002), replying 0x0003");
+			(void)tlv_put_tplink_sub(rtlvs, rcap, &roff, 0x92U, &b_one, 1U);
 		}
-		if (tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_DEVICE_INFORMATION, dev_info, 7) &&
-		    tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_SUPPORTED_SERVICE, sup_svc, 2) &&
-		    tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_AP_OPERATIONAL_BSS,
-			    op_bss, (uint16_t)boff) &&
-		    (is_tp ? tlv_put_tplink_common_tail(ctx, rtlvs, sizeof(rtlvs), &roff)
-			   : (tlv_put_map_profile_peer(peer, rtlvs, sizeof(rtlvs), &roff) &&
-			      tlv_put_zte_dev_iden_ext_peer(ctx, peer, rtlvs, sizeof(rtlvs), &roff))))
-			(void)send_cmdu_tlvs(ctx, rx_ifindex, src_mac,
-					     CMDU_TOPOLOGY_RESPONSE, mid, false, rtlvs, roff);
+		if (tlv_put(rtlvs, rcap, &roff, TLV_DEVICE_INFORMATION, dev_info, (uint16_t)doff) &&
+		    (noff <= 6U || tlv_put(rtlvs, rcap, &roff, TLV_1905_NEIGHBOR, neigh1905, (uint16_t)noff)) &&
+		    tlv_put(rtlvs, rcap, &roff, TLV_MAP_SUPPORTED_SERVICE, sup_svc, 2U) &&
+		    tlv_put(rtlvs, rcap, &roff, TLV_MAP_AP_OPERATIONAL_BSS, op_bss, (uint16_t)boff) &&
+		    (aoff == 0U || tlv_put(rtlvs, rcap, &roff, TLV_MAP_ASSOCIATED_CLIENTS, assoc_tlv, (uint16_t)aoff)) &&
+		    (is_tp || (tlv_put_map_profile_peer(ctx, peer, rtlvs, rcap, &roff) &&
+			       (coff == 0U || (peer && peer->is_zte_oem) ||
+				tlv_put(rtlvs, rcap, &roff, TLV_MAP_BSS_CFG_REPORT, bss_cfg, (uint16_t)coff)) &&
+			       tlv_put_zte_dev_iden_ext_peer(ctx, peer, rtlvs, rcap, &roff))))
+			(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, src_mac,
+						  CMDU_TOPOLOGY_RESPONSE, mid,
+						  rtlvs, sizeof(ctx->tx_scratch), roff);
 	} else if (mtype == CMDU_TOPOLOGY_RESPONSE && peer) {
+		struct i1905_peer_wired_sta raw_wstas[I1905_MAX_WIRED_STAS];
+		uint8_t raw_wsta_cnt = 0;
+		bool saw_dev_info = false, saw_non1905 = false, saw_neigh1905 = false;
+		bool direct_to_ctrl = false;
 		size_t p = 0;
+
 		while (p + 3U <= tlvs_len) {
 			uint8_t t = tlvs[p];
 			uint16_t l = rd_be16(tlvs + p + 1U);
@@ -4102,15 +6631,171 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 				break;
 			const uint8_t *v = tlvs + p + 3U;
 
-			if (t == TLV_MAP_AP_OPERATIONAL_BSS && l >= 1) {
-				uint8_t nr = v[0];
-				size_t q = 1;
+			if (t == TLV_DEVICE_INFORMATION && l >= 7U) {
+				uint8_t nif = v[6];
+				size_t q = 7U;
+				uint16_t old_spd[I1905_MAX_PEER_ETH_IFS];
+				uint8_t old_mac[I1905_MAX_PEER_ETH_IFS][6];
+				uint8_t old_eth_cnt = peer->eth_if_count;
 
+				for (uint8_t e = 0; e < old_eth_cnt && e < I1905_MAX_PEER_ETH_IFS; e++) {
+					memcpy(old_mac[e], peer->eth_ifs[e].mac, 6U);
+					old_spd[e] = peer->eth_ifs[e].speed_mbps;
+				}
+				saw_dev_info = true;
+				peer->eth_if_count = 0;
+				for (uint8_t i = 0; i < nif && q + 9U <= l; i++) {
+					const uint8_t *if_mac = v + q;
+					uint16_t mtype_if = rd_be16(v + q + 6U);
+					uint8_t mspec_len = v[q + 8U];
+					if (q + 9U + mspec_len > l)
+						break;
+					if ((mtype_if >> 8) == 0x00U && !is_zero_mac(if_mac) &&
+					    peer->eth_if_count < I1905_MAX_PEER_ETH_IFS) {
+						bool dup = false;
+						for (uint8_t e = 0; e < peer->eth_if_count; e++) {
+							if (memcmp(peer->eth_ifs[e].mac, if_mac, 6U) == 0) {
+								dup = true;
+								break;
+							}
+						}
+						if (!dup) {
+							struct i1905_peer_eth *pe = &peer->eth_ifs[peer->eth_if_count++];
+							memset(pe, 0, sizeof(*pe));
+							memcpy(pe->mac, if_mac, 6U);
+							pe->media_type = mtype_if;
+							pe->speed_mbps = (mtype_if == 0x0000U) ? 100U :
+									 ((mtype_if >= 0x0002U) ? 2500U : 1000U);
+							for (uint8_t oe = 0; oe < old_eth_cnt && oe < I1905_MAX_PEER_ETH_IFS; oe++) {
+								if (memcmp(old_mac[oe], if_mac, 6U) == 0 && old_spd[oe] > 0U) {
+									pe->speed_mbps = old_spd[oe];
+									break;
+								}
+							}
+							if (memcmp(if_mac, peer->src_mac, 6U) == 0)
+								pe->is_uplink = true;
+						}
+					} else if ((mtype_if >> 8) == 0x01U && !is_zero_mac(if_mac)) {
+						/*
+						 * IEEE 1905.1 Table 6-13/6-14 Wi-Fi Media-Specific Info (10B):
+						 * [0..5] Network Membership (BSSID), [6] Role (0x00=AP),
+						 * [7] AP Channel Bandwidth (0=20,1=40,2=80,3=160,4=80+80,5=320),
+						 * [8] Channel Center Freq Seg 0 / Operating Channel, [9] Seg 1.
+						 */
+						uint8_t ch1 = 0U, role_if = 0xFFU;
+						uint16_t bw_if = 0U;
+						if (mspec_len >= 10U) {
+							const uint8_t *ms = v + q + 9U;
+							role_if = ms[6];
+							ch1 = ms[8];
+							switch (ms[7]) {
+							case 0U: bw_if = 20U; break;
+							case 1U: bw_if = 40U; break;
+							case 2U: bw_if = 80U; break;
+							case 3U: case 4U: bw_if = 160U; break;
+							case 5U: bw_if = 320U; break;
+							default: bw_if = 0U; break;
+							}
+						}
+						uint8_t wband = (ch1 >= 36U && ch1 <= 177U) ? 1U :
+								((ch1 >= 1U && ch1 <= 14U) ? 0U :
+								 ((mtype_if == 0x0101U || mtype_if == 0x0104U ||
+								   mtype_if == 0x0105U || mtype_if == 0x0109U) ? 1U : 0U));
+						if ((role_if & 0xF0U) == 0x40U) {
+							memcpy(peer->bsta_mac, if_mac, 6U);
+						} else if (role_if == 0x00U && (ch1 > 0U || bw_if > 0U)) {
+							bool matched = false;
+							for (uint8_t r = 0; r < peer->radio_count; r++) {
+								if (memcmp(peer->radios[r].ruid, if_mac, 6U) == 0) {
+									if (ch1 > 0U)
+										peer->radios[r].channel = ch1;
+									if (bw_if > 0U && ((wband == 0U && bw_if <= 40U) || (wband > 0U && bw_if <= 320U)))
+										peer->radios[r].bw_mhz = bw_if;
+									matched = true;
+									break;
+								}
+							}
+							if (!matched) {
+								for (uint8_t r = 0; r < peer->radio_count; r++) {
+									if (peer->radios[r].band == wband) {
+										if (ch1 > 0U && peer->radios[r].channel == 0U)
+											peer->radios[r].channel = ch1;
+										if (bw_if > 0U && ((wband == 0U && bw_if <= 40U) || (wband > 0U && bw_if <= 320U)))
+											peer->radios[r].bw_mhz = bw_if;
+										break;
+									}
+								}
+							}
+						} else if (mtype_if == 0x0101U || mtype_if == 0x0104U || mtype_if == 0x0105U) {
+							peer_learn_radio(peer, if_mac, 1U, false);
+						}
+					}
+					q += 9U + mspec_len;
+				}
+			} else if (t == TLV_1905_NEIGHBOR && l >= 6U) {
+				if (!saw_neigh1905) {
+					saw_neigh1905 = true;
+					peer->neigh1905_count = 0;
+				}
+				const uint8_t *lif = v;
+				for (uint8_t e = 0; e < peer->eth_if_count; e++) {
+					if (memcmp(peer->eth_ifs[e].mac, lif, 6U) == 0)
+						peer->eth_ifs[e].has_1905_neigh = true;
+				}
+				for (size_t q = 6U; q + 7U <= l; q += 7U) {
+					const uint8_t *nmac = v + q;
+					if (memcmp(nmac, ctx->al_mac, 6U) == 0) {
+						direct_to_ctrl = true;
+						for (uint8_t e = 0; e < peer->eth_if_count; e++) {
+							if (memcmp(peer->eth_ifs[e].mac, lif, 6U) == 0)
+								peer->eth_ifs[e].is_uplink = true;
+						}
+					}
+					if (!is_zero_mac(nmac) && peer->neigh1905_count < 8U) {
+						bool dup = false;
+						for (uint8_t ni = 0; ni < peer->neigh1905_count; ni++) {
+							if (memcmp(peer->neigh1905_macs[ni], nmac, 6U) == 0) {
+								dup = true;
+								break;
+							}
+						}
+						if (!dup)
+							memcpy(peer->neigh1905_macs[peer->neigh1905_count++], nmac, 6U);
+					}
+				}
+			} else if (t == TLV_NON_1905_NEIGHBOR && l >= 12U) {
+				saw_non1905 = true;
+				const uint8_t *lif = v;
+				for (size_t q = 6U; q + 6U <= l; q += 6U) {
+					const uint8_t *wmac = v + q;
+					if (is_zero_mac(wmac) || (wmac[0] & 0x01U) != 0U ||
+					    memcmp(wmac, ctx->al_mac, 6U) == 0 ||
+					    memcmp(wmac, peer->al_mac, 6U) == 0)
+						continue;
+					if (raw_wsta_cnt < I1905_MAX_WIRED_STAS) {
+						memcpy(raw_wstas[raw_wsta_cnt].mac, wmac, 6U);
+						memcpy(raw_wstas[raw_wsta_cnt].local_if_mac, lif, 6U);
+						raw_wsta_cnt++;
+					}
+				}
+			} else if (t == TLV_MAP_AP_OPERATIONAL_BSS && l >= 1U) {
+				uint8_t nr = v[0];
+				size_t q = 1U;
+				struct i1905_peer_bss old_bss[I1905_MAX_PEER_BSSIDS];
+				uint8_t old_bcnt = peer->bssid_count;
+
+				memcpy(old_bss, peer->bss_detail, sizeof(old_bss));
 				peer->bssid_count = 0;
+				for (uint8_t bi = 0; bi < I1905_MAX_PEER_BSSIDS; bi++) {
+					memset(&peer->bss_detail[bi], 0, sizeof(peer->bss_detail[bi]));
+					peer->bss_detail[bi].band = 0xFFU;
+				}
+
 				for (uint8_t r = 0; r < nr && q + 7U <= l; r++) {
 					const uint8_t *ruid = v + q;
 					uint8_t nbss = v[q + 6U];
-					peer_learn_radio(peer, ruid, (r < 2) ? r : 1U, false);
+					if (nr >= 2U)
+						peer_learn_radio(peer, ruid, (r == 0U) ? 0U : ((r == 1U) ? 1U : 2U), false);
 					q += 7U;
 					for (uint8_t b = 0; b < nbss && q + 7U <= l; b++) {
 						uint8_t slen = v[q + 6U];
@@ -4118,8 +6803,22 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 							q = l;
 							break;
 						}
-						if (peer->bssid_count < I1905_MAX_PEER_BSSIDS)
-							memcpy(peer->bssids[peer->bssid_count++], v + q, 6);
+						if (peer->bssid_count < I1905_MAX_PEER_BSSIDS) {
+							uint8_t bidx = peer->bssid_count++;
+							memcpy(peer->bssids[bidx], v + q, 6U);
+							memcpy(peer->bss_detail[bidx].bssid, v + q, 6U);
+							memcpy(peer->bss_detail[bidx].ruid, ruid, 6U);
+							sanitize_utf8_str(v + q + 7U, slen,
+									  peer->bss_detail[bidx].ssid,
+									  sizeof(peer->bss_detail[bidx].ssid));
+							for (uint8_t ob = 0; ob < old_bcnt && ob < I1905_MAX_PEER_BSSIDS; ob++) {
+								if (memcmp(old_bss[ob].bssid, v + q, 6U) == 0) {
+									peer->bss_detail[bidx].chan_util_pct = old_bss[ob].chan_util_pct;
+									peer->bss_detail[bidx].assoc_cnt = old_bss[ob].assoc_cnt;
+									break;
+								}
+							}
+						}
 						for (uint8_t bi = 0; bi < ctx->bss_count && bi < I1905_MAX_BSS_SLOTS; bi++) {
 							if (ctx->bss[bi].enabled &&
 							    slen == strlen(ctx->bss[bi].ssid) &&
@@ -4131,38 +6830,70 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 						q += 7U + slen;
 					}
 				}
-			} else if (t == TLV_MAP_ASSOCIATED_CLIENTS && l >= 1) {
+				peer_rebind_bss_and_sta_bands(peer);
+			} else if (t == TLV_MAP_ASSOCIATED_CLIENTS && l >= 1U) {
 				uint8_t old_cnt = peer->sta_count;
 				uint8_t old_macs[I1905_MAX_STAS_PER_PEER][6];
 				int8_t old_rssi[I1905_MAX_STAS_PER_PEER];
 				uint16_t old_rx[I1905_MAX_STAS_PER_PEER];
 				uint16_t old_tx[I1905_MAX_STAS_PER_PEER];
+				uint8_t old_gen[I1905_MAX_STAS_PER_PEER];
+				uint8_t old_ret[I1905_MAX_STAS_PER_PEER];
+				uint8_t old_kv[I1905_MAX_STAS_PER_PEER];
+				uint8_t cap_queries_sent = 0U;
 
 				memcpy(old_macs, peer->sta_macs, sizeof(old_macs));
 				memcpy(old_rssi, peer->sta_rssi, sizeof(old_rssi));
 				memcpy(old_rx, peer->sta_rx_mbps, sizeof(old_rx));
 				memcpy(old_tx, peer->sta_tx_mbps, sizeof(old_tx));
+				memcpy(old_gen, peer->sta_wifi_gen, sizeof(old_gen));
+				memcpy(old_ret, peer->sta_cap_retries, sizeof(old_ret));
+				memcpy(old_kv, peer->sta_11kv, sizeof(old_kv));
 
 				uint8_t nbss = v[0];
-				size_t q = 1;
+				size_t q = 1U;
 				peer->sta_count = 0;
+				memset(peer->sta_bssid, 0, sizeof(peer->sta_bssid));
+				memset(peer->sta_band, 0xFF, sizeof(peer->sta_band));
+				memset(peer->sta_age_sec, 0, sizeof(peer->sta_age_sec));
+				memset(peer->sta_wifi_gen, 0, sizeof(peer->sta_wifi_gen));
+				memset(peer->sta_cap_retries, 0, sizeof(peer->sta_cap_retries));
+				memset(peer->sta_11kv, 0, sizeof(peer->sta_11kv));
 				memset(peer->sta_rssi, 0, sizeof(peer->sta_rssi));
 				memset(peer->sta_rx_mbps, 0, sizeof(peer->sta_rx_mbps));
 				memset(peer->sta_tx_mbps, 0, sizeof(peer->sta_tx_mbps));
 
 				for (uint8_t b = 0; b < nbss && q + 8U <= l; b++) {
+					const uint8_t *bss_mac = v + q;
 					uint16_t nsta = rd_be16(v + q + 6U);
+					uint8_t bband = peer_resolve_bssid_band(peer, bss_mac);
 					q += 8U;
 					for (uint16_t s = 0; s < nsta && q + 8U <= l; s++) {
 						if (peer->sta_count < I1905_MAX_STAS_PER_PEER) {
 							uint8_t idx = peer->sta_count++;
-							memcpy(peer->sta_macs[idx], v + q, 6);
+							memcpy(peer->sta_macs[idx], v + q, 6U);
+							memcpy(peer->sta_bssid[idx], bss_mac, 6U);
+							peer->sta_band[idx] = bband;
+							peer->sta_age_sec[idx] = rd_be16(v + q + 6U);
 							for (uint8_t oi = 0; oi < old_cnt; oi++) {
-								if (memcmp(old_macs[oi], v + q, 6) == 0) {
+								if (memcmp(old_macs[oi], v + q, 6U) == 0) {
 									peer->sta_rssi[idx] = old_rssi[oi];
 									peer->sta_rx_mbps[idx] = old_rx[oi];
 									peer->sta_tx_mbps[idx] = old_tx[oi];
+									peer->sta_wifi_gen[idx] = old_gen[oi];
+									peer->sta_cap_retries[idx] = old_ret[oi];
+									peer->sta_11kv[idx] = old_kv[oi];
 									break;
+								}
+							}
+							if (ctx->is_controller && peer->sta_wifi_gen[idx] == 0U) {
+								if (peer->sta_cap_retries[idx] >= 2U) {
+									/* PH-04: Cap retries at 2 to prevent 0x8009 storm & HOL starvation */
+									peer->sta_wifi_gen[idx] = 1U;
+								} else if (cap_queries_sent < 2U) {
+									send_client_cap_query(ctx, peer, bss_mac, v + q);
+									peer->sta_cap_retries[idx]++;
+									cap_queries_sent++;
 								}
 							}
 						}
@@ -4171,6 +6902,35 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 				}
 			}
 			p += 3U + l;
+		}
+
+		if (saw_neigh1905)
+			peer->hops = direct_to_ctrl ? 1U : (peer->neigh1905_count > 0U ? 2U : 1U);
+
+		/*
+		 * DEF-06 (ERROR-TABLE.md:27): Only retain TLV 0x06 Non-1905 wired STAs when
+		 * TLV 0x03 reported >= 2 distinct Ethernet interface MACs (per-port DSA/switch)
+		 * AND local_if_mac is explicitly a non-uplink port with zero 1905 neighbors.
+		 * Single-bridge-MAC agents (br-lan) dump the upstream LAN FDB in TLV 0x06!
+		 */
+		if (saw_dev_info || saw_non1905) {
+			peer->wired_sta_count = 0;
+			if (peer->eth_if_count >= 2U) {
+				for (uint8_t wi = 0; wi < raw_wsta_cnt; wi++) {
+					bool non_uplink_port = false;
+					for (uint8_t e = 0; e < peer->eth_if_count; e++) {
+						if (memcmp(peer->eth_ifs[e].mac,
+							   raw_wstas[wi].local_if_mac, 6U) == 0) {
+							if (!peer->eth_ifs[e].is_uplink &&
+							    !peer->eth_ifs[e].has_1905_neigh)
+								non_uplink_port = true;
+							break;
+						}
+					}
+					if (non_uplink_port && peer->wired_sta_count < I1905_MAX_WIRED_STAS)
+						peer->wired_stas[peer->wired_sta_count++] = raw_wstas[wi];
+				}
+			}
 		}
 	} else if (mtype == CMDU_HIGHER_LAYER_QUERY && ctx->enabled) {
 		send_higher_layer_resp(ctx, peer, rx_ifindex, src_mac, mid);
@@ -4264,14 +7024,16 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 			    tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_SUPPORTED_FREQ_BAND, &req_band, 1) &&
 			    tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_SUPPORTED_SERVICE, sup_svc, 2) &&
 			    tlv_put_zte_dev_iden_ext_peer(ctx, peer, rtlvs, sizeof(rtlvs), &roff) &&
-			    tlv_put_map_profile_peer(peer, rtlvs, sizeof(rtlvs), &roff))
+			    tlv_put_map_profile_peer(ctx, peer, rtlvs, sizeof(rtlvs), &roff))
 				(void)send_cmdu_tlvs(ctx, rx_ifindex, src_mac,
 						     CMDU_AP_AUTOCONFIG_RESPONSE, mid, false, rtlvs, roff);
 			emit_diag_event(ctx, now_mono, src_mac, rx_ifname, "0x0007_search",
-					(req_band == 1) ? "band=5G -> 0x0008 Resp" : "band=2.4G -> 0x0008 Resp");
+					(req_band == 0x04U) ? "band=6G -> 0x0008 Resp" :
+					((req_band == 1U) ? "band=5G -> 0x0008 Resp" : "band=2.4G -> 0x0008 Resp"));
 		}
-	} else if (mtype == CMDU_AP_AUTOCONFIG_RESPONSE && !ctx->is_controller) {
-		uint8_t band = 0;
+	} else if (mtype == CMDU_AP_AUTOCONFIG_RESPONSE && !ctx->is_controller &&
+		   (ctx->enabled || now_mono < ctx->pair_until_mono)) {
+		uint8_t fband = 0;
 		size_t p = 0;
 		while (p + 3U <= tlvs_len) {
 			uint8_t t = tlvs[p];
@@ -4279,24 +7041,39 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 			if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
 				break;
 			if (t == TLV_SUPPORTED_FREQ_BAND && l == 1)
-				band = tlvs[p + 3U];
+				fband = tlvs[p + 3U];
 			p += 3U + l;
 		}
-		slave_send_wsc_m1(ctx, rx_ifindex, src_mac, (band >= 1) ? 1U : 0U);
+		if (!ctx->slave_m1_active || (ctx->slave_m1_mono > 0 && (now_mono - ctx->slave_m1_mono) >= 12)) {
+			uint8_t band = (fband == 0x04U) ? 2U : ((fband >= 1U) ? 1U : 0U);
+			ctx->slave_done_bands = 0;
+			slave_send_wsc_m1(ctx, rx_ifindex, src_mac, band, now_mono);
+		}
 	} else if (mtype == CMDU_AP_AUTOCONFIG_RENEW && !ctx->is_controller && ctx->enabled) {
-		uint8_t band = 0;
+		/*
+		 * E6-029 / E6-114 Counter-Proof Fix: WFA Multi-AP §7.1 requires direct 0x0009
+		 * WSC M1 to Controller on 0x000A Renew. Guard against back-to-back dual-band
+		 * 0x000A bursts clobbering an in-flight DH-1536 keypair (slave_m1_active),
+		 * while allowing recovery after a 12s timeout if a previous M1/M2 was lost.
+		 */
+		uint8_t fband = 0;
 		size_t p = 0;
-		ctx->slave_done_bands = 0;
 		while (p + 3U <= tlvs_len) {
 			uint8_t t = tlvs[p];
 			uint16_t l = rd_be16(tlvs + p + 1U);
 			if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
 				break;
 			if (t == TLV_SUPPORTED_FREQ_BAND && l == 1)
-				band = tlvs[p + 3U];
+				fband = tlvs[p + 3U];
+			else if (t == TLV_AL_MAC_ADDRESS && l == 6)
+				memcpy(ctx->ctrl_al_mac, tlvs + p + 3U, 6U);
 			p += 3U + l;
 		}
-		(void)i1905_slave_send_autoconfig_search(ctx, (band >= 1) ? 1U : 0U, now_mono);
+		if (!ctx->slave_m1_active || (ctx->slave_m1_mono > 0 && (now_mono - ctx->slave_m1_mono) >= 12)) {
+			uint8_t band = (fband == 0x04U) ? 2U : ((fband >= 1U) ? 1U : 0U);
+			ctx->slave_done_bands = 0;
+			slave_send_wsc_m1(ctx, rx_ifindex, src_mac, band, now_mono);
+		}
 	} else if (mtype == CMDU_AP_AUTOCONFIG_WSC &&
 		   ctx->proto_mode != PROTO_MODE_PASSIVE_ONLY) {
 		const uint8_t *rx_ruid = NULL;
@@ -4314,8 +7091,10 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 				rx_ruid = v;
 				if (peer) {
 					uint8_t opcls = v[8];
-					peer_learn_radio(peer, v, (opcls >= 115) ? 1U : 0U, true);
+					peer_learn_radio(peer, v, (opcls >= 131U) ? 2U : ((opcls >= 115U) ? 1U : 0U), true);
 				}
+			} else if (!ctx->is_controller && t == TLV_MAP_DEFAULT_8021Q_SETTINGS && l >= 2U) {
+				ctx->primary_vid = rd_be16(v) & 0x0FFFU;
 			}
 			p += 3U + l;
 		}
@@ -4331,7 +7110,8 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 				if (ctx->is_controller && ctx->enabled) {
 					handle_controller_wsc_tlv(ctx, rx_ifindex, rx_ifname,
 								  src_mac, mid, rx_ruid, v, l, now_mono);
-				} else if (!ctx->is_controller) {
+				} else if (!ctx->is_controller &&
+					   (ctx->enabled || now_mono < ctx->pair_until_mono)) {
 					if (slave_handle_wsc_m2(ctx, src_mac, rx_ifname, v, l, m2_idx)) {
 						slave_got_m2 = true;
 						m2_idx++;
@@ -4342,49 +7122,119 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 		}
 
 		if (slave_got_m2 && !ctx->is_controller) {
-			uint8_t done_bit = (uint8_t)(1U << (ctx->slave_m1_band & 1U));
+			uint8_t done_bit = (uint8_t)(1U << (ctx->slave_m1_band & 3U));
 			uint8_t other_band = (ctx->slave_m1_band == 0) ? 1U : 0U;
 			uint8_t other_bit = (uint8_t)(1U << other_band);
 
 			ctx->slave_done_bands |= done_bit;
 			ctx->slave_m1_active = false;
+			ctx->slave_m1_mono = 0;
 			zm_memzero_explicit(ctx->slave_priv, sizeof(ctx->slave_priv));
 
 			if (!(ctx->slave_done_bands & other_bit))
-				(void)i1905_slave_send_autoconfig_search(ctx, other_band, now_mono);
+				slave_send_wsc_m1(ctx, rx_ifindex, src_mac, other_band, now_mono);
 		}
 	} else if (mtype == CMDU_CHANNEL_SEL_REQ && !ctx->is_controller && ctx->enabled) {
-		int ch = -1, pwr = -1;
-		uint8_t opcls = 0;
-		size_t p = 0;
+		/*
+		 * E6-052 Counter-Proof Fix: Reply 0x8007 with real Radio RUID(s) in TLV 0x8E
+		 * (never AL MAC when local_radios exist), emit slave_radio_cfg per band,
+		 * and follow up with 0x8008 Operating Channel Report.
+		 */
+		uint8_t resp_tlv[128];
+		size_t roff = 0, p = 0;
+		int band_ch[3] = { -1, -1, -1 };
+		int band_pwr[3] = { -1, -1, -1 };
+		bool ruid_replied[I1905_MAX_RADIOS] = { false, false, false };
+		uint8_t n_resp = 0U;
+
+		ctx->chan_sel_rx++;
+		memcpy(ctx->ctrl_src_mac, src_mac, 6U);
+		ctx->ctrl_ifindex = rx_ifindex;
+
 		while (p + 3U <= tlvs_len) {
 			uint8_t t = tlvs[p];
 			uint16_t l = rd_be16(tlvs + p + 1U);
 			if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
 				break;
 			const uint8_t *v = tlvs + p + 3U;
-			if (t == TLV_MAP_CHANNEL_PREFERENCE && l >= 11 && v[6] >= 1 && v[8] >= 1) {
-				opcls = v[7];
-				ch = v[9];
-			} else if (t == TLV_MAP_TX_POWER_LIMIT && l >= 7) {
-				pwr = v[6];
+			if (t == TLV_MAP_CHANNEL_PREFERENCE && l >= 11U && v[6] >= 1U && v[8] >= 1U) {
+				uint8_t opcls = v[7];
+				uint8_t ch = v[9];
+				uint8_t b = (opcls >= 131U) ? 2U : ((opcls >= 115U || ch > 14U) ? 1U : 0U);
+				band_ch[b] = (int)ch;
+				uint8_t rbody[7];
+				const struct i1905_local_radio *lr = find_local_radio_by_band(ctx, b);
+				memcpy(rbody, (lr && !is_zero_mac(lr->ruid)) ? lr->ruid : v, 6U);
+				rbody[6] = 0x00U; /* Accept */
+				if (b < I1905_MAX_RADIOS && !ruid_replied[b]) {
+					ruid_replied[b] = true;
+					if (tlv_put(resp_tlv, sizeof(resp_tlv), &roff, TLV_MAP_CHANNEL_SEL_RESP, rbody, 7U))
+						n_resp++;
+				}
+				for (uint8_t r = 0; r < ctx->local_radio_count; r++) {
+					if (ctx->local_radios[r].band == b) {
+						ctx->local_radios[r].channel = ch;
+						ctx->local_radios[r].opclass = opcls;
+					}
+				}
+			} else if (t == TLV_MAP_TX_POWER_LIMIT && l >= 7U) {
+				uint8_t b = 1U;
+				for (uint8_t r = 0; r < ctx->local_radio_count; r++) {
+					if (memcmp(ctx->local_radios[r].ruid, v, 6U) == 0) {
+						b = ctx->local_radios[r].band;
+						ctx->local_radios[r].txpower = v[6];
+						break;
+					}
+				}
+				if (b < 3U)
+					band_pwr[b] = (int)v[6];
+				if (b < I1905_MAX_RADIOS && !ruid_replied[b]) {
+					uint8_t rbody[7];
+					memcpy(rbody, v, 6U);
+					rbody[6] = 0x00U;
+					ruid_replied[b] = true;
+					if (tlv_put(resp_tlv, sizeof(resp_tlv), &roff, TLV_MAP_CHANNEL_SEL_RESP, rbody, 7U))
+						n_resp++;
+				}
 			}
 			p += 3U + l;
 		}
-		uint8_t resp_tlv[16], rbody[7];
-		size_t roff = 0;
-		memcpy(rbody, ctx->al_mac, 6);
-		rbody[6] = 0x00;
-		if (tlv_put(resp_tlv, sizeof(resp_tlv), &roff, TLV_MAP_CHANNEL_SEL_RESP, rbody, 7))
-			(void)send_cmdu_tlvs(ctx, rx_ifindex, src_mac,
-					     CMDU_CHANNEL_SEL_RESP, mid, false, resp_tlv, roff);
-		if (ctx->ev_cb && (ch >= 0 || pwr > 0)) {
-			char jbuf[128];
-			snprintf(jbuf, sizeof(jbuf),
-				 "{\"band\":\"%s\",\"channel\":%d,\"txpower\":%d}",
-				 (opcls >= 115) ? "5g" : "2g", ch, pwr);
-			ctx->ev_cb(ctx->cb_priv, "slave_radio_cfg", src_mac, rx_ifname, jbuf);
+		if (n_resp == 0U) {
+			if (ctx->local_radio_count > 0U) {
+				for (uint8_t r = 0; r < ctx->local_radio_count && r < I1905_MAX_RADIOS; r++) {
+					uint8_t rbody[7];
+					memcpy(rbody, ctx->local_radios[r].ruid, 6U);
+					rbody[6] = 0x00U;
+					(void)tlv_put(resp_tlv, sizeof(resp_tlv), &roff, TLV_MAP_CHANNEL_SEL_RESP, rbody, 7U);
+				}
+			} else {
+				uint8_t rbody[7];
+				memcpy(rbody, ctx->al_mac, 6U);
+				rbody[6] = 0x00U;
+				(void)tlv_put(resp_tlv, sizeof(resp_tlv), &roff, TLV_MAP_CHANNEL_SEL_RESP, rbody, 7U);
+			}
 		}
+		(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, src_mac,
+					  CMDU_CHANNEL_SEL_RESP, mid,
+					  resp_tlv, sizeof(resp_tlv), roff);
+		bool emitted_radio_cfg = false;
+		if (ctx->ev_cb) {
+			static const char * const bnames[3] = { "2g", "5g", "6g" };
+			for (uint8_t b = 0; b < 3U; b++) {
+				if (band_ch[b] >= 0 || band_pwr[b] > 0) {
+					char jbuf[128];
+					snprintf(jbuf, sizeof(jbuf),
+						 "{\"band\":\"%s\",\"channel\":%d,\"txpower\":%d}",
+						 bnames[b], band_ch[b], band_pwr[b]);
+					ctx->ev_cb(ctx->cb_priv, "slave_radio_cfg", src_mac, rx_ifname, jbuf);
+					emitted_radio_cfg = true;
+				}
+			}
+		}
+		if (!emitted_radio_cfg)
+			(void)i1905_agent_send_oper_chan_report(ctx, now_mono);
+	} else if (mtype == CMDU_CHANNEL_SEL_RESP) {
+		ack_reliable_cmdu(ctx, mid);
 	} else if (mtype == CMDU_OPERATING_CHANNEL_REPORT) {
 		struct i1905_peer *op_peer = peer ? peer :
 			find_or_alloc_peer(ctx, peer_al, src_mac, rx_ifindex, rx_ifname, now_mono);
@@ -4404,12 +7254,20 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 						uint8_t ch = v[8];
 						uint8_t txp = v[7U + nop * 2U];
 						uint8_t rband = (opcls >= 131U) ? 2U : ((opcls >= 115U || ch > 14U) ? 1U : 0U);
+						uint16_t max_bw = 0U;
+						for (uint8_t oi = 0; oi < nop; oi++) {
+							uint16_t bw = opclass_to_bw_mhz(v[7U + oi * 2U]);
+							if (bw > max_bw)
+								max_bw = bw;
+						}
 						peer_learn_radio(op_peer, ruid, rband, true);
 						for (uint8_t r = 0; r < op_peer->radio_count; r++) {
 							if (memcmp(op_peer->radios[r].ruid, ruid, 6) == 0) {
 								op_peer->radios[r].channel = ch;
 								if (txp > 0U && txp <= 35U)
 									op_peer->radios[r].txpower = txp;
+								if (max_bw > 0U)
+									op_peer->radios[r].bw_mhz = max_bw;
 								break;
 							}
 						}
@@ -4419,10 +7277,81 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 			}
 		}
 		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+	} else if (mtype == CMDU_AP_METRICS_QUERY && ctx->enabled) {
+		uint8_t q_bssids[I1905_MAX_PEER_BSSIDS][6];
+		uint8_t n_q = 0U;
+		size_t p = 0;
+		while (p + 3U <= tlvs_len) {
+			uint8_t t = tlvs[p];
+			uint16_t l = rd_be16(tlvs + p + 1U);
+			if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+				break;
+			const uint8_t *v = tlvs + p + 3U;
+			if (t == TLV_MAP_AP_METRIC_QUERY && l >= 1U) {
+				uint8_t nb = v[0];
+				for (uint8_t bi = 0; bi < nb && (size_t)(1U + (bi + 1U) * 6U) <= l &&
+				     n_q < I1905_MAX_PEER_BSSIDS; bi++) {
+					memcpy(q_bssids[n_q++], v + 1U + (size_t)bi * 6U, 6U);
+				}
+			}
+			p += 3U + l;
+		}
+		(void)agent_send_ap_metrics_response(ctx, peer, rx_ifindex, src_mac, mid,
+						     q_bssids, n_q);
 	} else if (mtype == CMDU_AP_METRICS_RESPONSE ||
 		   mtype == CMDU_ASSOC_STA_LINK_METRICS_RSP) {
+		if (peer) {
+			size_t p = 0;
+			while (p + 3U <= tlvs_len) {
+				uint8_t t = tlvs[p];
+				uint16_t l = rd_be16(tlvs + p + 1U);
+				if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+					break;
+				const uint8_t *v = tlvs + p + 3U;
+				if (t == TLV_MAP_AP_METRICS && l >= 9U) {
+					uint8_t util = (uint8_t)(((uint16_t)v[6] * 100U) / 255U);
+					uint16_t acnt = rd_be16(v + 7U);
+					/* TP-Link EasyMesh emits Number of STAs in little-endian (e.g. 03 00 -> 3) */
+					if ((peer->is_tplink_ez && v[7] <= 128U && v[8] == 0U) ||
+					    (acnt > 255U && (acnt & 0x00FFU) == 0U && v[7] <= 128U))
+						acnt = (uint16_t)v[7] | ((uint16_t)v[8] << 8);
+					for (uint8_t b = 0; b < peer->bssid_count && b < I1905_MAX_PEER_BSSIDS; b++) {
+						if (memcmp(peer->bss_detail[b].bssid, v, 6U) == 0) {
+							peer->bss_detail[b].chan_util_pct = util;
+							peer->bss_detail[b].assoc_cnt = acnt;
+							break;
+						}
+					}
+				}
+				p += 3U + l;
+			}
+		}
 		parse_sta_link_metrics_tlvs(peer, tlvs, tlvs_len);
 		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+	} else if (mtype == CMDU_LINK_METRIC_RESPONSE && peer) {
+		size_t p = 0;
+		while (p + 3U <= tlvs_len) {
+			uint8_t t = tlvs[p];
+			uint16_t l = rd_be16(tlvs + p + 1U);
+			if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+				break;
+			const uint8_t *v = tlvs + p + 3U;
+			if (t == TLV_TX_LINK_METRIC && l >= 41U) {
+				for (size_t q = 12U; q + 29U <= l; q += 29U) {
+					const uint8_t *lif = v + q;
+					uint16_t phy = rd_be16(v + q + 27U);
+					if (phy >= 10U && phy <= 10000U) {
+						for (uint8_t e = 0; e < peer->eth_if_count; e++) {
+							if (memcmp(peer->eth_ifs[e].mac, lif, 6U) == 0) {
+								peer->eth_ifs[e].speed_mbps = phy;
+								break;
+							}
+						}
+					}
+				}
+			}
+			p += 3U + l;
+		}
 	} else if (mtype == CMDU_LINK_METRIC_QUERY && ctx->enabled) {
 		uint8_t qtype = 0x02U; /* 0=TX, 1=RX, 2=both */
 		size_t p = 0;
@@ -4451,13 +7380,15 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 			memcpy(txm + 6U, peer_al, 6);
 			memcpy(txm + 12U, ctx->al_mac, 6);
 			memcpy(txm + 18U, peer_al, 6);
-			wr_be16(txm + 24U, 0x0001U); /* IEEE 802.3ab Gigabit Ethernet */
-			txm[26] = 0x00U;             /* BridgeFlag = 0 */
-			wr_be32(txm + 27U, 0U);      /* PacketErrors */
-			wr_be32(txm + 31U, 1U);      /* TransmittedPackets */
-			wr_be16(txm + 35U, 1000U);   /* MACThroughputCapacity (Mbps) */
-			wr_be16(txm + 37U, 100U);    /* LinkAvailability (%) */
-			wr_be16(txm + 39U, 1000U);   /* PHYRate (Mbps) */
+			uint16_t link_mbps = (ctx->uplink_speed_mbps >= 10U && ctx->uplink_speed_mbps <= 10000U) ?
+					     ctx->uplink_speed_mbps : 1000U;
+			wr_be16(txm + 24U, 0x0001U);   /* IEEE 802.3ab Gigabit Ethernet */
+			txm[26] = 0x00U;               /* BridgeFlag = 0 */
+			wr_be32(txm + 27U, 0U);        /* PacketErrors */
+			wr_be32(txm + 31U, 1U);        /* TransmittedPackets */
+			wr_be16(txm + 35U, link_mbps); /* MACThroughputCapacity (Mbps) */
+			wr_be16(txm + 37U, 100U);      /* LinkAvailability (%) */
+			wr_be16(txm + 39U, link_mbps); /* PHYRate (Mbps) */
 			(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_TX_LINK_METRIC, txm, sizeof(txm));
 		}
 		if (qtype == 0x01U || qtype == 0x02U) {
@@ -4473,42 +7404,836 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 			rxm[34] = 0xFFU;             /* RSSI N/A for wired Ethernet */
 			(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_RX_LINK_METRIC, rxm, sizeof(rxm));
 		}
-		if (peer && peer->is_tplink_ez && peer->tp_pw_ready) {
-			if (tlv_put_tplink_common_tail(ctx, rtlvs, sizeof(rtlvs), &roff))
-				(void)tp_send_encrypted_cmdu(ctx, rx_ifindex, src_mac,
-							     CMDU_LINK_METRIC_RESPONSE, mid,
-							     false, 0x00U, rtlvs, roff);
-		} else {
-			(void)send_cmdu_tlvs(ctx, rx_ifindex, src_mac,
-					     CMDU_LINK_METRIC_RESPONSE, mid, false, rtlvs, roff);
-		}
+		(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, src_mac,
+					  CMDU_LINK_METRIC_RESPONSE, mid,
+					  rtlvs, sizeof(rtlvs), roff);
 	} else if (mtype == CMDU_AP_CAP_QUERY && ctx->enabled) {
-		uint8_t rtlvs[128];
-		size_t roff = 0;
-		uint8_t ap_cap = 0x00U;
-		if (tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_AP_CAPABILITY, &ap_cap, 1U)) {
-			if (peer && peer->is_tplink_ez && peer->tp_pw_ready) {
-				if (tlv_put_tplink_common_tail(ctx, rtlvs, sizeof(rtlvs), &roff))
-					(void)tp_send_encrypted_cmdu(ctx, rx_ifindex, src_mac,
-								     CMDU_AP_CAP_REPORT, mid,
-								     false, 0x00U, rtlvs, roff);
-			} else {
-				(void)send_cmdu_tlvs(ctx, rx_ifindex, src_mac,
-						     CMDU_AP_CAP_REPORT, mid, false, rtlvs, roff);
+		/*
+		 * E6-031..038: Complete WFA Multi-AP R1-R3 AP Capability Report (0x8002):
+		 * TLV 0xA1 + per-radio 0x85/0x86/0x87/0x88 + 0xA5 + 0xB3 + 0xB4 + 0xD4.
+		 */
+		uint8_t rtlvs[768], scan_cap[64], inv[160];
+		size_t roff = 0, sc_off = 1U, ioff = 0;
+		uint8_t ap_cap = 0xC0U; /* Unassoc STA metrics + Agent RCPI steering */
+		uint8_t rcnt = ctx->local_radio_count;
+		struct i1905_local_radio fb_radios[2];
+		const struct i1905_local_radio *rlist = ctx->local_radios;
+
+		if (rcnt == 0U) {
+			memset(fb_radios, 0, sizeof(fb_radios));
+			for (uint8_t r = 0; r < 2U; r++) {
+				memcpy(fb_radios[r].ruid, ctx->al_mac, 6U);
+				fb_radios[r].ruid[5] = (uint8_t)(fb_radios[r].ruid[5] + r);
+				fb_radios[r].band = r;
+				fb_radios[r].channel = (r == 0U) ? 6U : 36U;
+				fb_radios[r].opclass = (r == 0U) ? 81U : 128U;
+				fb_radios[r].txpower = 23U;
+				fb_radios[r].wifi_gen = ctx->wifi5_compat ? 5U : 6U;
+				fb_radios[r].bw_mhz = (r == 0U) ? 40U : 160U;
+			}
+			rlist = fb_radios;
+			rcnt = 2U;
+		}
+
+		(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_AP_CAPABILITY, &ap_cap, 1U);
+		scan_cap[0] = rcnt;
+		for (uint8_t r = 0; r < rcnt && r < I1905_MAX_RADIOS; r++) {
+			const struct i1905_local_radio *lr = &rlist[r];
+			uint8_t opcls = lr->opclass ? lr->opclass :
+					((lr->band == 2U) ? 131U : ((lr->band == 1U) ? 115U : 81U));
+			uint8_t gen = lr->wifi_gen ? lr->wifi_gen : (ctx->wifi5_compat ? 5U : 6U);
+			uint8_t bcap[11];
+			memcpy(bcap, lr->ruid, 6U);
+			bcap[6] = 4U;
+			bcap[7] = 1U;
+			bcap[8] = opcls;
+			bcap[9] = lr->txpower ? lr->txpower : 23U;
+			bcap[10] = 0U;
+			(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_AP_RADIO_BASIC_CAP, bcap, 11U);
+
+			if (lr->band <= 1U) {
+				uint8_t ht[7];
+				memcpy(ht, lr->ruid, 6U);
+				ht[6] = (lr->bw_mhz >= 40U || lr->band == 1U) ? 0x5EU : 0x5CU;
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_AP_HT_CAP, ht, 7U);
+			}
+			if (lr->band == 1U && gen >= 5U) {
+				uint8_t vht[12];
+				memcpy(vht, lr->ruid, 6U);
+				wr_be16(vht + 6U, 0xFFFAU);
+				wr_be16(vht + 8U, 0xFFFAU);
+				vht[10] = (lr->bw_mhz >= 160U) ? 0x53U : 0x52U;
+				vht[11] = (lr->bw_mhz >= 160U) ? 0x90U : 0x80U;
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_AP_VHT_CAP, vht, 12U);
+			}
+			if (gen >= 6U && !ctx->wifi5_compat) {
+				uint8_t he[17];
+				bool is160 = (lr->band >= 1U && lr->bw_mhz >= 160U);
+				uint8_t mlen = is160 ? 8U : 4U;
+				memcpy(he, lr->ruid, 6U);
+				he[6] = mlen;
+				for (uint8_t mi = 0; mi < mlen; mi += 2U)
+					wr_be16(he + 7U + mi, 0xFFFAU);
+				he[7U + mlen] = is160 ? 0x25U : 0x24U;
+				he[8U + mlen] = is160 ? 0xD0U : 0x90U;
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_AP_HE_CAP,
+					      he, (uint16_t)(9U + mlen));
+			}
+			if (sc_off + 14U <= sizeof(scan_cap)) {
+				memcpy(scan_cap + sc_off, lr->ruid, 6U); sc_off += 6U;
+				scan_cap[sc_off++] = 0x00U;
+				wr_be32(scan_cap + sc_off, 0U); sc_off += 4U;
+				scan_cap[sc_off++] = 1U;
+				scan_cap[sc_off++] = opcls;
+				scan_cap[sc_off++] = 0U;
 			}
 		}
-	} else if (mtype == CMDU_MULTIAP_POLICY_CFG_REQ ||
-		   mtype == CMDU_CLIENT_ASSOC_CTRL_REQ ||
-		   mtype == CMDU_CLIENT_STEERING_REQ ||
-		   mtype == CMDU_AP_CAP_REPORT ||
-		   mtype == CMDU_CHAN_PREF_REPORT ||
-		   mtype == CMDU_CLIENT_CAP_REPORT ||
-		   mtype == CMDU_CLIENT_STEERING_BTM_REPORT ||
-		   mtype == CMDU_STEERING_COMPLETED ||
-		   mtype == CMDU_HIGHER_LAYER_DATA) {
+
+		uint8_t p2cap[4] = { 0x00U, 0x00U, 0x00U, 0x02U };
+		(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_CHANNEL_SCAN_CAP, scan_cap, (uint16_t)sc_off);
+		(void)tlv_put_map_profile_peer(ctx, peer, rtlvs, sizeof(rtlvs), &roff);
+		(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_PROFILE2_AP_CAP, p2cap, 4U);
+
+		/* WFA Multi-AP R3 §17.2.76 Device Inventory TLV (0xD4) */
+		char sn_s[20];
+		const char *sw_s = "ZWRT-3.0.0";
+		const char *ee_s = "OpenWrt-25.12";
+		const char *chip_s = ctx->model[0] ? ctx->model : "ZX279132";
+		snprintf(sn_s, sizeof(sn_s), "%02X%02X%02X%02X%02X%02X",
+			 ctx->al_mac[0], ctx->al_mac[1], ctx->al_mac[2],
+			 ctx->al_mac[3], ctx->al_mac[4], ctx->al_mac[5]);
+		uint8_t l_sn = (uint8_t)strlen(sn_s), l_sw = (uint8_t)strlen(sw_s);
+		uint8_t l_ee = (uint8_t)strlen(ee_s), l_ch = (uint8_t)strlen(chip_s);
+		inv[ioff++] = l_sn; memcpy(inv + ioff, sn_s, l_sn); ioff += l_sn;
+		inv[ioff++] = l_sw; memcpy(inv + ioff, sw_s, l_sw); ioff += l_sw;
+		inv[ioff++] = l_ee; memcpy(inv + ioff, ee_s, l_ee); ioff += l_ee;
+		size_t inv_rcnt_pos = ioff++;
+		uint8_t inv_rcnt = 0U;
+		for (uint8_t r = 0; r < rcnt && r < I1905_MAX_RADIOS && ioff + 7U + l_ch <= sizeof(inv); r++) {
+			memcpy(inv + ioff, rlist[r].ruid, 6U); ioff += 6U;
+			inv[ioff++] = l_ch; memcpy(inv + ioff, chip_s, l_ch); ioff += l_ch;
+			inv_rcnt++;
+		}
+		inv[inv_rcnt_pos] = inv_rcnt;
+		(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_DEVICE_INVENTORY, inv, (uint16_t)ioff);
+
+		ctx->cap_rpt_tx++;
+		(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, src_mac,
+					  CMDU_AP_CAP_REPORT, mid,
+					  rtlvs, sizeof(rtlvs), roff);
+	} else if (mtype == CMDU_AP_CAP_REPORT) {
+		ctx->cap_rpt_rx++;
+		if (peer) {
+			size_t p = 0;
+			peer->cap_reported = true;
+			while (p + 3U <= tlvs_len) {
+				uint8_t t = tlvs[p];
+				uint16_t l = rd_be16(tlvs + p + 1U);
+				if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+					break;
+				const uint8_t *v = tlvs + p + 3U;
+				if (t == TLV_MAP_AP_RADIO_BASIC_CAP && l >= 9U) {
+					const uint8_t *ruid = v;
+					uint8_t nop = v[7];
+					uint8_t rband = (v[8] >= 131U) ? 2U : ((v[8] >= 115U) ? 1U : 0U);
+					uint16_t max_bw = 20U;
+					size_t q = 8U;
+					for (uint8_t oi = 0; oi < nop && q + 3U <= l; oi++) {
+						uint8_t opcls = v[q];
+						uint8_t nst = v[q + 2U];
+						if (q + 3U + nst > l)
+							break;
+						if (opcls >= 131U)
+							rband = 2U;
+						else if (opcls >= 115U && rband < 1U)
+							rband = 1U;
+						uint16_t bw = opclass_to_bw_mhz(opcls);
+						if (bw > max_bw)
+							max_bw = bw;
+						q += 3U + nst;
+					}
+					peer_learn_radio(peer, ruid, rband, true);
+					for (uint8_t r = 0; r < peer->radio_count; r++) {
+						if (memcmp(peer->radios[r].ruid, ruid, 6U) == 0) {
+							if (peer->radios[r].bw_mhz == 0U || max_bw > peer->radios[r].bw_mhz)
+								peer->radios[r].bw_mhz = max_bw;
+							break;
+						}
+					}
+				} else if (t == TLV_MAP_AP_HT_CAP && l >= 7U) {
+					for (uint8_t r = 0; r < peer->radio_count; r++) {
+						if (memcmp(peer->radios[r].ruid, v, 6U) == 0) {
+							if (peer->radios[r].wifi_gen < 4U)
+								peer->radios[r].wifi_gen = 4U;
+							if ((v[6] & 0x02U) && peer->radios[r].bw_mhz < 40U)
+								peer->radios[r].bw_mhz = 40U;
+							break;
+						}
+					}
+				} else if (t == TLV_MAP_AP_VHT_CAP && l >= 12U) {
+					uint16_t vbw = (v[11] & 0x30U) ? 160U : 80U;
+					for (uint8_t r = 0; r < peer->radio_count; r++) {
+						if (memcmp(peer->radios[r].ruid, v, 6U) == 0) {
+							if (peer->radios[r].wifi_gen < 5U)
+								peer->radios[r].wifi_gen = 5U;
+							if (vbw > peer->radios[r].bw_mhz)
+								peer->radios[r].bw_mhz = vbw;
+							break;
+						}
+					}
+				} else if (t == TLV_MAP_AP_HE_CAP && l >= 9U) {
+					uint8_t mcs_len = v[6];
+					uint16_t hbw = 0U;
+					if (7U + (size_t)mcs_len + 2U <= l) {
+						uint8_t f1 = v[7U + mcs_len + 1U];
+						if ((f1 & 0xC0U) != 0U || mcs_len >= 8U)
+							hbw = 160U;
+						else if (peer->radio_count > 0)
+							hbw = 80U;
+					}
+					for (uint8_t r = 0; r < peer->radio_count; r++) {
+						if (memcmp(peer->radios[r].ruid, v, 6U) == 0) {
+							if (peer->radios[r].wifi_gen < 6U)
+								peer->radios[r].wifi_gen = 6U;
+							if (peer->radios[r].band > 0U && hbw > peer->radios[r].bw_mhz)
+								peer->radios[r].bw_mhz = hbw;
+							break;
+						}
+					}
+				} else if (t == TLV_MAP_AP_WIFI7_EHT_CAP && l >= 39U) {
+					for (uint8_t r = 0; r < peer->radio_count; r++) {
+						if (memmem(v, l, peer->radios[r].ruid, 6U) != NULL)
+							peer->radios[r].wifi_gen = 7U;
+					}
+				} else if (t == TLV_MAP_PROFILE2_AP_CAP && l >= 4U) {
+					if (peer->map_profile < 2U)
+						peer->map_profile = 2U;
+				} else if (t == TLV_MAP_DEVICE_INVENTORY && l >= 3U) {
+					/* TLV 0xD4: [0]=sn_len | sn | sw_len | sw_ver | exec_len | exec_env ... */
+					size_t q = 0;
+					uint8_t sn_len = v[q++];
+					if (q + sn_len + 1U <= l) {
+						q += sn_len;
+						uint8_t sw_len = v[q++];
+						if (sw_len > 0U && q + sw_len <= l)
+							sanitize_utf8_str(v + q, sw_len, peer->fw_ver, sizeof(peer->fw_ver));
+					}
+				}
+				p += 3U + l;
+			}
+		}
+		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+		/* Controller follow-up: refresh Policy with real RUIDs, query Chan Pref (0x8004) & bSTA Cap (0x8027) */
+		if (ctx->is_controller && ctx->enabled && peer && !peer->is_tplink_ez) {
+			if (!peer->chan_pref_queried) {
+				uint8_t etlvs[32];
+				peer->chan_pref_queried = true;
+				(void)i1905_send_policy_config(ctx, peer->al_mac);
+				(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, peer->src_mac,
+							  CMDU_CHAN_PREF_QUERY, alloc_mid(ctx),
+							  etlvs, sizeof(etlvs), 0U);
+			}
+			if (peer->map_profile >= 2U && !peer->bh_cap_queried) {
+				uint8_t btlvs[32];
+				peer->bh_cap_queried = true;
+				(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, peer->src_mac,
+							  CMDU_BH_STA_CAP_QUERY, alloc_mid(ctx),
+							  btlvs, sizeof(btlvs), 0U);
+			}
+		}
+	} else if (mtype == CMDU_CHAN_PREF_QUERY && !ctx->is_controller && ctx->enabled) {
+		uint8_t rtlvs[160];
+		size_t roff = 0;
+		uint8_t rcnt = ctx->local_radio_count;
+		if (rcnt == 0U) {
+			for (uint8_t r = 0; r < 2U; r++) {
+				uint8_t cp[10], ror[7];
+				memcpy(cp, ctx->al_mac, 6U); cp[5] = (uint8_t)(cp[5] + r);
+				cp[6] = 1U; cp[7] = (r == 0U) ? 81U : 115U; cp[8] = 0U; cp[9] = 0xE0U;
+				memcpy(ror, cp, 6U); ror[6] = 0U;
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_CHANNEL_PREFERENCE, cp, 10U);
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_RADIO_OP_RESTRICTION, ror, 7U);
+			}
+		} else {
+			for (uint8_t r = 0; r < rcnt && r < I1905_MAX_RADIOS; r++) {
+				const struct i1905_local_radio *lr = &ctx->local_radios[r];
+				uint8_t cp[10], ror[7];
+				memcpy(cp, lr->ruid, 6U);
+				cp[6] = 1U;
+				cp[7] = lr->opclass ? lr->opclass : ((lr->band == 2U) ? 131U : ((lr->band == 1U) ? 115U : 81U));
+				cp[8] = 0U;   /* All channels in opclass operable */
+				cp[9] = 0xE0U; /* Preference = 14 */
+				memcpy(ror, lr->ruid, 6U); ror[6] = 0U;
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_CHANNEL_PREFERENCE, cp, 10U);
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_RADIO_OP_RESTRICTION, ror, 7U);
+			}
+		}
+		ctx->chan_pref_tx++;
+		if (send_cmdu_peer_auto(ctx, peer, rx_ifindex, src_mac,
+					CMDU_CHAN_PREF_REPORT, mid,
+					rtlvs, sizeof(rtlvs), roff) == 0)
+			queue_reliable_cmdu(ctx, peer, rx_ifindex, src_mac,
+					    CMDU_CHAN_PREF_REPORT, mid, rtlvs, roff);
+	} else if (mtype == CMDU_CHAN_PREF_REPORT) {
+		if (peer) {
+			size_t p = 0;
+			while (p + 3U <= tlvs_len) {
+				uint8_t t = tlvs[p];
+				uint16_t l = rd_be16(tlvs + p + 1U);
+				if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+					break;
+				const uint8_t *v = tlvs + p + 3U;
+				if (t == TLV_MAP_CHANNEL_PREFERENCE && l >= 8U && v[6] >= 1U) {
+					uint8_t opcls = v[7];
+					uint8_t rband = (opcls >= 131U) ? 2U : ((opcls >= 115U) ? 1U : 0U);
+					peer_learn_radio(peer, v, rband, true);
+				}
+				p += 3U + l;
+			}
+		}
+		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+	} else if (mtype == CMDU_CLIENT_CAP_QUERY && ctx->enabled) {
+		uint8_t cinfo[12] = { 0 };
+		bool has_ci = false;
+		size_t p = 0;
+		while (p + 3U <= tlvs_len) {
+			uint8_t t = tlvs[p];
+			uint16_t l = rd_be16(tlvs + p + 1U);
+			if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+				break;
+			if (t == TLV_MAP_CLIENT_INFO && l == 12U) {
+				memcpy(cinfo, tlvs + p + 3U, 12U);
+				has_ci = true;
+				break;
+			}
+			p += 3U + l;
+		}
+		if (has_ci) {
+			const struct i1905_local_sta *found_sta = NULL;
+			for (uint8_t s = 0; s < ctx->local_sta_count; s++) {
+				if (memcmp(ctx->local_stas[s].mac, cinfo + 6U, 6U) == 0 &&
+				    (is_zero_mac(cinfo) || memcmp(ctx->local_stas[s].bssid, cinfo, 6U) == 0)) {
+					found_sta = &ctx->local_stas[s];
+					break;
+				}
+			}
+			uint8_t rtlvs[256];
+			size_t roff = 0;
+			(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_CLIENT_INFO, cinfo, 12U);
+			if (found_sta) {
+				/* Synthesize WFA §17.2.19 (Re)AssocReq body reflecting real STA Wi-Fi gen & 11k/11v */
+				uint8_t rpt[128];
+				size_t io = 0;
+				uint8_t gen = found_sta->wifi_gen ? found_sta->wifi_gen : 6U;
+				rpt[io++] = 0x00U; /* Result Code = Success */
+				rpt[io++] = 0x31U; rpt[io++] = 0x14U; /* Capab Info LE */
+				rpt[io++] = 0x0AU; rpt[io++] = 0x00U; /* Listen Interval LE */
+				rpt[io++] = 0U;    rpt[io++] = 0U;    /* Empty SSID IE */
+				if (found_sta->kv_flags & 0x01U) {
+					rpt[io++] = 70U; rpt[io++] = 5U;
+					rpt[io++] = 0x72U; rpt[io++] = 0U; rpt[io++] = 0U; rpt[io++] = 0U; rpt[io++] = 0U;
+				}
+				if (found_sta->kv_flags & 0x02U) {
+					rpt[io++] = 127U; rpt[io++] = 3U;
+					rpt[io++] = 0U; rpt[io++] = 0U; rpt[io++] = 0x08U; /* BSS Transition */
+				}
+				if (gen >= 4U) {
+					rpt[io++] = 45U; rpt[io++] = 26U;
+					memset(rpt + io, 0, 26U);
+					rpt[io] = 0x6FU; rpt[io + 3U] = 0xFFU; rpt[io + 4U] = 0xFFU;
+					io += 26U;
+				}
+				if (gen >= 5U) {
+					rpt[io++] = 191U; rpt[io++] = 12U;
+					memset(rpt + io, 0, 12U);
+					rpt[io + 4U] = 0xFAU; rpt[io + 5U] = 0xFFU;
+					io += 12U;
+				}
+				if (gen >= 6U) {
+					rpt[io++] = 255U; rpt[io++] = 22U; rpt[io++] = 35U;
+					memset(rpt + io, 0, 21U); io += 21U;
+				}
+				if (gen >= 7U) {
+					rpt[io++] = 255U; rpt[io++] = 10U; rpt[io++] = 108U;
+					memset(rpt + io, 0, 9U); io += 9U;
+				}
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_CLIENT_CAP_REPORT, rpt, (uint16_t)io);
+			} else {
+				uint8_t fail_res = 0x01U;
+				uint8_t err_tlv[7];
+				err_tlv[0] = 0x02U; /* STA not associated */
+				memcpy(err_tlv + 1U, cinfo + 6U, 6U);
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_CLIENT_CAP_REPORT, &fail_res, 1U);
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_ERROR_CODE, err_tlv, 7U);
+			}
+			(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, src_mac,
+						  CMDU_CLIENT_CAP_REPORT, mid,
+						  rtlvs, sizeof(rtlvs), roff);
+		}
+	} else if (mtype == CMDU_CLIENT_CAP_REPORT) {
+		if (peer) {
+			uint8_t c_bssid[6] = { 0 }, c_sta[6] = { 0 };
+			bool has_cinfo = false;
+			uint8_t cap_res = 0U, gen = 0U, kv = 0U;
+			const uint8_t *ies = NULL;
+			size_t ies_len = 0, p = 0;
+
+			while (p + 3U <= tlvs_len) {
+				uint8_t t = tlvs[p];
+				uint16_t l = rd_be16(tlvs + p + 1U);
+				if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+					break;
+				const uint8_t *v = tlvs + p + 3U;
+				if (t == TLV_MAP_CLIENT_INFO && l == 12U) {
+					memcpy(c_bssid, v, 6U);
+					memcpy(c_sta, v + 6U, 6U);
+					has_cinfo = true;
+				} else if (t == TLV_MAP_ERROR_CODE && l >= 1U) {
+					cap_res = v[0];
+				} else if (t == TLV_MAP_CLIENT_CAP_REPORT && l > 0U) {
+					ies = v;
+					ies_len = l;
+				}
+				p += 3U + l;
+			}
+			if (has_cinfo) {
+				if (cap_res == 0U && ies && ies_len >= 2U) {
+					const uint8_t *body_ies = ies;
+					size_t body_len = ies_len;
+					if (ies[0] == 0x00U && ies_len >= 6U) {
+						body_ies = ies + 1U;
+						body_len = ies_len - 1U;
+					} else if (ies[0] == 0x01U && ies_len <= 2U) {
+						body_ies = NULL;
+						body_len = 0U;
+					}
+					if (body_ies && body_len >= 2U)
+						parse_client_cap_ies(body_ies, body_len, &gen, &kv);
+				}
+				if (gen == 0U)
+					gen = 1U;
+				for (uint8_t s = 0; s < peer->sta_count; s++) {
+					if (memcmp(peer->sta_macs[s], c_sta, 6U) == 0) {
+						peer->sta_wifi_gen[s] = gen;
+						peer->sta_11kv[s] = kv;
+						if (is_zero_mac(peer->sta_bssid[s]) && !is_zero_mac(c_bssid)) {
+							memcpy(peer->sta_bssid[s], c_bssid, 6U);
+							peer->sta_band[s] = peer_resolve_bssid_band(peer, c_bssid);
+						}
+						break;
+					}
+				}
+			}
+		}
+		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+	} else if (mtype == CMDU_ASSOC_STA_LINK_METRICS_QRY && ctx->enabled) {
+		uint8_t qsta[6] = { 0 };
+		bool has_qsta = false;
+		size_t p = 0;
+		while (p + 3U <= tlvs_len) {
+			uint8_t t = tlvs[p];
+			uint16_t l = rd_be16(tlvs + p + 1U);
+			if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+				break;
+			if (t == TLV_MAP_ASSOC_STA_LINK_METRICS_QRY && l == 6U) {
+				memcpy(qsta, tlvs + p + 3U, 6U);
+				has_qsta = true;
+				break;
+			}
+			p += 3U + l;
+		}
+		if (has_qsta) {
+			const struct i1905_local_sta *ls = NULL;
+			for (uint8_t s = 0; s < ctx->local_sta_count; s++) {
+				if (memcmp(ctx->local_stas[s].mac, qsta, 6U) == 0) {
+					ls = &ctx->local_stas[s];
+					break;
+				}
+			}
+			uint8_t rtlvs[128];
+			size_t roff = 0;
+			if (ls) {
+				uint8_t slm[26], eslm[29];
+				uint32_t dl_kbps = (uint32_t)ls->tx_mbps * 1000U;
+				uint32_t ul_kbps = (uint32_t)ls->rx_mbps * 1000U;
+				memcpy(slm, ls->mac, 6U); slm[6] = 1U;
+				memcpy(slm + 7U, ls->bssid, 6U);
+				wr_be32(slm + 13U, 1000U);
+				wr_be32(slm + 17U, dl_kbps);
+				wr_be32(slm + 21U, ul_kbps);
+				slm[25] = rssi_dbm_to_rcpi(ls->rssi);
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_ASSOC_STA_LINK_METRICS, slm, 26U);
+				memset(eslm, 0, sizeof(eslm));
+				memcpy(eslm, ls->mac, 6U); eslm[6] = 1U;
+				memcpy(eslm + 7U, ls->bssid, 6U);
+				wr_be32(eslm + 13U, dl_kbps);
+				wr_be32(eslm + 17U, ul_kbps);
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_ASSOC_STA_EXT_LINK_METRICS, eslm, 29U);
+			} else {
+				uint8_t empty_slm[7], err_tlv[7];
+				memcpy(empty_slm, qsta, 6U); empty_slm[6] = 0U;
+				err_tlv[0] = 0x02U; memcpy(err_tlv + 1U, qsta, 6U);
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_ASSOC_STA_LINK_METRICS, empty_slm, 7U);
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_ERROR_CODE, err_tlv, 7U);
+			}
+			(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, src_mac,
+						  CMDU_ASSOC_STA_LINK_METRICS_RSP, mid,
+						  rtlvs, sizeof(rtlvs), roff);
+		}
+	} else if (mtype == CMDU_UNASSOC_STA_LINK_METRICS_QRY && ctx->enabled) {
+		uint8_t opcls = 81U, rtlvs[32], rsp[2];
+		size_t roff = 0, p = 0;
+		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+		while (p + 3U <= tlvs_len) {
+			uint8_t t = tlvs[p];
+			uint16_t l = rd_be16(tlvs + p + 1U);
+			if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+				break;
+			if (t == TLV_MAP_UNASSOC_STA_LINK_METRICS_QRY && l >= 2U)
+				opcls = tlvs[p + 3U];
+			p += 3U + l;
+		}
+		rsp[0] = opcls; rsp[1] = 0U;
+		if (tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_UNASSOC_STA_LINK_METRICS_RSP, rsp, 2U))
+			(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, src_mac,
+						  CMDU_UNASSOC_STA_LINK_METRICS_RSP, alloc_mid(ctx),
+						  rtlvs, sizeof(rtlvs), roff);
+	} else if (mtype == CMDU_BEACON_METRICS_QUERY && ctx->enabled) {
+		uint8_t qsta[6] = { 0 }, rtlvs[32], rsp[8];
+		size_t roff = 0, p = 0;
+		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+		while (p + 3U <= tlvs_len) {
+			uint8_t t = tlvs[p];
+			uint16_t l = rd_be16(tlvs + p + 1U);
+			if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+				break;
+			if (t == TLV_MAP_BEACON_METRICS_QUERY && l >= 6U)
+				memcpy(qsta, tlvs + p + 3U, 6U);
+			p += 3U + l;
+		}
+		memcpy(rsp, qsta, 6U); rsp[6] = 0U; rsp[7] = 0U;
+		if (tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_BEACON_METRICS_RESPONSE, rsp, 8U))
+			(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, src_mac,
+						  CMDU_BEACON_METRICS_RESPONSE, alloc_mid(ctx),
+						  rtlvs, sizeof(rtlvs), roff);
+	} else if (mtype == CMDU_1905_ACK) {
+		ack_reliable_cmdu(ctx, mid);
+		if (mid != 0U && mid == ctx->last_policy_mid)
+			ctx->policy_ack_cnt++;
+		if (mid != 0U && mid == ctx->last_steer_mid)
+			ctx->steer_ack_cnt++;
+		char abuf[80];
+		snprintf(abuf, sizeof(abuf), "RX 1905 ACK mid=0x%04x (policy_ack=%u steer_ack=%u)",
+			 (unsigned int)mid, ctx->policy_ack_cnt, ctx->steer_ack_cnt);
+		emit_diag_event(ctx, now_mono, src_mac, rx_ifname, "rx_1905_ack", abuf);
+	} else if (mtype == CMDU_CLIENT_STEERING_BTM_REPORT) {
+		size_t p = 0;
+		while (p + 3U <= tlvs_len) {
+			uint8_t t = tlvs[p];
+			uint16_t l = rd_be16(tlvs + p + 1U);
+			if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+				break;
+			const uint8_t *v = tlvs + p + 3U;
+			if (t == TLV_MAP_STEERING_BTM_REPORT && l >= 13U) {
+				uint8_t status = v[12];
+				if (status == 0U)
+					ctx->btm_report_ok++;
+				else
+					ctx->btm_report_reject++;
+				if (ctx->ev_cb) {
+					char sta_s[18], bss_s[18], jbuf[128];
+					mac_to_colon(v, bss_s);
+					mac_to_colon(v + 6U, sta_s);
+					snprintf(jbuf, sizeof(jbuf),
+						 "{\"sta\":\"%s\",\"bssid\":\"%s\",\"status\":%u}",
+						 sta_s, bss_s, (unsigned int)status);
+					ctx->ev_cb(ctx->cb_priv, "btm_report", src_mac, rx_ifname, jbuf);
+				}
+			}
+			p += 3U + l;
+		}
+		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+	} else if (mtype == CMDU_MULTIAP_POLICY_CFG_REQ) {
+		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+		if (!ctx->is_controller && ctx->enabled) {
+			size_t p = 0;
+			bool pol_changed = false;
+			memcpy(ctx->ctrl_src_mac, src_mac, 6U);
+			ctx->ctrl_ifindex = rx_ifindex;
+			if (peer)
+				memcpy(ctx->ctrl_al_mac, peer->al_mac, 6U);
+			while (p + 3U <= tlvs_len) {
+				uint8_t t = tlvs[p];
+				uint16_t l = rd_be16(tlvs + p + 1U);
+				if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+					break;
+				const uint8_t *v = tlvs + p + 3U;
+				if (t == TLV_MAP_METRIC_REPORTING_POLICY && l >= 2U) {
+					ctx->agent_metric_interval_sec = v[0];
+					if (v[1] >= 1U && l >= 12U) {
+						ctx->agent_metric_sta_traffic = (v[11] & 0x80U) != 0U;
+						ctx->agent_metric_sta_link = (v[11] & 0x40U) != 0U;
+					}
+				} else if (t == TLV_MAP_STEERING_POLICY && l >= 3U) {
+					size_t q = 0;
+					uint8_t dis1 = v[q++];
+					if (q + (size_t)dis1 * 6U + 1U <= l) {
+						q += (size_t)dis1 * 6U;
+						uint8_t dis2 = v[q++];
+						if (q + (size_t)dis2 * 6U + 1U <= l) {
+							q += (size_t)dis2 * 6U;
+							uint8_t nr = v[q++];
+							for (uint8_t ri = 0; ri < nr && q + 9U <= l; ri++, q += 9U) {
+								int8_t rssi = (int8_t)((int)(v[q + 8U] / 2U) - 110);
+								for (uint8_t lr = 0; lr < ctx->local_radio_count; lr++) {
+									if (memcmp(ctx->local_radios[lr].ruid, v + q, 6U) == 0) {
+										if (ctx->local_radios[lr].band == 0U)
+											ctx->roam_rssi_2g = rssi;
+										else
+											ctx->roam_rssi_5g = rssi;
+										pol_changed = true;
+									}
+								}
+							}
+						}
+					}
+				} else if (t == TLV_MAP_DEFAULT_8021Q_SETTINGS && l >= 2U) {
+					uint16_t vid = rd_be16(v) & 0x0FFFU;
+					if (vid != ctx->primary_vid) {
+						ctx->primary_vid = vid;
+						pol_changed = true;
+					}
+				}
+				p += 3U + l;
+			}
+			if (pol_changed && ctx->ev_cb) {
+				char jbuf[128];
+				snprintf(jbuf, sizeof(jbuf),
+					 "{\"roam_rssi_2g\":%d,\"roam_rssi_5g\":%d,\"primary_vid\":%u}",
+					 (int)ctx->roam_rssi_2g, (int)ctx->roam_rssi_5g,
+					 (unsigned int)ctx->primary_vid);
+				ctx->ev_cb(ctx->cb_priv, "slave_policy_cfg", src_mac, rx_ifname, jbuf);
+			}
+		}
+	} else if (mtype == CMDU_CLIENT_STEERING_REQ) {
+		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+		if (!ctx->is_controller && ctx->enabled) {
+			size_t p = 0;
+			memcpy(ctx->ctrl_src_mac, src_mac, 6U);
+			ctx->ctrl_ifindex = rx_ifindex;
+			while (p + 3U <= tlvs_len) {
+				uint8_t t = tlvs[p];
+				uint16_t l = rd_be16(tlvs + p + 1U);
+				if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+					break;
+				const uint8_t *v = tlvs + p + 3U;
+				if (t == TLV_MAP_STEERING_REQUEST && l >= 12U) {
+					uint8_t req_mode = v[6];
+					uint16_t disassoc_t = rd_be16(v + 9U);
+					uint8_t nsta = v[11];
+					size_t tpos = 12U + (size_t)nsta * 6U;
+					const uint8_t *tbss = NULL;
+					uint8_t topcls = 0U, tch = 0U;
+					if (tpos < l) {
+						uint8_t ntgt = v[tpos++];
+						if (ntgt >= 1U && tpos + 8U <= l) {
+							tbss = v + tpos;
+							topcls = v[tpos + 6U];
+							tch = v[tpos + 7U];
+						}
+					}
+					if ((req_mode & 0x80U) == 0U) {
+						uint8_t etlvs[32];
+						(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, src_mac,
+									  CMDU_STEERING_COMPLETED, alloc_mid(ctx),
+									  etlvs, sizeof(etlvs), 0U);
+					}
+					if (ctx->ev_cb) {
+						char bss_s[18], tbss_s[18] = "";
+						mac_to_colon(v, bss_s);
+						if (tbss)
+							mac_to_colon(tbss, tbss_s);
+						for (uint8_t si = 0; si < nsta && 12U + (size_t)(si + 1U) * 6U <= l; si++) {
+							char sta_s[18], jbuf[224];
+							mac_to_colon(v + 12U + (size_t)si * 6U, sta_s);
+							snprintf(jbuf, sizeof(jbuf),
+								 "{\"bssid\":\"%s\",\"sta\":\"%s\",\"target_bssid\":\"%s\","
+								 "\"opclass\":%u,\"channel\":%u,\"disassoc_imminent\":%s,"
+								 "\"abridged\":%s,\"disassoc_timer\":%u}",
+								 bss_s, sta_s, tbss_s, (unsigned int)topcls,
+								 (unsigned int)tch,
+								 (req_mode & 0x40U) ? "true" : "false",
+								 (req_mode & 0x20U) ? "true" : "false",
+								 (unsigned int)disassoc_t);
+							ctx->ev_cb(ctx->cb_priv, "slave_steer_req", src_mac, rx_ifname, jbuf);
+						}
+					}
+				}
+				p += 3U + l;
+			}
+		}
+	} else if (mtype == CMDU_CLIENT_ASSOC_CTRL_REQ) {
+		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+		if (!ctx->is_controller && ctx->enabled && ctx->ev_cb) {
+			size_t p = 0;
+			while (p + 3U <= tlvs_len) {
+				uint8_t t = tlvs[p];
+				uint16_t l = rd_be16(tlvs + p + 1U);
+				if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+					break;
+				const uint8_t *v = tlvs + p + 3U;
+				if (t == TLV_MAP_CLIENT_ASSOC_CTRL_REQ && l >= 16U) {
+					bool block = (v[6] == 0x00U || v[6] == 0x02U);
+					uint16_t vsec = rd_be16(v + 7U);
+					uint8_t nsta = v[9];
+					char bss_s[18];
+					mac_to_colon(v, bss_s);
+					for (uint8_t si = 0; si < nsta && 10U + (size_t)(si + 1U) * 6U <= l; si++) {
+						char sta_s[18], jbuf[160];
+						mac_to_colon(v + 10U + (size_t)si * 6U, sta_s);
+						snprintf(jbuf, sizeof(jbuf),
+							 "{\"bssid\":\"%s\",\"sta\":\"%s\",\"block\":%s,\"validity_sec\":%u}",
+							 bss_s, sta_s, block ? "true" : "false",
+							 (unsigned int)vsec);
+						ctx->ev_cb(ctx->cb_priv, "slave_assoc_ctrl", src_mac, rx_ifname, jbuf);
+					}
+				}
+				p += 3U + l;
+			}
+		}
+	} else if (mtype == CMDU_BACKHAUL_STEERING_REQ && !ctx->is_controller && ctx->enabled) {
+		uint8_t rtlvs[64], rsp[13];
+		size_t roff = 0, p = 0;
+		bool has_req = false;
+		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+		while (p + 3U <= tlvs_len) {
+			uint8_t t = tlvs[p];
+			uint16_t l = rd_be16(tlvs + p + 1U);
+			if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+				break;
+			const uint8_t *v = tlvs + p + 3U;
+			if (t == TLV_MAP_BACKHAUL_STEERING_REQ && l >= 14U) {
+				memcpy(rsp, v, 12U);
+				rsp[12] = 0x00U; /* Success */
+				has_req = true;
+				if (ctx->ev_cb) {
+					char bsta_s[18], tbss_s[18], jbuf[160];
+					mac_to_colon(v, bsta_s);
+					mac_to_colon(v + 6U, tbss_s);
+					snprintf(jbuf, sizeof(jbuf),
+						 "{\"bsta\":\"%s\",\"target_bssid\":\"%s\",\"opclass\":%u,\"channel\":%u}",
+						 bsta_s, tbss_s, (unsigned int)v[12], (unsigned int)v[13]);
+					ctx->ev_cb(ctx->cb_priv, "slave_bh_steer", src_mac, rx_ifname, jbuf);
+				}
+				break;
+			}
+			p += 3U + l;
+		}
+		if (has_req && tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_BACKHAUL_STEERING_RESP, rsp, 13U))
+			(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, src_mac,
+						  CMDU_BACKHAUL_STEERING_RESP, alloc_mid(ctx),
+						  rtlvs, sizeof(rtlvs), roff);
+	} else if (mtype == CMDU_CHANNEL_SCAN_REQ && !ctx->is_controller && ctx->enabled) {
+		uint8_t rtlvs[128], ts_tlv[22], sr14[14];
+		size_t roff = 0, p = 0;
+		const char *iso_ts = "2026-12-14T00:00:00Z";
+		uint8_t tslen = (uint8_t)strlen(iso_ts);
+		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+		ts_tlv[0] = tslen;
+		memcpy(ts_tlv + 1U, iso_ts, tslen);
+		(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_TIMESTAMP, ts_tlv, (uint16_t)(1U + tslen));
+		while (p + 3U <= tlvs_len) {
+			uint8_t t = tlvs[p];
+			uint16_t l = rd_be16(tlvs + p + 1U);
+			if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+				break;
+			const uint8_t *v = tlvs + p + 3U;
+			if (t == TLV_MAP_CHANNEL_SCAN_REQ && l >= 11U && v[1] >= 1U) {
+				memset(sr14, 0, sizeof(sr14));
+				memcpy(sr14, v + 2U, 6U);
+				sr14[6] = (v[8] >= 1U) ? v[9] : 81U;
+				sr14[7] = (l >= 12U && v[10] >= 1U) ? v[11] : 6U;
+				sr14[8] = 0x00U; /* Scan Status = Success */
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_CHANNEL_SCAN_RESULT, sr14, 14U);
+				break;
+			}
+			p += 3U + l;
+		}
+		(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, src_mac,
+					  CMDU_CHANNEL_SCAN_REPORT, alloc_mid(ctx),
+					  rtlvs, sizeof(rtlvs), roff);
+	} else if (mtype == CMDU_BH_STA_CAP_QUERY && ctx->enabled) {
+		uint8_t rtlvs[128];
+		size_t roff = 0;
+		uint8_t rcnt = ctx->local_radio_count;
+		if (rcnt == 0U) {
+			for (uint8_t r = 0; r < 2U; r++) {
+				uint8_t bc[13];
+				bool has_bsta = (!is_zero_mac(ctx->bsta_mac) && ctx->bsta_band == r);
+				memcpy(bc, ctx->al_mac, 6U); bc[5] = (uint8_t)(bc[5] + r);
+				bc[6] = has_bsta ? 0x40U : 0x00U;
+				if (has_bsta)
+					memcpy(bc + 7U, ctx->bsta_mac, 6U);
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_BH_STA_RADIO_CAP,
+					      bc, has_bsta ? 13U : 7U);
+			}
+		} else {
+			for (uint8_t r = 0; r < rcnt && r < I1905_MAX_RADIOS; r++) {
+				const struct i1905_local_radio *lr = &ctx->local_radios[r];
+				uint8_t bc[13];
+				bool has_bsta = (!is_zero_mac(ctx->bsta_mac) && ctx->bsta_band == lr->band);
+				memcpy(bc, lr->ruid, 6U);
+				bc[6] = has_bsta ? 0x40U : 0x00U;
+				if (has_bsta)
+					memcpy(bc + 7U, ctx->bsta_mac, 6U);
+				(void)tlv_put(rtlvs, sizeof(rtlvs), &roff, TLV_MAP_BH_STA_RADIO_CAP,
+					      bc, has_bsta ? 13U : 7U);
+			}
+		}
+		(void)send_cmdu_peer_auto(ctx, peer, rx_ifindex, src_mac,
+					  CMDU_BH_STA_CAP_REPORT, mid,
+					  rtlvs, sizeof(rtlvs), roff);
+	} else if (mtype == CMDU_BH_STA_CAP_REPORT) {
+		if (peer) {
+			size_t p = 0;
+			while (p + 3U <= tlvs_len) {
+				uint8_t t = tlvs[p];
+				uint16_t l = rd_be16(tlvs + p + 1U);
+				if (t == TLV_END_OF_MESSAGE || p + 3U + l > tlvs_len)
+					break;
+				const uint8_t *v = tlvs + p + 3U;
+				if (t == TLV_MAP_BH_STA_RADIO_CAP && l >= 13U && (v[6] & 0x40U)) {
+					memcpy(peer->bsta_mac, v + 7U, 6U);
+				}
+				p += 3U + l;
+			}
+		}
+		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+	} else if (mtype == CMDU_COMBINED_INFRA_METRICS) {
+		if (peer)
+			parse_sta_link_metrics_tlvs(peer, tlvs, tlvs_len);
+		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+	} else if (mtype == CMDU_ERROR_RESPONSE) {
+		ack_reliable_cmdu(ctx, mid);
+		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+	} else if (mtype == CMDU_STEERING_COMPLETED ||
+		   mtype == CMDU_HIGHER_LAYER_DATA ||
+		   mtype == CMDU_UNASSOC_STA_LINK_METRICS_RSP ||
+		   mtype == CMDU_BEACON_METRICS_RESPONSE ||
+		   mtype == CMDU_BACKHAUL_STEERING_RESP ||
+		   mtype == CMDU_CHANNEL_SCAN_REPORT ||
+		   mtype == CMDU_CAC_REQUEST ||
+		   mtype == CMDU_CAC_TERMINATION ||
+		   mtype == CMDU_CLIENT_DISASSOC_STATS ||
+		   mtype == CMDU_SERVICE_PRIORITIZATION_REQ ||
+		   mtype == CMDU_ASSOC_STATUS_NOTIFY ||
+		   mtype == CMDU_TUNNELED ||
+		   mtype == CMDU_QOS_MGMT_NOTIFY) {
 		send_1905_ack(ctx, rx_ifindex, src_mac, mid);
 	} else if (mtype == CMDU_VENDOR_SPECIFIC) {
 		size_t p = 0;
+		size_t sub6a_len = 0;
+		unsigned int sub6a_cnt = 0;
 		while (p + 3U <= tlvs_len) {
 			uint8_t t = tlvs[p];
 			uint16_t l = rd_be16(tlvs + p + 1U);
@@ -4536,9 +8261,16 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 			    memcmp(v, TPLINK_1905_OUI, 3) == 0) {
 				uint8_t tp_sub = v[3];
 				uint16_t tp_sl = rd_be16(v + 4U);
-				if (6U + tp_sl <= l &&
-				    (tp_sub == 0x53U || tp_sub == 0x55U || tp_sub == 0x57U ||
-				     tp_sub == 0x60U || tp_sub == 0x62U || tp_sub == 0x6AU)) {
+				if (6U + tp_sl <= l && tp_sub == 0x6AU) {
+					/* Multi-fragment TPDS responses split one payload across multiple 0x6A TLVs */
+					if (sub6a_len + tp_sl <= sizeof(ctx->tp_sub6a_buf)) {
+						memcpy(ctx->tp_sub6a_buf + sub6a_len, v + 6U, tp_sl);
+						sub6a_len += tp_sl;
+						sub6a_cnt++;
+					}
+				} else if (6U + tp_sl <= l &&
+					   (tp_sub == 0x53U || tp_sub == 0x55U || tp_sub == 0x57U ||
+					    tp_sub == 0x60U || tp_sub == 0x62U)) {
 					tp_handle_vendor_sub(ctx, peer, rx_ifindex, rx_ifname,
 							     src_mac, mid, tp_sub,
 							     v + 6U, tp_sl, now_mono);
@@ -4551,7 +8283,7 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 				   v[5] <= 0x02U &&
 				   ctx->is_controller && ctx->enabled &&
 				   ctx->proto_mode != PROTO_MODE_EASYMESH_STD) {
-				uint8_t vpay[48], rtlv[64];
+				uint8_t vpay[640], rtlv[680];
 				size_t voff = 6U, roff = 0;
 				uint8_t qband = v[4];
 				uint8_t qtype = v[5];
@@ -4580,21 +8312,35 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 					}
 					uint8_t bmask = (qband == 0U) ? 0x01U : ((qband == 1U) ? 0x02U : 0x04U);
 					uint8_t band_fh_cnt = 0U;
+					const struct i1905_bss_cfg *matched_bss = NULL;
 					for (uint8_t bi = 0; bi < ctx->bss_count && bi < I1905_MAX_BSS_SLOTS; bi++) {
 						if (ctx->bss[bi].enabled && !ctx->bss[bi].is_backhaul &&
-						    (ctx->bss[bi].band_mask & bmask))
+						    (ctx->bss[bi].band_mask & bmask)) {
+							if (band_fh_cnt == ssid_idx)
+								matched_bss = &ctx->bss[bi];
 							band_fh_cnt++;
+						}
 					}
 					uint8_t ssid_en = (ssid_idx < band_fh_cnt) ? 1U : 0U;
+					uint8_t hide_ssid = (matched_bss && matched_bss->hidden) ? 1U : 0U;
 					vpay[voff++] = 0x0BU;
 					wr_be16(vpay + voff, 1U); voff += 2U;
 					vpay[voff++] = ssid_idx;
 					vpay[voff++] = 0x0CU;
 					wr_be16(vpay + voff, 1U); voff += 2U;
 					vpay[voff++] = ssid_en;
+					/* Sub-TLV 0x46 (4B BE32): WLANCfg.ForceWiFi5 (DEF-12 verified) */
+					vpay[voff++] = 0x46U;
+					wr_be16(vpay + voff, 4U); voff += 2U;
+					wr_be32(vpay + voff, ctx->wifi5_compat ? 1U : 0U); voff += 4U;
+					/* Sub-TLV 0x11 (4B BE32): ACLPolicy (0=off, 1=allow, 2=deny) */
 					vpay[voff++] = 0x11U;
 					wr_be16(vpay + voff, 4U); voff += 2U;
-					memset(vpay + voff, 0, 4U); voff += 4U;
+					wr_be32(vpay + voff, (uint32_t)ctx->acl_policy); voff += 4U;
+					/* Sub-TLV 0x0D (1B): HideSSID */
+					vpay[voff++] = 0x0DU;
+					wr_be16(vpay + voff, 1U); voff += 2U;
+					vpay[voff++] = hide_ssid;
 				}
 				if (tlv_put(rtlv, sizeof(rtlv), &roff, TLV_VENDOR_SPECIFIC,
 					    vpay, (uint16_t)voff))
@@ -4616,18 +8362,77 @@ static void dispatch_complete_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
 					} else if (!ctx->is_controller && ctx->enabled &&
 						   sl == 7 && memcmp(sv, ctx->al_mac, 6) == 0 &&
 						   ctx->ev_cb) {
-						if (st == 0x21U && sv[6])
+						/* DEF-12 fix: 0x20 = Reboot, 0x21 = Panel LED On/Off */
+						if (st == 0x20U && sv[6])
 							ctx->ev_cb(ctx->cb_priv, "slave_cmd", src_mac, rx_ifname, "{\"cmd\":\"reboot\"}");
-						else if (st == 0x20U)
+						else if (st == 0x21U) {
+							ctx->local_led_on = (sv[6] != 0U);
 							ctx->ev_cb(ctx->cb_priv, "slave_cmd", src_mac, rx_ifname,
 								   sv[6] ? "{\"cmd\":\"led_on\"}" : "{\"cmd\":\"led_off\"}");
+						}
 					}
 					s += 3U + sl;
 				}
 			}
 			p += 3U + l;
 		}
+		if (sub6a_cnt > 0U && sub6a_len > 0U && sub6a_len <= 0xFFFFU) {
+			tp_handle_vendor_sub(ctx, peer, rx_ifindex, rx_ifname,
+					     src_mac, mid, 0x6AU,
+					     ctx->tp_sub6a_buf, (uint16_t)sub6a_len, now_mono);
+		}
 	}
+}
+
+static void extract_cmdu_orig_al_mac(const uint8_t *tlvs, size_t tlvs_len,
+				     const uint8_t fallback_src[6],
+				     uint8_t out_al[6])
+{
+	size_t off = 0;
+	memcpy(out_al, fallback_src, 6U);
+	while (off + 3U <= tlvs_len) {
+		uint8_t t = tlvs[off];
+		uint16_t l = rd_be16(tlvs + off + 1U);
+		if (t == TLV_END_OF_MESSAGE || off + 3U + l > tlvs_len)
+			break;
+		if ((t == TLV_AL_MAC_ADDRESS && l == 6U) ||
+		    (t == TLV_DEVICE_INFORMATION && l >= 7U)) {
+			memcpy(out_al, tlvs + off + 3U, 6U);
+			return;
+		}
+		off += 3U + l;
+	}
+}
+
+/*
+ * E6-071..074 Counter-Proved Disjoint-Domain Multicast Relay (IEEE 1905.1 §7.3):
+ * Linux br-lan already floods 01:80:C2:00:00:13 across all bridge member ports
+ * (linux/net/bridge/br_input.c:is_link_local_ether_addr only traps ..00..0F).
+ * Therefore user-space relay MUST NEVER re-inject onto the receiving bridge
+ * or onto a Controller's ISP WAN port; it relays ONLY between disjoint unbridged
+ * Agent interfaces (default_ifindex <-> wan_ifindex when !is_controller).
+ */
+static void maybe_relay_multicast_cmdu(struct i1905_ctx *ctx, int rx_ifindex,
+				       const uint8_t dst_mac[6], uint16_t mtype,
+				       uint16_t mid, uint8_t hdr_flags,
+				       const uint8_t *tlvs, size_t tlvs_len)
+{
+	if (!ctx || !ctx->enabled || ctx->is_controller ||
+	    ctx->proto_mode == PROTO_MODE_PASSIVE_ONLY)
+		return;
+	if ((hdr_flags & 0x40U) == 0U || (dst_mac[0] & 0x01U) == 0U ||
+	    mtype == CMDU_TOPOLOGY_DISCOVERY)
+		return;
+	if (ctx->wan_ifindex <= 0 || ctx->default_ifindex <= 0 ||
+	    ctx->wan_ifindex == ctx->default_ifindex)
+		return;
+	int relay_if = 0;
+	if (rx_ifindex == ctx->default_ifindex)
+		relay_if = ctx->wan_ifindex;
+	else if (rx_ifindex == ctx->wan_ifindex)
+		relay_if = ctx->default_ifindex;
+	if (relay_if > 0)
+		(void)send_cmdu_tlvs(ctx, relay_if, dst_mac, mtype, mid, true, tlvs, tlvs_len);
 }
 
 void i1905_rx_packet(struct i1905_ctx *ctx, int rx_ifindex, const char *rx_ifname,
@@ -4636,6 +8441,7 @@ void i1905_rx_packet(struct i1905_ctx *ctx, int rx_ifindex, const char *rx_ifnam
 {
 	if (!pkt || pkt_len < sizeof(struct i1905_cmdu_hdr) + 3U)
 		return;
+	ctx->last_tick_mono = now_mono;
 	if (memcmp(src_mac, ctx->al_mac, 6) == 0)
 		return;
 
@@ -4646,49 +8452,126 @@ void i1905_rx_packet(struct i1905_ctx *ctx, int rx_ifindex, const char *rx_ifnam
 	uint16_t mtype = rd_be16((const uint8_t *)&hdr->message_type_be);
 	uint16_t mid = rd_be16((const uint8_t *)&hdr->message_id_be);
 	uint8_t fid = hdr->fragment_id;
-	bool is_last = (hdr->flags & 0x80U) != 0;
+	uint8_t hdr_flags = hdr->flags;
+	bool is_last = (hdr_flags & 0x80U) != 0;
+	bool is_single_frag = (fid == 0U && is_last);
 
 	const uint8_t *body = pkt + 8U;
 	size_t body_cap = pkt_len - 8U;
 	size_t valid_tlvs_len = 0;
+	bool pkt_tp_decrypted = false;
+	bool raw_split_frag = false;
 
-	while (valid_tlvs_len + 3U <= body_cap) {
-		uint8_t t = body[valid_tlvs_len];
-		uint16_t l = rd_be16(body + valid_tlvs_len + 1U);
-		if (t == TLV_END_OF_MESSAGE && l == 0U)
-			break;
-		if (valid_tlvs_len + 3U + l > body_cap)
-			return;
-		valid_tlvs_len += 3U + l;
-	}
-
-	if (fid == 0 && is_last) {
-		uint8_t tp_dec[1400];
+	/*
+	 * DEF-01 Dual-Mode TP-Link CCM Decryption (Case A: per-fragment CCM envelope;
+	 * Case B: whole-CMDU CCM envelope split mid-TLV across 1905 fragments):
+	 * Attempt per-frame decryption into ctx->rx_dec_buf (V5-002 zero-stack)
+	 * BEFORE single-fragment / multi-fragment branching.
+	 */
+	if (ctx->tp_keys_ready) {
 		size_t tp_dec_len = 0;
-		bool tp_decrypted = false;
-		if (ctx->tp_keys_ready &&
-		    tp_try_decrypt_cmdu(ctx, dst_mac, src_mac, pkt, pkt_len,
-					tp_dec, sizeof(tp_dec), &tp_dec_len)) {
-			body = tp_dec;
+		if (tp_try_decrypt_cmdu(ctx, dst_mac, src_mac, pkt, pkt_len,
+					ctx->rx_dec_buf, sizeof(ctx->rx_dec_buf),
+					&tp_dec_len)) {
+			body = ctx->rx_dec_buf;
 			valid_tlvs_len = tp_dec_len;
-			tp_decrypted = true;
-			char dbuf[80];
-			snprintf(dbuf, sizeof(dbuf), "Decrypted TP-Link CMDU 0x%04x len=%zu",
-				 (unsigned)mtype, tp_dec_len);
+			pkt_tp_decrypted = true;
+			ctx->tp_dec_ok++;
+			if (!is_single_frag)
+				ctx->tp_dec_frag_ok++;
+			char dbuf[96];
+			snprintf(dbuf, sizeof(dbuf),
+				 "Decrypted TP-Link CMDU 0x%04x fid=%u last=%u len=%zu",
+				 (unsigned int)mtype, (unsigned int)fid,
+				 is_last ? 1U : 0U, tp_dec_len);
 			emit_diag_event(ctx, now_mono, src_mac, rx_ifname, "tp_dec_ok", dbuf);
 		}
+	}
+
+	if (!pkt_tp_decrypted) {
+		while (valid_tlvs_len + 3U <= body_cap) {
+			uint8_t t = body[valid_tlvs_len];
+			uint16_t l = rd_be16(body + valid_tlvs_len + 1U);
+			if (t == TLV_END_OF_MESSAGE && l == 0U)
+				break;
+			if (valid_tlvs_len + 3U + l > body_cap) {
+				if (is_single_frag)
+					return;
+				/* Case B: TLV spans fragment boundary; strip trailing 00 00 00 EoM if present */
+				if (body_cap >= 3U &&
+				    body[body_cap - 3U] == 0x00U &&
+				    body[body_cap - 2U] == 0x00U &&
+				    body[body_cap - 1U] == 0x00U)
+					valid_tlvs_len = body_cap - 3U;
+				else
+					valid_tlvs_len = body_cap;
+				raw_split_frag = true;
+				break;
+			}
+			valid_tlvs_len += 3U + l;
+		}
+		if (is_single_frag && body_cap >= 15U && body[0] == TLV_VENDOR_SPECIFIC &&
+		    rd_be16(body + 1U) >= 12U &&
+		    memcmp(body + 3U, TPLINK_1905_OUI, 3U) == 0 && body[6] == 0x59U) {
+			ctx->tp_dec_fail++;
+			/*
+			 * Cold-start / post-sysupgrade fast recovery: an already-paired TP-Link RE
+			 * is still transmitting with pre-reboot CCM keys. Register the peer and
+			 * kick RE via plaintext 0x0000 + fresh-key 0x4C so RE triggers 0x53 immediately.
+			 */
+			if (ctx->is_controller && ctx->enabled) {
+				struct i1905_peer *ep = find_peer_by_src_or_al(ctx, src_mac);
+				bool is_enr = i1905_is_mac_enrolled(ctx, src_mac) ||
+					      i1905_is_tp_enrolled(ctx, src_mac);
+				if (!ep && is_enr)
+					ep = find_or_alloc_peer(ctx, src_mac, src_mac, rx_ifindex, rx_ifname, now_mono);
+				if (ep) {
+					ep->is_tplink_ez = true;
+					ep->is_zte_oem = false;
+					if (ep->vendor[0] == '\0' || strcmp(ep->vendor, "Generic-1905") == 0)
+						snprintf(ep->vendor, sizeof(ep->vendor), "TP-Link");
+					if (is_enr)
+						ep->is_enrolled = true;
+					ep->tp_pw_ready = false;
+					ep->last_seen_mono = now_mono;
+					if (ep->tp_ageout_until_mono <= now_mono &&
+					    (now_mono - ep->tp_last_rekey_kick_mono) >= 3) {
+						ep->tp_last_rekey_kick_mono = now_mono;
+						tp_send_cap_discovery(ctx, rx_ifindex);
+						tp_send_bh_info_inform(ctx, rx_ifindex);
+						emit_diag_event(ctx, now_mono, src_mac, rx_ifname,
+								"tp_rekey_kick",
+								"Undecryptable 0x59 from TP-Link RE; sent 0x0000+0x4C to trigger 0x53");
+					}
+				}
+			}
+			return;
+		}
+	}
+
+	if (is_single_frag) {
+		uint8_t orig_al[6];
+		extract_cmdu_orig_al_mac(body, valid_tlvs_len, src_mac, orig_al);
+		if (memcmp(orig_al, ctx->al_mac, 6U) == 0)
+			return;
 		uint16_t dmtype = compute_dedup_mtype(mtype, body, valid_tlvs_len);
-		bool skip_dedup = (tp_decrypted ||
+		bool skip_dedup = (pkt_tp_decrypted ||
 				   (mtype == CMDU_VENDOR_SPECIFIC && (dmtype >> 8) == 0x04U));
 		if (!skip_dedup &&
-		    cmdu_check_and_record_dedup(ctx, src_mac, dmtype, mid, now_mono))
+		    cmdu_check_and_record_dedup(ctx, orig_al, dmtype, mid, now_mono)) {
+			if ((dst_mac[0] & 0x01U) == 0U && cmdu_needs_1905_ack(mtype))
+				send_1905_ack(ctx, rx_ifindex, src_mac, mid);
 			return;
+		}
+		if (!pkt_tp_decrypted)
+			maybe_relay_multicast_cmdu(ctx, rx_ifindex, dst_mac, mtype, mid,
+						   hdr_flags, body, valid_tlvs_len);
 		dispatch_complete_cmdu(ctx, rx_ifindex, rx_ifname, is_wired_rx, src_mac,
-				       mtype, mid, body, valid_tlvs_len, now_mono);
+				       dst_mac, mtype, mid, body, valid_tlvs_len, now_mono);
 		return;
 	}
 
-	/* Multi-fragment reassembly (D-026, R2-033) */
+	/* Multi-fragment reassembly (D-026, R2-033, DEF-01 Case A & Case B) */
 	struct i1905_frag_slot *slot = NULL;
 	int free_i = -1, old_i = 0;
 	int64_t old_ts = INT64_MAX;
@@ -4716,10 +8599,14 @@ void i1905_rx_packet(struct i1905_ctx *ctx, int rx_ifindex, const char *rx_ifnam
 		memset(slot, 0, sizeof(*slot));
 		slot->used = true;
 		slot->is_wired_rx = is_wired_rx;
-		memcpy(slot->src_mac, src_mac, 6);
+		slot->tp_decrypted = pkt_tp_decrypted;
+		slot->flags = raw_split_frag ? 1U : 0U;
+		memcpy(slot->src_mac, src_mac, 6U);
+		memcpy(slot->dst_mac, dst_mac, 6U);
+		memcpy(slot->first_hdr, pkt, 8U);
 		slot->mid = mid;
 		slot->mtype = mtype;
-		slot->next_fid = 1;
+		slot->next_fid = 1U;
 		slot->rx_ifindex = rx_ifindex;
 		slot->ts_mono = now_mono;
 		if (valid_tlvs_len > sizeof(slot->buf)) {
@@ -4730,10 +8617,29 @@ void i1905_rx_packet(struct i1905_ctx *ctx, int rx_ifindex, const char *rx_ifnam
 		slot->len = valid_tlvs_len;
 	} else {
 		if (!slot || fid != slot->next_fid ||
+		    slot->tp_decrypted != pkt_tp_decrypted ||
 		    slot->len + valid_tlvs_len > sizeof(slot->buf)) {
-			if (slot) slot->used = false;
+			if (slot)
+				slot->used = false;
 			return;
 		}
+		/* If fid > 0 was raw-split, keep raw tail without stripping legitimate zero ciphertext */
+		if (!pkt_tp_decrypted && (slot->flags & 1U) && !raw_split_frag &&
+		    valid_tlvs_len < body_cap) {
+			if (body_cap >= 3U &&
+			    body[body_cap - 3U] == 0x00U &&
+			    body[body_cap - 2U] == 0x00U &&
+			    body[body_cap - 1U] == 0x00U)
+				valid_tlvs_len = body_cap - 3U;
+			else
+				valid_tlvs_len = body_cap;
+			if (slot->len + valid_tlvs_len > sizeof(slot->buf)) {
+				slot->used = false;
+				return;
+			}
+		}
+		if (raw_split_frag)
+			slot->flags |= 1U;
 		memcpy(slot->buf + slot->len, body, valid_tlvs_len);
 		slot->len += valid_tlvs_len;
 		slot->next_fid++;
@@ -4742,18 +8648,113 @@ void i1905_rx_packet(struct i1905_ctx *ctx, int rx_ifindex, const char *rx_ifnam
 
 	if (is_last && slot) {
 		bool slot_wired = slot->is_wired_rx && is_wired_rx;
-		uint16_t dmtype = compute_dedup_mtype(mtype, slot->buf, slot->len);
+		bool final_tp_dec = slot->tp_decrypted;
+		const uint8_t *final_tlvs = slot->buf;
+		size_t final_len = slot->len;
+
 		slot->used = false;
-		if (cmdu_check_and_record_dedup(ctx, src_mac, dmtype, mid, now_mono))
+
+		/* Case B: reassemble first_hdr[8] || slot->buf || 00 00 00 and try whole-CMDU CCM */
+		if (!final_tp_dec && ctx->tp_keys_ready &&
+		    final_len >= 33U && 8U + final_len + 3U <= sizeof(ctx->rx_reasm_pkt)) {
+			size_t reasm_len = 8U + final_len + 3U;
+			size_t dec_len = 0;
+			memcpy(ctx->rx_reasm_pkt, slot->first_hdr, 8U);
+			memcpy(ctx->rx_reasm_pkt + 8U, slot->buf, final_len);
+			ctx->rx_reasm_pkt[8U + final_len] = 0x00U;
+			ctx->rx_reasm_pkt[8U + final_len + 1U] = 0x00U;
+			ctx->rx_reasm_pkt[8U + final_len + 2U] = 0x00U;
+
+			bool dec_ok = tp_try_decrypt_cmdu(ctx, slot->dst_mac, src_mac,
+							  ctx->rx_reasm_pkt, reasm_len,
+							  ctx->rx_dec_buf, sizeof(ctx->rx_dec_buf),
+							  &dec_len);
+			if (!dec_ok && (ctx->rx_reasm_pkt[7] & 0x80U) == 0U) {
+				ctx->rx_reasm_pkt[7] |= 0x80U;
+				dec_ok = tp_try_decrypt_cmdu(ctx, slot->dst_mac, src_mac,
+							     ctx->rx_reasm_pkt, reasm_len,
+							     ctx->rx_dec_buf, sizeof(ctx->rx_dec_buf),
+							     &dec_len);
+			}
+			if (dec_ok) {
+				final_tlvs = ctx->rx_dec_buf;
+				final_len = dec_len;
+				final_tp_dec = true;
+				ctx->tp_dec_ok++;
+				ctx->tp_dec_frag_ok++;
+			} else if (final_len >= 15U && slot->buf[0] == TLV_VENDOR_SPECIFIC &&
+				   rd_be16(slot->buf + 1U) >= 12U &&
+				   memcmp(slot->buf + 3U, TPLINK_1905_OUI, 3U) == 0 &&
+				   slot->buf[6] == 0x59U) {
+				ctx->tp_dec_fail++;
+			}
+		}
+
+		/* Strictly verify reassembled TLV stream before dispatch */
+		size_t vchk = 0;
+		while (vchk + 3U <= final_len) {
+			uint8_t t = final_tlvs[vchk];
+			uint16_t l = rd_be16(final_tlvs + vchk + 1U);
+			if (t == TLV_END_OF_MESSAGE && l == 0U) {
+				final_len = vchk;
+				break;
+			}
+			if (vchk + 3U + l > final_len)
+				return;
+			vchk += 3U + l;
+		}
+		if (vchk != final_len)
 			return;
+
+		uint8_t orig_al[6];
+		extract_cmdu_orig_al_mac(final_tlvs, final_len, src_mac, orig_al);
+		if (memcmp(orig_al, ctx->al_mac, 6U) == 0)
+			return;
+		uint16_t dmtype = compute_dedup_mtype(mtype, final_tlvs, final_len);
+		bool skip_dedup = (final_tp_dec ||
+				   (mtype == CMDU_VENDOR_SPECIFIC && (dmtype >> 8) == 0x04U));
+		if (!skip_dedup &&
+		    cmdu_check_and_record_dedup(ctx, orig_al, dmtype, mid, now_mono)) {
+			if ((slot->dst_mac[0] & 0x01U) == 0U && cmdu_needs_1905_ack(mtype))
+				send_1905_ack(ctx, rx_ifindex, src_mac, mid);
+			return;
+		}
+		if (!final_tp_dec)
+			maybe_relay_multicast_cmdu(ctx, rx_ifindex, slot->dst_mac, mtype, mid,
+						   slot->first_hdr[7], final_tlvs, final_len);
 		dispatch_complete_cmdu(ctx, rx_ifindex, rx_ifname, slot_wired, src_mac,
-				       mtype, mid, slot->buf, slot->len, now_mono);
+				       slot->dst_mac, mtype, mid, final_tlvs, final_len, now_mono);
 	}
 }
 
 void i1905_periodic_tick(struct i1905_ctx *ctx, int64_t now_mono)
 {
+	ctx->last_tick_mono = now_mono;
 	wsc_prune_sessions(ctx, now_mono);
+	if (ctx->slave_m1_active && ctx->slave_m1_mono > 0 &&
+	    (now_mono - ctx->slave_m1_mono) >= 12) {
+		ctx->slave_m1_active = false;
+		ctx->slave_m1_mono = 0;
+		zm_memzero_explicit(ctx->slave_priv, sizeof(ctx->slave_priv));
+	}
+
+	/* 0. WFA Multi-AP §17.1 Reliable Unicast CMDU Retransmission (1s x max 2 retries) */
+	if (ctx->enabled && ctx->proto_mode != PROTO_MODE_PASSIVE_ONLY) {
+		for (unsigned int i = 0; i < I1905_PEND_ACK_SLOTS; i++) {
+			struct i1905_pend_ack *pa = &ctx->pend_acks[i];
+			if (!pa->used || now_mono < pa->next_tx_mono)
+				continue;
+			if (pa->retries >= 2U) {
+				pa->used = false;
+				continue;
+			}
+			pa->retries++;
+			pa->next_tx_mono = now_mono + 1;
+			ctx->ack_retx_cnt++;
+			(void)send_cmdu_tlvs(ctx, pa->ifindex, pa->dst_mac, pa->mtype,
+					     pa->mid, false, pa->len ? pa->tlvs : NULL, pa->len);
+		}
+	}
 
 	/* 1. Active WPS Zero-Touch L2 Onboarding window (including blind-plug WAN port, R2-025) */
 	if (now_mono < ctx->pair_until_mono) {
@@ -4776,7 +8777,18 @@ void i1905_periodic_tick(struct i1905_ctx *ctx, int64_t now_mono)
 	if (!ctx->enabled || ctx->proto_mode == PROTO_MODE_PASSIVE_ONLY)
 		return;
 
-	/* 1b. Periodic encrypted TP-Link bh_info_inform (sub=0x4C) every 3s & fresh-pair age-out self-heal */
+	/* 1a. Agent Policy-Driven Periodic AP Metrics Report (0x800C per TLV 0x8A interval) */
+	if (!ctx->is_controller && ctx->agent_metric_interval_sec > 0U &&
+	    !is_zero_mac(ctx->ctrl_src_mac) &&
+	    (now_mono - ctx->last_agent_metric_mono) >= (int64_t)ctx->agent_metric_interval_sec) {
+		const struct i1905_peer *cpeer = find_peer_by_src_or_al(ctx, ctx->ctrl_src_mac);
+		int tx_if = (ctx->ctrl_ifindex > 0) ? ctx->ctrl_ifindex : ctx->default_ifindex;
+		ctx->last_agent_metric_mono = now_mono;
+		(void)agent_send_ap_metrics_response(ctx, cpeer, tx_if, ctx->ctrl_src_mac,
+						     0U, NULL, 0U);
+	}
+
+	/* 1b. Periodic encrypted TP-Link bh_info_inform (sub=0x4C) every 3s, age-out & TPDS stepper */
 	if (ctx->is_controller) {
 		for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
 			struct i1905_peer *p = &ctx->peers[i];
@@ -4796,12 +8808,46 @@ void i1905_periodic_tick(struct i1905_ctx *ctx, int64_t now_mono)
 				emit_diag_event(ctx, now_mono, p->al_mac, p->rx_ifname,
 						"tp_ageout_resume", "Resumed TP-Link 0x0000 + 0x4C after age-out");
 			}
+
+			/* DEF-04: Strictly silence all unicast TPDS queries during 42s age-out */
+			if (p->tp_ageout_until_mono > now_mono)
+				continue;
+
+			if (p->tp_pw_ready && p->tp_topo_synced &&
+			    (now_mono - p->tp_last_ds_mono) >= 4) {
+				int out_if = (p->rx_ifindex > 0) ? p->rx_ifindex : ctx->default_ifindex;
+				uint8_t step = p->tp_poll_step++ % 5U;
+				p->tp_last_ds_mono = now_mono;
+				if (step == 0U && p->tp_dev_json[0] != '\0' && (p->tp_poll_step % 30U) != 1U)
+					step = 2U;
+				switch (step) {
+				case 0U:
+					tp_send_passthrough_ds(ctx, out_if, p->src_mac, "dev_info",
+						"{\"method\":\"get\",\"device_info\":{\"name\":\"info\"}}");
+					break;
+				case 1U:
+					tp_send_passthrough_ds(ctx, out_if, p->src_mac, "led_get",
+						"{\"method\":\"get\",\"led\":{\"name\":\"config\"}}");
+					break;
+				case 2U:
+					tp_send_passthrough_ds(ctx, out_if, p->src_mac, "port_get",
+						"{\"method\":\"get\",\"port_manage\":{\"table\":\"dev_info\"}}");
+					break;
+				case 3U:
+					tp_send_wlan_get(ctx, out_if, p);
+					break;
+				default:
+					tp_send_passthrough_ds(ctx, out_if, p->src_mac, "hosts_get",
+						"{\"method\":\"get\",\"hosts_info\":{\"table\":\"host_info\"}}");
+					break;
+				}
+			}
 		}
 	}
 	if (ctx->is_controller && (now_mono - ctx->last_tp_bh_mono) >= 3 &&
 	    !tp_ageout_active(ctx, now_mono)) {
-		bool has_tp_peer = false;
-		for (unsigned int i = 0; i < I1905_MAX_PEERS; i++) {
+		bool has_tp_peer = (ctx->tp_enrolled_count > 0U);
+		for (unsigned int i = 0; !has_tp_peer && i < I1905_MAX_PEERS; i++) {
 			if (ctx->peers[i].used && ctx->peers[i].is_tplink_ez &&
 			    (ctx->peers[i].tp_pw_ready || ctx->peers[i].is_enrolled) &&
 			    (now_mono - ctx->peers[i].last_seen_mono) <= 45) {
@@ -4840,45 +8886,62 @@ void i1905_periodic_tick(struct i1905_ctx *ctx, int64_t now_mono)
 
 				if (!p->used || (now_mono - p->last_seen_mono) > 45)
 					continue;
+				/* DEF-04: Zero unicast queries during TP-Link 42s silent age-out */
+				if (p->is_tplink_ez && p->tp_ageout_until_mono > now_mono)
+					continue;
+
 				if (p->is_tplink_ez) {
 					uint8_t b_one = 0x01U;
 					(void)tlv_put_tplink_sub(qtlvs, sizeof(qtlvs), &qoff, 0x92U, &b_one, 1U);
-					(void)tlv_put_tplink_common_tail(ctx, qtlvs, sizeof(qtlvs), &qoff);
 				} else {
-					(void)tlv_put_map_profile_peer(p, qtlvs, sizeof(qtlvs), &qoff);
+					(void)tlv_put_map_profile_peer(ctx, p, qtlvs, sizeof(qtlvs), &qoff);
 					(void)tlv_put_zte_dev_iden_ext_peer(ctx, p, qtlvs, sizeof(qtlvs), &qoff);
 				}
-				(void)send_cmdu_tlvs(ctx, p->rx_ifindex, p->src_mac,
-						     CMDU_TOPOLOGY_QUERY, alloc_mid(ctx),
-						     false, qtlvs, qoff);
+				(void)send_cmdu_peer_auto(ctx, p, p->rx_ifindex, p->src_mac,
+							  CMDU_TOPOLOGY_QUERY, alloc_mid(ctx),
+							  qtlvs, sizeof(qtlvs), qoff);
+
 				if (p->ipv4[0] == '\0' || p->model[0] == '\0' ||
-				    !ip_str_in_ctrl_subnet(ctx, p->ipv4)) {
-					if (p->is_tplink_ez && p->tp_pw_ready) {
-						uint8_t htlvs[96];
-						size_t hoff = 0;
-						if (tlv_put_tplink_common_tail(ctx, htlvs, sizeof(htlvs), &hoff))
-							(void)tp_send_encrypted_cmdu(ctx, p->rx_ifindex, p->src_mac,
-										     CMDU_HIGHER_LAYER_QUERY, alloc_mid(ctx),
-										     false, 0x00U, htlvs, hoff);
-					} else {
-						(void)send_cmdu_tlvs(ctx, p->rx_ifindex, p->src_mac,
-								     CMDU_HIGHER_LAYER_QUERY, alloc_mid(ctx),
-								     false, NULL, 0);
-					}
+				    !ip_str_in_ctrl_subnet(ctx, p->ipv4) ||
+				    (p->is_zte_oem && p->light_state < 0)) {
+					uint8_t htlvs[128];
+					(void)send_cmdu_peer_auto(ctx, p, p->rx_ifindex, p->src_mac,
+								  CMDU_HIGHER_LAYER_QUERY, alloc_mid(ctx),
+								  htlvs, sizeof(htlvs), 0U);
 				}
 
-				/* Poll AP Metrics (0x800B -> 0x800C TLV 0x96 STA RCPI) when STAs are present */
-				if (p->bssid_count > 0 && p->sta_count > 0) {
-					uint8_t mtlvs[64], mq[40];
+				/* Poll AP Capabilities (0x8001 -> 0x8002 TLV 0x85/0xD4) up to 4 times */
+				if (!p->cap_reported && p->cap_query_retries < 4U &&
+				    (p->wsc_provisioned || p->is_enrolled || p->tp_pw_ready)) {
+					uint8_t ctlvs[96];
+					p->cap_query_retries++;
+					(void)send_cmdu_peer_auto(ctx, p, p->rx_ifindex, p->src_mac,
+								  CMDU_AP_CAP_QUERY, alloc_mid(ctx),
+								  ctlvs, sizeof(ctlvs), 0U);
+				}
+
+				/* Poll IEEE 1905.1 Link Metrics (0x0005 -> 0x0006 PHYRate) when eth_ifs known */
+				if (p->eth_if_count > 0U && !p->is_tplink_ez) {
+					uint8_t ltlvs[64], lq[2] = { 0x00U, 0x02U };
+					size_t loff = 0;
+					if (tlv_put(ltlvs, sizeof(ltlvs), &loff, TLV_LINK_METRIC_QUERY, lq, 2U))
+						(void)send_cmdu_peer_auto(ctx, p, p->rx_ifindex, p->src_mac,
+									  CMDU_LINK_METRIC_QUERY, alloc_mid(ctx),
+									  ltlvs, sizeof(ltlvs), loff);
+				}
+
+				/* Poll AP Metrics (0x800B -> 0x800C TLV 0x94/0x96 STA RCPI) when BSSIDs exist */
+				if (p->bssid_count > 0) {
+					uint8_t mtlvs[128], mq[40];
 					size_t moff = 0;
 					uint8_t nb = (p->bssid_count > 6U) ? 6U : p->bssid_count;
 					mq[0] = nb;
 					memcpy(mq + 1U, p->bssids, (size_t)nb * 6U);
 					if (tlv_put(mtlvs, sizeof(mtlvs), &moff,
 						    TLV_MAP_AP_METRIC_QUERY, mq, (uint16_t)(1U + nb * 6U)))
-						(void)send_cmdu_tlvs(ctx, p->rx_ifindex, p->src_mac,
-								     CMDU_AP_METRICS_QUERY, alloc_mid(ctx),
-								     false, mtlvs, moff);
+						(void)send_cmdu_peer_auto(ctx, p, p->rx_ifindex, p->src_mac,
+									  CMDU_AP_METRICS_QUERY, alloc_mid(ctx),
+									  mtlvs, sizeof(mtlvs), moff);
 				}
 			}
 		}

@@ -3,8 +3,8 @@ include $(TOPDIR)/rules.mk
 include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=zte-meshd
-PKG_VERSION:=2.2.0
-PKG_RELEASE:=3
+PKG_VERSION:=3.0.0
+PKG_RELEASE:=11
 PKG_FILE_DEPENDS:=$(CURDIR)/src $(CURDIR)/files
 PKG_LICENSE:=GPL-2.0-only
 
@@ -14,7 +14,7 @@ define Package/zte-meshd
   SECTION:=net
   CATEGORY:=Network
   SUBMENU:=Wireless
-  TITLE:=ZWRT Unified Wi-Fi Mesh, Multi-OEM Direct Onboarding & FTTR Controller
+  TITLE:=ZWRT Wi-Fi Mesh & EasyMesh Controller Daemon
   DEPENDS:=+wifi-scripts +iwinfo +libubox +libubus +libblobmsg-json \
            +ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +ucode-mod-uloop
 endef
@@ -44,6 +44,10 @@ define Build/Compile
 		$(PKG_BUILD_DIR)/zte_mesh_transport.c \
 		$(TARGET_LDFLAGS) -lubox -lubus -lblobmsg_json \
 		-o $(PKG_BUILD_DIR)/zte-mesh-transport
+	$(TARGET_CC) $(TARGET_CPPFLAGS) $(TARGET_CFLAGS) -Wall -Wextra \
+		$(PKG_BUILD_DIR)/zte_mesh_upgrade.c \
+		$(TARGET_LDFLAGS) \
+		-o $(PKG_BUILD_DIR)/zte-mesh-upgrade
 endef
 
 define Package/zte-meshd/install
@@ -52,6 +56,7 @@ define Package/zte-meshd/install
 		$(1)/etc/config $(1)/etc/init.d $(1)/etc/uci-defaults \
 		$(1)/etc/hotplug.d/button $(1)/etc/rc.wps
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/zte-mesh-transport $(1)/usr/libexec/zte-mesh/zte-mesh-transport
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/zte-mesh-upgrade $(1)/usr/libexec/zte-mesh/zte-mesh-upgrade
 	$(INSTALL_BIN) ./files/zte-meshd.uc $(1)/usr/sbin/zte-meshd
 	$(INSTALL_BIN) ./files/zte-mesh-survey.uc $(1)/usr/libexec/zte-mesh/zte-mesh-survey.uc
 	$(INSTALL_DATA) ./files/backends/mt76.uc $(1)/usr/share/zte-mesh/backends/mt76.uc
@@ -66,6 +71,7 @@ define Package/zte-meshd/install
 	chmod 0600 $(1)/etc/config/zte_mesh
 	$(INSTALL_BIN) ./files/zte-meshd.init $(1)/etc/init.d/zte-meshd
 	$(INSTALL_BIN) ./files/96_zte-mesh-defaults $(1)/etc/uci-defaults/96_zte-mesh-defaults
+	$(INSTALL_BIN) ./files/99-zte-meshd-sync $(1)/etc/uci-defaults/99-zte-meshd-sync
 	$(INSTALL_DATA) ./files/wps.button $(1)/etc/hotplug.d/button/10-zte-mesh-wps
 	$(INSTALL_BIN) ./files/10-zte-mesh.wps $(1)/etc/rc.wps/10-zte-mesh
 endef
