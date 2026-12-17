@@ -13,7 +13,9 @@ function val(v, fallback) {
 }
 
 function mono(v, fallback) {
-	return E('span', { 'style': 'font-family:monospace;' }, val(v, fallback));
+	// Keep this as text: callers concatenate mono() with other strings, and a
+	// DOM node would render as "[object HTMLSpanElement]".
+	return val(v, fallback);
 }
 
 function pill(text, cls) {

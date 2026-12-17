@@ -73,6 +73,12 @@ done
 ok "json and js syntax"
 USBWAN_API="$ROOT/package/luci-app-usbwan/htdocs/luci-static/resources/usbwan/api.js"
 grep -q "^'require baseclass';" "$USBWAN_API" && grep -q '^return baseclass.extend({' "$USBWAN_API" && ok "usbwan api exports LuCI class" || bad "usbwan api must export baseclass constructor"
+USBWAN_STATUS="$ROOT/package/luci-app-usbwan/htdocs/luci-static/resources/view/usbwan/status.js"
+if sed -n '/^function mono(/,/^}/p' "$USBWAN_STATUS" | grep -q 'return E('; then
+	bad "usbwan status mono returns DOM node"
+else
+	ok "usbwan status mono returns text"
+fi
 
 # ---------------------------------------------------------------------------
 # dnsmasq conflict guard
