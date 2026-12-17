@@ -71,6 +71,8 @@ for js in \
 	node --check "$js" || bad "node --check $js"
 done
 ok "json and js syntax"
+USBWAN_API="$ROOT/package/luci-app-usbwan/htdocs/luci-static/resources/usbwan/api.js"
+grep -q "^'require baseclass';" "$USBWAN_API" && grep -q '^return baseclass.extend({' "$USBWAN_API" && ok "usbwan api exports LuCI class" || bad "usbwan api must export baseclass constructor"
 
 # ---------------------------------------------------------------------------
 # dnsmasq conflict guard
