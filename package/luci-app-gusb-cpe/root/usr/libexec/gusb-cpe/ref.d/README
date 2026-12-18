@@ -1,0 +1,11 @@
+Optional CPE module reference providers for gusb-cpe.
+
+Drop executable *.sh files here. Each script must print one single-line JSON
+object; gusb-cpe usb-ref.sh appends it to the "modules" array. Suggested fields:
+
+{"id":"pcie-foo","label":"PCIe USB CPE Foo","bus":"pcie","kind":"usb-cpe",
+ "present":true,"active":true,"state":"active","summary":"slot 1 · 5Gbps",
+ "details":[{"k":"driver","v":"foo"}]}
+
+The gusb-cpe page renders all modules generically, so future PCIe/USB CPE
+modules can be integrated without changing the page layout.

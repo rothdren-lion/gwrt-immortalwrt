@@ -4,11 +4,8 @@
 /dts-v1/;
 
 #include "ipq8074.dtsi"
-#include "ipq8074-ess.dtsi"
-#include "ipq8074-nss.dtsi"
-#include "ipq8074-common.dtsi"
 #include "ipq8074-hk-cpu.dtsi"
-
+#include "ipq8074-ess.dtsi"
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/leds/common.h>
@@ -164,7 +161,38 @@
 		regulator-min-microvolt = <5000000>;
 		regulator-max-microvolt = <5000000>;
 		gpios = <&tlmm 9 GPIO_ACTIVE_LOW>;
+		regulator-boot-on;
 	};
+};
+
+&tlmm {
+	mdio_pins: mdio-pins {
+		mdc {
+			pins = "gpio68";
+			function = "mdc";
+			drive-strength = <8>;
+			bias-pull-up;
+		};
+
+		mdio {
+			pins = "gpio69";
+			function = "mdio";
+			drive-strength = <8>;
+			bias-pull-up;
+		};
+	};
+};
+
+&blsp1_uart5 {
+	status = "okay";
+};
+
+&prng {
+	status = "okay";
+};
+
+&qpic_bam {
+	status = "okay";
 };
 
 &qpic_nand {
@@ -172,7 +200,7 @@
 
 	nand@0 {
 		reg = <0>;
-
+		nand-ecc-strength = <8>;
 		nand-ecc-step-size = <512>;
 		nand-bus-width = <8>;
 
@@ -182,26 +210,50 @@
 	};
 };
 
+&qusb_phy_0 {
+	status = "okay";
+};
+
 &qusb_phy_1 {
+	status = "okay";
+
+	vdd-supply = <&usb_vbus>;
+};
+
+&ssphy_0 {
+	status = "okay";
+};
+
+&ssphy_1 {
+	status = "okay";
+};
+
+&usb_0 {
+	dr_mode = "host";
+
 	status = "okay";
 };
 
 &usb_1 {
-	vbus-supply = <&usb_vbus>;
+	dr_mode = "host";
+
+	status = "okay";
 };
 
 &mdio {
 	status = "okay";
+
 	pinctrl-0 = <&mdio_pins>;
 	pinctrl-names = "default";
 	reset-gpios = <&tlmm 37 GPIO_ACTIVE_LOW>;
 
 	ethernet-phy-package@0 {
 		compatible = "qcom,qca8075-package";
-		qcom,package-mode = "qsgmii";
 		#address-cells = <1>;
 		#size-cells = <0>;
 		reg = <0>;
+
+		qcom,package-mode = "qsgmii";
 
 		qca8075_0: ethernet-phy@0 {
 			compatible = "ethernet-phy-ieee802.3-c22";
@@ -319,5 +371,6 @@
 
 &wifi {
 	status = "okay";
-	qcom,calibration-variant = "Arcadyan-AW1000";
+
+	qcom,ath11k-calibration-variant = "Arcadyan-AW1000";
 };

@@ -105,7 +105,7 @@
  
 --- a/drivers/net/bonding/bond_main.c
 +++ b/drivers/net/bonding/bond_main.c
-@@ -270,6 +270,13 @@ static bool bond_time_in_interval(struct
+@@ -269,6 +269,13 @@
  				  int mod);
  static void bond_netdev_notify_work(struct work_struct *work);
  
@@ -119,10 +119,11 @@
  /*---------------------------- General routines -----------------------------*/
  
  const char *bond_mode_name(int mode)
-@@ -290,6 +297,21 @@ const char *bond_mode_name(int mode)
+@@ -288,6 +295,21 @@
+ 
  	return names[mode];
  }
- 
++
 +/* QCA NSS ECM bonding support */
 +int bond_get_id(struct net_device *bond_dev)
 +{
@@ -137,11 +138,10 @@
 +}
 +EXPORT_SYMBOL(bond_get_id);
 +/* QCA NSS ECM bonding support */
-+
+ 
  /**
   * bond_dev_queue_xmit - Prepare skb for xmit.
-  *
-@@ -1250,6 +1272,23 @@ void bond_change_active_slave(struct bon
+@@ -1295,6 +1317,23 @@
  			if (BOND_MODE(bond) == BOND_MODE_8023AD)
  				bond_3ad_handle_link_change(new_active, BOND_LINK_UP);
  
@@ -165,7 +165,7 @@
  			if (bond_is_lb(bond))
  				bond_alb_handle_link_change(bond, new_active, BOND_LINK_UP);
  		} else {
-@@ -1859,6 +1898,7 @@ int bond_enslave(struct net_device *bond
+@@ -1894,6 +1933,7 @@
  	const struct net_device_ops *slave_ops = slave_dev->netdev_ops;
  	struct slave *new_slave = NULL, *prev_slave;
  	struct sockaddr_storage ss;
@@ -173,7 +173,7 @@
  	int res = 0, i;
  
  	if (slave_dev->type == ARPHRD_CAN) {
-@@ -2308,6 +2348,15 @@ skip_mac_set:
+@@ -2345,6 +2385,15 @@
  		   bond_is_active_slave(new_slave) ? "an active" : "a backup",
  		   new_slave->link != BOND_LINK_DOWN ? "an up" : "a down");
  
@@ -189,10 +189,11 @@
  	/* enslave is successful */
  	bond_queue_slave_event(new_slave);
  	return 0;
-@@ -2373,6 +2422,15 @@ err_undo_flags:
+@@ -2412,6 +2461,15 @@
+ 			bond_ether_setup(bond_dev);
  		}
  	}
- 
++
 +	/* QCA NSS ECM bonding support - Start */
 +	rcu_read_lock();
 +	lag_cb_main = rcu_dereference(bond_cb);
@@ -201,11 +202,10 @@
 +
 +	rcu_read_unlock();
 +	/* QCA NSS ECM bonding support - End */
-+
+ 
  	return res;
  }
- 
-@@ -2394,6 +2452,7 @@ static int __bond_release_one(struct net
+@@ -2434,6 +2492,7 @@
  	struct bonding *bond = netdev_priv(bond_dev);
  	struct slave *slave, *oldcurrent;
  	struct sockaddr_storage ss;
@@ -213,10 +213,11 @@
  	int old_flags = bond_dev->flags;
  	netdev_features_t old_features = bond_dev->features;
  
-@@ -2416,6 +2475,15 @@ static int __bond_release_one(struct net
+@@ -2455,6 +2514,15 @@
+ 	}
  
  	bond_set_slave_inactive_flags(slave, BOND_SLAVE_NOTIFY_NOW);
- 
++
 +	/* QCA NSS ECM bonding support - Start */
 +	rcu_read_lock();
 +	lag_cb_main = rcu_dereference(bond_cb);
@@ -225,20 +226,19 @@
 +
 +	rcu_read_unlock();
 +	/* QCA NSS ECM bonding support - End */
-+
+ 
  	bond_sysfs_slave_del(slave);
  
- 	/* recompute stats just before removing the slave */
-@@ -2751,6 +2819,8 @@ static void bond_miimon_commit(struct bo
+@@ -2810,6 +2878,8 @@
  	struct slave *slave, *primary, *active;
  	bool do_failover = false;
  	struct list_head *iter;
 +	struct net_device *slave_dev = NULL; /* QCA NSS ECM bonding support */
 +	struct bond_cb *lag_cb_main; /* QCA NSS ECM bonding support */
+ 	int err;
  
  	ASSERT_RTNL();
- 
-@@ -2790,6 +2860,12 @@ static void bond_miimon_commit(struct bo
+@@ -2864,6 +2934,12 @@
  				bond_set_active_slave(slave);
  			}
  
@@ -251,10 +251,11 @@
  			slave_info(bond->dev, slave->dev, "link status definitely up, %u Mbps %s duplex\n",
  				   slave->speed == SPEED_UNKNOWN ? 0 : slave->speed,
  				   slave->duplex ? "full" : "half");
-@@ -2844,6 +2920,16 @@ static void bond_miimon_commit(struct bo
+@@ -2902,6 +2978,16 @@
+ 		bond_select_active_slave(bond);
  		unblock_netpoll_tx();
  	}
- 
++
 +	/* QCA NSS ECM bonding support - Start */
 +	rcu_read_lock();
 +	lag_cb_main = rcu_dereference(bond_cb);
@@ -264,15 +265,15 @@
 +
 +	rcu_read_unlock();
 +	/* QCA NSS ECM bonding support - End */
-+
+ 
  	bond_set_carrier(bond);
  }
- 
-@@ -4094,9 +4180,316 @@ static inline u32 bond_eth_hash(struct s
+@@ -4129,8 +4215,315 @@
  		return 0;
  
  	ep = (struct ethhdr *)(data + mhoff);
 -	return ep->h_dest[5] ^ ep->h_source[5] ^ be16_to_cpu(ep->h_proto);
+-}
 +	return ep->h_dest[5] ^ ep->h_source[5]; /* QCA NSS ECM bonding support */
 +}
 +
@@ -415,8 +416,8 @@
 +	}
 +
 +	return NULL;
- }
- 
++}
++
 +/* bond_3ad_get_tx_dev - Calculate egress interface for a given packet,
 + * for a LAG that is configured in 802.3AD mode
 + * @skb: pointer to skb to be egressed
@@ -582,37 +583,38 @@
 +	return NETDEV_TX_OK;
 +}
 +/* QCA NSS ECM bonding support - End */
-+
+ 
  static bool bond_flow_ip(struct sk_buff *skb, struct flow_keys *fk, const void *data,
  			 int hlen, __be16 l2_proto, int *nhoff, int *ip_proto, bool l34)
- {
-@@ -5273,15 +5666,18 @@ static netdev_tx_t bond_3ad_xor_xmit(str
+@@ -5314,15 +5707,18 @@
  				     struct net_device *dev)
  {
  	struct bonding *bond = netdev_priv(dev);
 -	struct bond_up_slave *slaves;
 -	struct slave *slave;
-+	/* QCA NSS ECM bonding support - Start */
-+	struct net_device *outdev = NULL;
- 
+-
 -	slaves = rcu_dereference(bond->usable_slaves);
 -	slave = bond_xmit_3ad_xor_slave_get(bond, skb, slaves);
 -	if (likely(slave))
 -		return bond_dev_queue_xmit(bond, skb, slave->dev);
+-
+-	return bond_tx_drop(dev, skb);
++	/* QCA NSS ECM bonding support - Start */
++	struct net_device *outdev = NULL;
++
 +	outdev = bond_3ad_get_tx_dev(skb, NULL, NULL, NULL,
 +				     NULL, 0, dev, NULL);
 +	if (!outdev) {
 +		dev_kfree_skb(skb);
 +		return NETDEV_TX_OK;
 +	}
- 
--	return bond_tx_drop(dev, skb);
++
 +	return bond_dev_queue_xmit(bond, skb, outdev);
 +	/* QCA NSS ECM bonding support - End */
  }
  
  /* in broadcast mode, we send everything to all or usable slave interfaces.
-@@ -5546,7 +5942,7 @@ static netdev_tx_t __bond_start_xmit(str
+@@ -5587,7 +5983,7 @@
  			return bond_xmit_broadcast(skb, dev, false);
  		fallthrough;
  	case BOND_MODE_XOR:
@@ -621,6 +623,7 @@
  	case BOND_MODE_BROADCAST:
  		return bond_xmit_broadcast(skb, dev, true);
  	case BOND_MODE_ALB:
+
 --- a/include/net/bond_3ad.h
 +++ b/include/net/bond_3ad.h
 @@ -310,8 +310,15 @@ int bond_3ad_lacpdu_recv(const struct sk

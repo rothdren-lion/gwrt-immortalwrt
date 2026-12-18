@@ -142,6 +142,11 @@ WIFIROAM_LEGACY_PACKAGES = (
 
 USBWAN_PACKAGES = (
     "luci-app-usbwan",
+    "luci-app-gusb-cpe",
+)
+
+BASE_EXTRA_PACKAGES = (
+    "unzip",
 )
 
 USB_NET_PACKAGES = (
@@ -270,8 +275,9 @@ def main() -> int:
     for name in USB_NET_PACKAGES:
         source = set_value(source, "PACKAGE_" + name, "y")
 
-    # LuCI USB tethering / USB NIC as an extra WAN (UCI backup + rollback).
-    for name in USBWAN_PACKAGES:
+    # LuCI USB tethering / USB NIC as an extra WAN (UCI backup + rollback),
+    # gusb-cpe phone status/reference UI, and unzip for local decompression.
+    for name in (*USBWAN_PACKAGES, *BASE_EXTRA_PACKAGES):
         source = set_value(source, "PACKAGE_" + name, "y")
 
     if no_btf:

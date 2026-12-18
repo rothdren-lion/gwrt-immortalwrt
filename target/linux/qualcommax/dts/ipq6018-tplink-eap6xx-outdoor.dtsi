@@ -3,9 +3,8 @@
 /dts-v1/;
 
 #include "ipq6018.dtsi"
-#include "ipq6018-ess.dtsi"
-#include "ipq6018-nss.dtsi"
 #include "ipq6018-cp-cpu.dtsi"
+#include "ipq6018-ess.dtsi"
 
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
@@ -156,6 +155,7 @@
 	nand@0 {
 		reg = <0>;
 
+		nand-ecc-strength = <4>;
 		nand-ecc-step-size = <512>;
 		nand-bus-width = <8>;
 	};

@@ -2,9 +2,8 @@
 
 /dts-v1/;
 
-#include "ipq6018.dtsi"
+#include "ipq6018-512m.dtsi"
 #include "ipq6018-ess.dtsi"
-#include "ipq6018-nss.dtsi"
 #include "ipq6018-cp-cpu.dtsi"
 
 #include <dt-bindings/gpio/gpio.h>
@@ -403,5 +402,6 @@
 &wifi {
 	status = "okay";
 
-	qcom,calibration-variant = "ALFA-Network-AP120C-AX";
+	qcom,ath11k-fw-memory-mode = <1>;
+	qcom,ath11k-calibration-variant = "ALFA-Network-AP120C-AX";
 };

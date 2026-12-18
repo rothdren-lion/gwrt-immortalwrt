@@ -28,6 +28,8 @@ REQUIRED_PACKAGES = {
     "luci-i18n-ddns-zh-cn",
     "gwrt-agent",
     "luci-app-usbwan",
+    "luci-app-gusb-cpe",
+    "unzip",
     "gwrt-device-defaults",
     "zte-meshd",
     "luci-app-zte-mesh",

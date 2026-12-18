@@ -3,10 +3,8 @@
 /dts-v1/;
 
 #include "ipq8074.dtsi"
-#include "ipq8074-ess.dtsi"
-#include "ipq8074-nss.dtsi"
 #include "ipq8074-hk-cpu.dtsi"
-
+#include "ipq8074-ess.dtsi"
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/leds/common.h>
@@ -274,6 +272,7 @@
 
 	nand@0 {
 		reg = <0>;
+		nand-ecc-strength = <8>;
 		nand-ecc-step-size = <512>;
 		nand-bus-width = <8>;
 
