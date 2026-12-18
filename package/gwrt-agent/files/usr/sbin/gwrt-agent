@@ -204,7 +204,11 @@ api_request() {
 			56) why="recv" ;;
 			*) why="curl-rc$rc" ;;
 		esac
-		[ -s "$dir/error" ] && why="$why: $(tr -d '\n' <"$dir/error" | cut -c1-120)"
+		# curl's timeout text varies ("after 3000 ms" vs "3001 ms"); keep
+		# the stable reason so log_once deduplicates repeated failures.
+		if [ "$rc" != 28 ] && [ -s "$dir/error" ]; then
+			why="$why: $(tr -d '\n' <"$dir/error" | sed 's/[0-9][0-9]* ms/N ms/g; s/[0-9][0-9]* milliseconds/N ms/g' | cut -c1-120)"
+		fi
 		printf '__API_FAIL__ %s (endpoint=%s%s)' "$why" "$url" "$path"
 		rm -rf "$dir"
 		return 1
@@ -217,6 +221,9 @@ api_request() {
 				true|false) cat "$dir/body"; rc=0;;
 				*) printf '__API_FAIL__ invalid API JSON (endpoint=%s%s)' "$url" "$path";;
 			esac;;
+		404|405)
+			printf '__API_FAIL__ http %s endpoint path not found; check endpoint (endpoint=%s%s)' "$code" "$url" "$path"
+			rc=2;;
 		*)
 			printf '__API_FAIL__ http %s (endpoint=%s%s)' "$code" "$url" "$path"
 			case "$code" in 408|425|429) ;; 4??) rc=2;; esac;;
@@ -542,6 +549,34 @@ run_command() { # $1=json-command-object
 	esac
 }
 
+pull_backoff_active() {
+	local f="$STATE_DIR/pull-backoff" until level now
+	[ -f "$f" ] || return 1
+	{ IFS= read -r until; IFS= read -r level; } <"$f" 2>/dev/null || return 1
+	case "$until" in ''|*[!0-9]*) return 1;; esac
+	now=$(date +%s)
+	[ "$now" -lt "$until" ]
+}
+
+pull_backoff_fail() {
+	local f="$STATE_DIR/pull-backoff" until level now delay
+	now=$(date +%s)
+	level=0
+	if [ -f "$f" ]; then
+		{ IFS= read -r until; IFS= read -r level; } <"$f" 2>/dev/null
+	fi
+	case "$level" in ''|*[!0-9]*) level=0;; esac
+	level=$((level + 1))
+	[ "$level" -gt 6 ] && level=6
+	case "$level" in
+		1) delay=30;; 2) delay=60;; 3) delay=120;;
+		4) delay=300;; 5) delay=600;; *) delay=900;;
+	esac
+	transport_state pull-backoff "$(printf '%s\n%s' "$((now + delay))" "$level")" || true
+}
+
+pull_backoff_clear() { rm -f "$STATE_DIR/pull-backoff" 2>/dev/null || true; }
+
 handle_commands() {
 	local rsp cmds requested
 	GWRT_PULL_INTERVAL=""
@@ -549,6 +584,8 @@ handle_commands() {
 	# Rejected credentials deliver nothing (ack would 401 too): stay silent until
 	# the backoff expires and the daemon re-registers.
 	auth_blocked && return 0
+	# A successful report must not reset pull failures to a 5s retry loop.
+	pull_backoff_active && return 0
 	rsp=$(do_pull)
 	requested=$(jsonfilter -s "$rsp" -e '@.report_interval' 2>/dev/null)
 	if [ "$(jsonfilter -s "$rsp" -e '@.ok' 2>/dev/null)" = true ] && [ -n "$requested" ]; then
@@ -557,6 +594,7 @@ handle_commands() {
 	cmds=$(jsonfilter -s "$rsp" -e '@.commands[*]' 2>/dev/null)
 	if [ -n "$cmds" ]; then
 		rm -f "$STATE_DIR/once-pull"
+		pull_backoff_clear
 		GWRT_PULL_OK=1
 		printf '%s\n' "$cmds" | while IFS= read -r c; do
 			[ -n "$c" ] && run_command "$c"
@@ -565,11 +603,15 @@ handle_commands() {
 		case "$(jsonfilter -s "$rsp" -e '@.commands' 2>/dev/null)" in
 		'[ ]')
 			rm -f "$STATE_DIR/once-pull"
+			pull_backoff_clear
 			GWRT_PULL_OK=1
 			;;
 		*)
 			# api() already logged the actionable 401/403 backoff line.
-			auth_failure "$rsp" || log_once pull "pull FAILED: $rsp"
+			auth_failure "$rsp" || {
+				log_once pull "pull FAILED: $rsp"
+				pull_backoff_fail
+			}
 			;;
 		esac
 	fi

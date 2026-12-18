@@ -1,0 +1,21 @@
+#!/bin/sh /etc/rc.common
+# Apply NAT66/PD policy after boot and whenever an interface event changes
+# br-lan's prefixes.  Never restarts network/dropbear.
+
+START=99
+
+start() {
+	(
+		i=0
+		while [ "$i" -lt 12 ]; do
+			ip route 2>/dev/null | grep -q '^default' && break
+			sleep 5
+			i=$((i + 1))
+		done
+		sleep 5
+		[ -x /usr/libexec/gwrt-ipv6-nat66 ] && /usr/libexec/gwrt-ipv6-nat66 apply
+	) >/dev/null 2>&1 &
+}
+
+boot() { start; }
+restart() { start; }

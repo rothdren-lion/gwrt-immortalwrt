@@ -37,6 +37,10 @@ for f in \
 	"$ROOT/package/luci-app-usbwan/root/usr/libexec/rpcd/luci.usbwan" \
 	"$ROOT/package/luci-app-usbwan/root/etc/hotplug.d/iface/90-usbwan" \
 	"$ROOT/package/luci-app-usbwan/root/etc/uci-defaults/95_luci-app-usbwan" \
+	"$ROOT/package/gwrt-device-defaults/files/91_gwrt-network-defaults" \
+	"$ROOT/package/gwrt-device-defaults/files/gwrt-ipv6-nat66" \
+	"$ROOT/package/gwrt-device-defaults/files/gwrt-ipv6-nat66.init" \
+	"$ROOT/package/gwrt-device-defaults/files/96_gwrt-ipv6-nat66" \
 	"$ROOT/gwrt-theme-V3/theme/luci-theme-gwrt/root/etc/init.d/gwrt-dns-urls" \
 	"$ROOT/gwrt-theme-V3/theme/luci-theme-gwrt/root/etc/uci-defaults/33_gwrt-dual-theme-port" \
 	"$ROOT/gwrt-theme-V3/theme/luci-theme-gwrt/root/etc/uci-defaults/38_gwrt-dns-log-defaults" \
@@ -427,6 +431,11 @@ ok "agent recheck rejection writes fresh backoff"
 # ---------------------------------------------------------------------------
 grep -q 'luci-app-usbwan' "$ROOT/package/gwrt-agent/../luci-app-usbwan/Makefile" && ok "luci-app-usbwan package present" || bad "luci-app-usbwan missing"
 grep -q 'gwrt-dnsmasq-conf-guard' "$ROOT/package/luci-app-usbwan/root/usr/libexec/usbwan/usbwan-lib.sh" && ok "usbwan uses shared dnsmasq guard" || bad "usbwan guard integration missing"
+grep -q 'peerdns=0' "$ROOT/package/luci-app-usbwan/root/usr/libexec/usbwan/usbwan-lib.sh" && grep -q '223.5.5.5' "$ROOT/package/luci-app-usbwan/root/usr/libexec/usbwan/usbwan-lib.sh" && ok "usbwan writes fixed DNS fallback" || bad "usbwan fixed DNS fallback missing"
+grep -q 'strictorder' "$ROOT/package/network/services/dnsmasq/files/dhcp.conf" && grep -q 'dns.msftncsi.com' "$ROOT/package/network/services/dnsmasq/files/dhcp.conf" && grep -q '223.5.5.5' "$ROOT/package/network/services/dnsmasq/files/dhcp.conf" && ok "dnsmasq defaults include stable servers and rebind whitelist" || bad "dnsmasq defaults missing"
+grep -q 'masq6' "$ROOT/package/network/config/firewall/files/firewall.config" && ok "firewall default has masq6" || bad "firewall default masq6 missing"
+grep -q 'dport(22, 80, 81, 443, 444, 7681, 9527) -> direct(must)' "$ROOT/feeds/daeuniverse/honk/files/config.dae" && grep -q 'dip(127.0.0.1) -> direct(must)' "$ROOT/feeds/daeuniverse/honk/files/config.dae" && ok "honk skeleton has management direct rules" || bad "honk management direct rules missing"
+grep -q 'pull-backoff' "$ROOT/package/gwrt-agent/files/usr/sbin/gwrt-agent" && grep -q 'endpoint path not found' "$ROOT/package/gwrt-agent/files/usr/sbin/gwrt-agent" && ok "agent 404 handling and pull backoff present" || bad "agent 404/backoff missing"
 grep -q 'BuildPackage' "$ROOT/package/luci-app-usbwan/Makefile" && ok "usbwan Makefile has scan signature" || bad "usbwan scan signature missing"
 # DNS guard integration in usbwan when a mock guard is available
 USBWAN_DNS_GUARD="$TMP/mock-guard" USBWAN_RUN_DIR="$TMP/usbwan-run" sh -c '
@@ -456,6 +465,62 @@ if [ -f "$ROOT/target/linux/airoha/dts/an7581-h3c-hm2004-du.dts" ]; then
 	grep -q 'wifi_hm2004: wifi@0,0' "$ROOT/target/linux/airoha/dts/an7581-h3c-hm2004-du.dts" && \
 	grep -q 'thermal-sensors = <&wifi_hm2004 0>' "$ROOT/target/linux/airoha/dts/an7581-h3c-hm2004-du.dts" && \
 	grep -q 'thermal-sensors = <&wifi_hm2004 1>' "$ROOT/target/linux/airoha/dts/an7581-h3c-hm2004-du.dts" && ok "HM2004 wifi thermal zones bind both ids" || bad "HM2004 wifi thermal zones missing"
+fi
+
+# NAT66/PD helper: ULA-only br-lan enables masq6/ra_default; public prefix withdraws.
+if [ -x "$ROOT/package/gwrt-device-defaults/files/gwrt-ipv6-nat66" ]; then
+	mkdir -p "$TMP/natbin" "$TMP/natstate"
+	cat >"$TMP/natbin/uci" <<'PY'
+#!/usr/bin/env python3
+import json, os, sys
+p = os.environ["MOCK_UCI_STATE"]
+try: s = json.load(open(p))
+except Exception: s = {}
+args = [a for a in sys.argv[1:] if a != "-q"]
+cmd = args[0]
+def save(): json.dump(s, open(p, "w"))
+if cmd == "get":
+    k = args[1]
+    if k in s: print(s[k]); sys.exit(0)
+    sys.exit(1)
+elif cmd == "show":
+    cfg = args[1]; seen = set()
+    for k, v in sorted(s.items()):
+        if not k.startswith(cfg + "."): continue
+        rest = k[len(cfg) + 1:]
+        if "." not in rest:
+            if rest not in seen: print(f"{cfg}.{rest}={v}"); seen.add(rest)
+        else:
+            sec, opt = rest.split(".", 1); print(f"{cfg}.{sec}.{opt}='{v}'")
+elif cmd == "set":
+    k, v = args[1].split("=", 1); s[k] = v; save()
+elif cmd == "commit": save()
+else: sys.exit(2)
+PY
+	cat >"$TMP/natbin/ip" <<'SH'
+#!/bin/sh
+if [ "$MOCK_PUBLIC6" = 1 ]; then
+	echo '    inet6 240a:42cc:c02:3aa7::1/64 scope global dynamic'
+else
+	echo '    inet6 fdee:6d03:205d::1/60 scope global noprefixroute'
+fi
+SH
+	chmod +x "$TMP/natbin/uci" "$TMP/natbin/ip"
+	printf '%s\n' '{"firewall.zone1":"zone","firewall.zone1.name":"wan","dhcp.lan":"dhcp"}' >"$TMP/natstate/state.json"
+	MOCK_UCI_STATE="$TMP/natstate/state.json" PATH="$TMP/natbin:$PATH" MOCK_PUBLIC6=0 sh "$ROOT/package/gwrt-device-defaults/files/gwrt-ipv6-nat66" apply --no-reload
+	python3 - "$TMP/natstate/state.json" <<'PY2'
+import json, sys
+s = json.load(open(sys.argv[1]))
+assert s["firewall.zone1.masq6"] == "1" and s["dhcp.lan.ra_default"] == "1", s
+PY2
+	ok "NAT66 helper enables masq6/ra_default without public prefix"
+	MOCK_UCI_STATE="$TMP/natstate/state.json" PATH="$TMP/natbin:$PATH" MOCK_PUBLIC6=1 sh "$ROOT/package/gwrt-device-defaults/files/gwrt-ipv6-nat66" apply --no-reload
+	python3 - "$TMP/natstate/state.json" <<'PY2'
+import json, sys
+s = json.load(open(sys.argv[1]))
+assert s["firewall.zone1.masq6"] == "0" and s["dhcp.lan.ra_default"] == "0", s
+PY2
+	ok "NAT66 helper withdraws masq6/ra_default when br-lan has public prefix"
 fi
 
 [ "$FAIL" -eq 0 ] || { echo "FAILED: $FAIL"; exit 1; }

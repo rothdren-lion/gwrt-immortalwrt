@@ -1,0 +1,5 @@
+# Clamp IPv6 TCP MSS for 1410-byte USB WAN MTU. fw4's mtu_fix only covers IPv4.
+chain gwrt_mss_clamp6 {
+	type filter hook forward priority filter; policy accept;
+	meta nfproto ipv6 meta l4proto tcp tcp flags syn / syn,fin tcp option maxseg size set 1370
+}

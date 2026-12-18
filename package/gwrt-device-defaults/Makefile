@@ -6,7 +6,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=gwrt-device-defaults
 PKG_VERSION:=1.0
-PKG_RELEASE:=11
+PKG_RELEASE:=12
 PKG_LICENSE:=GPL-2.0
 
 include $(INCLUDE_DIR)/package.mk
@@ -43,6 +43,7 @@ endef
 
 define Package/gwrt-device-defaults/install
 	$(INSTALL_DIR) $(1)/etc/uci-defaults $(1)/etc/init.d $(1)/usr/libexec
+	$(INSTALL_BIN) ./files/91_gwrt-network-defaults $(1)/etc/uci-defaults/91_gwrt-network-defaults
 	$(INSTALL_BIN) ./files/93_gwrt-lang $(1)/etc/uci-defaults/93_gwrt-lang
 	$(INSTALL_BIN) ./files/94_gwrt-invalid-mac $(1)/etc/uci-defaults/94_gwrt-invalid-mac
 	$(INSTALL_BIN) ./files/94_gwrt-360t7-factory-mac $(1)/etc/uci-defaults/94_gwrt-360t7-factory-mac
@@ -58,8 +59,13 @@ define Package/gwrt-device-defaults/install
 	$(INSTALL_BIN) ./files/gwrt-ss01-firstboot $(1)/usr/libexec/gwrt-ss01-firstboot
 	$(INSTALL_BIN) ./files/gwrt-wifi-late $(1)/usr/libexec/gwrt-wifi-late
 	$(INSTALL_BIN) ./files/gwrt-wifi-late.init $(1)/etc/init.d/gwrt-wifi-late
-	$(INSTALL_DIR) $(1)/etc/rc.d
+	$(INSTALL_BIN) ./files/gwrt-ipv6-nat66 $(1)/usr/libexec/gwrt-ipv6-nat66
+	$(INSTALL_BIN) ./files/gwrt-ipv6-nat66.init $(1)/etc/init.d/gwrt-ipv6-nat66
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface $(1)/etc/nftables.d $(1)/etc/rc.d
+	$(INSTALL_BIN) ./files/96_gwrt-ipv6-nat66 $(1)/etc/hotplug.d/iface/96_gwrt-ipv6-nat66
+	$(INSTALL_DATA) ./files/20-gwrt-mss-clamp6.nft $(1)/etc/nftables.d/20-gwrt-mss-clamp6.nft
 	$(LN) ../init.d/gwrt-wifi-late $(1)/etc/rc.d/S99gwrt-wifi-late
+	$(LN) ../init.d/gwrt-ipv6-nat66 $(1)/etc/rc.d/S99gwrt-ipv6-nat66
 # an7581 用 ZWRT EasyMesh（zte-meshd）取代旧 wifiroam 无线漫游，不装其离线 APK 与首启覆盖层。
 	if [ "$(CONFIG_TARGET_airoha)" != "y" ]; then \
 		$(INSTALL_DIR) $(1)/usr/share/gwrt/apk $(1)/usr/share/gwrt/wifiroam; \

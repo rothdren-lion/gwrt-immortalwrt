@@ -1,0 +1,13 @@
+#!/bin/sh
+# iface hotplug: re-evaluate NAT66 after WAN/LAN prefix changes, with a short
+# delay so DHCPv6-PD / RA addresses are present before deciding.
+case "${ACTION-}" in
+	ifup|ifupdate|ifdown) ;;
+	*) exit 0 ;;
+esac
+[ -x /usr/libexec/gwrt-ipv6-nat66 ] || exit 0
+(
+	sleep 2
+	/usr/libexec/gwrt-ipv6-nat66 apply
+) >/dev/null 2>&1 &
+exit 0

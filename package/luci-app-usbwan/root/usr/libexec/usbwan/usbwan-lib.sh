@@ -1191,6 +1191,20 @@ uw_enable() {
 	uci -q set "network.$_iface.metric=$metric" 2>/dev/null || true
 	uci -q set "network.$_iface.auto=1" 2>/dev/null || true
 	uci -q set "network.$_iface.usbwan_managed=1" 2>/dev/null || true
+	# Fixed fallback DNS: USB tethering DHCP DNS is unstable or briefly absent
+	# during reconnects; do not let resolv.conf.auto go empty.
+	uci -q set "network.$_iface.peerdns=0" 2>/dev/null || true
+	_dns_cur=$(uci -q get "network.$_iface.dns" 2>/dev/null) || _dns_cur=""
+	for _dns in 223.5.5.5 119.29.29.29; do
+		case " $_dns_cur " in
+			*" $_dns "*) ;;
+			*)
+				uci -q add_list "network.$_iface.dns=$_dns" 2>/dev/null || \
+					uci -q set "network.$_iface.dns=${_dns_cur:+$_dns_cur }$_dns" 2>/dev/null || true
+				_dns_cur="${_dns_cur:+$_dns_cur }$_dns"
+				;;
+		esac
+	done
 	if ! uci -q commit network >/dev/null 2>&1; then
 		_fail_rollback "提交 network 配置失败"
 		printf '{"ok":false,"error":"提交 network 配置失败","rolled_back":true}\n'

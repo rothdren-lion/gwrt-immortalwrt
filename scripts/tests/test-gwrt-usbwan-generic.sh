@@ -234,6 +234,9 @@ assert d.get("metric") == "9", d
 PY
 [ "$(state_get network.usbwan.device)" = usb0 ] && ok "usbwan interface device" || bad "usbwan device missing"
 [ "$(state_get network.usbwan.proto)" = dhcp ] && ok "usbwan interface proto dhcp" || bad "usbwan proto wrong"
+[ "$(state_get network.usbwan.peerdns)" = 0 ] && ok "usbwan interface peerdns=0" || bad "usbwan peerdns wrong"
+case " $(state_get network.usbwan.dns) " in *223.5.5.5*) ok "usbwan interface fixed DNS list (AliDNS)" ;; *) bad "usbwan DNS list missing AliDNS" ;; esac
+case " $(state_get network.usbwan.dns) " in *119.29.29.29*) ok "usbwan interface fixed DNS list (DNSPod)" ;; *) bad "usbwan DNS list missing DNSPod" ;; esac
 case " $(state_get firewall.zone1.network) " in *" usbwan "*) ok "firewall wan zone membership" ;; *) bad "firewall membership missing" ;; esac
 [ "$(state_get usbwan.global.enabled)" = 1 ] && ok "usbwan config enabled" || bad "usbwan config not enabled"
 [ -f "$TMP/run/backups/.latest" ] 2>/dev/null || [ -n "$(ls -A "$TMP/run/backups" 2>/dev/null)" ] && ok "usbwan backup created" || bad "usbwan backup missing"

@@ -1,0 +1,133 @@
+#!/bin/sh
+# One-time firmware migration for reliable DNS and IPv6 NAT66 defaults.
+#
+# - backup network/dhcp/firewall/honk config once, with rollback.sh
+# - add fixed DNS fallback to existing network.usbwan and dnsmasq config
+# - whitelist dns.msftncsi.com for rebind protection, enable strictorder
+# - patch the old honk skeleton with management direct(must) rules
+# - hand firewall masq6 / dhcp.lan.ra_default to gwrt-ipv6-nat66
+#
+# Only fills missing values (or the untouched old skeleton); existing user
+# choices are preserved.
+
+BACKUP=/etc/gwrt-backups/20261218-network-defaults
+CHANGED=0
+mkdir -p "$BACKUP" 2>/dev/null || true
+
+backup_file() {
+	[ -f "$1" ] || return 0
+	[ -e "$BACKUP/$2" ] && return 0
+	cp -p "$1" "$BACKUP/$2" 2>/dev/null || true
+}
+
+backup_file /etc/config/network config-network
+backup_file /etc/config/dhcp config-dhcp
+backup_file /etc/config/firewall config-firewall
+backup_file /etc/honk/config.dae honk-config.dae
+
+if [ ! -e "$BACKUP/rollback.sh" ]; then
+	cat >"$BACKUP/rollback.sh" <<'ROLLBACK'
+#!/bin/sh
+B=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+for pair in config-network:network config-dhcp:dhcp config-firewall:firewall; do
+	src=${pair%%:*}
+	dst=${pair##*:}
+	[ -f "$B/$src" ] && cp -p "$B/$src" "/etc/config/$dst"
+done
+[ -f "$B/honk-config.dae" ] && cp -p "$B/honk-config.dae" /etc/honk/config.dae
+[ -x /etc/init.d/firewall ] && /etc/init.d/firewall reload >/dev/null 2>&1 || true
+[ -x /etc/init.d/dnsmasq ] && /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+[ -x /etc/init.d/odhcpd ] && /etc/init.d/odhcpd restart >/dev/null 2>&1 || true
+echo "restored network defaults from $B"
+ROLLBACK
+	chmod 0755 "$BACKUP/rollback.sh" 2>/dev/null || true
+fi
+
+command -v uci >/dev/null 2>&1 || exit 0
+
+uci_list_has() { # $1=section $2=option $3=value
+	local vals
+	vals=$(uci -q get "$1.$2" 2>/dev/null) || return 1
+	case " $vals " in
+		*" $3 "*) return 0 ;;
+	esac
+	return 1
+}
+
+add_list_value() { # $1=section $2=option $3=value
+	local old
+	uci_list_has "$1" "$2" "$3" && return 0
+	if ! uci -q add_list "$1.$2=$3" 2>/dev/null; then
+		old=$(uci -q get "$1.$2" 2>/dev/null) || old=""
+		uci -q set "$1.$2=${old:+$old }$3" 2>/dev/null || return 1
+	fi
+	return 0
+}
+
+NW_CHANGED=0
+if uci -q get network.usbwan >/dev/null 2>&1; then
+	if [ -z "$(uci -q get network.usbwan.peerdns 2>/dev/null)" ]; then
+		uci -q set network.usbwan.peerdns=0 && NW_CHANGED=1
+	fi
+	for d in 223.5.5.5 119.29.29.29; do
+		if ! uci_list_has network.usbwan dns "$d"; then
+			add_list_value network.usbwan dns "$d" && NW_CHANGED=1
+		fi
+	done
+	[ "$NW_CHANGED" = 1 ] && uci -q commit network
+fi
+
+DH_CHANGED=0
+dns_sec=""
+for sec in $(uci -q show dhcp 2>/dev/null |
+	sed -n 's/^dhcp\.\([^=]*\)=dnsmasq$/\1/p'); do
+	dns_sec="$sec"
+	break
+done
+if [ -z "$dns_sec" ] && [ "$(uci -q get dhcp.@dnsmasq[0] 2>/dev/null)" = "dnsmasq" ]; then
+	dns_sec="@dnsmasq[0]"
+fi
+if [ -n "$dns_sec" ]; then
+	if [ -z "$(uci -q get "dhcp.$dns_sec.strictorder" 2>/dev/null)" ]; then
+		uci -q set "dhcp.$dns_sec.strictorder=1" && DH_CHANGED=1
+	fi
+	for d in 223.5.5.5 119.29.29.29; do
+		if ! uci_list_has "dhcp.$dns_sec" server "$d"; then
+			add_list_value "dhcp.$dns_sec" server "$d" && DH_CHANGED=1
+		fi
+	done
+	if ! uci_list_has "dhcp.$dns_sec" rebind_domain dns.msftncsi.com; then
+		add_list_value "dhcp.$dns_sec" rebind_domain dns.msftncsi.com && DH_CHANGED=1
+	fi
+	[ "$DH_CHANGED" = 1 ] && uci -q commit dhcp
+fi
+
+# Patch the old packaged honk skeleton once; never overwrite real user rules
+# beyond adding the management direct(must) safety lines.
+if [ -f /etc/honk/config.dae ] && \
+	! grep -q 'GWRT management direct' /etc/honk/config.dae 2>/dev/null && \
+	grep -q 'pname(dnsmasq) -> direct(must)' /etc/honk/config.dae 2>/dev/null; then
+	tmp="/etc/honk/config.dae.gwrt.$$"
+	if awk 'BEGIN { done=0 }
+		!done && /^[ \t]*fallback:[ \t]*direct[ \t]*$/ {
+			print "    # GWRT management direct (do not remove): keep router management, LAN IP"
+			print "    # and loopback reachable even after proxy rules are added."
+			print "    dport(22, 80, 81, 443, 444, 7681, 9527) -> direct(must)"
+			print "    dip(192.168.3.3) -> direct(must)"
+			print "    dip(127.0.0.1) -> direct(must)"
+			print ""
+			done=1
+		}
+		{ print }' /etc/honk/config.dae >"$tmp" 2>/dev/null && \
+		mv -f "$tmp" /etc/honk/config.dae; then
+		CHANGED=1
+	else
+		rm -f "$tmp" 2>/dev/null || true
+	fi
+fi
+
+# Let the shared helper decide masq6/ra_default from br-lan's current prefixes.
+[ -x /usr/libexec/gwrt-ipv6-nat66 ] && /usr/libexec/gwrt-ipv6-nat66 apply --no-reload
+
+[ "$CHANGED" = 1 ] && sync 2>/dev/null || true
+exit 0

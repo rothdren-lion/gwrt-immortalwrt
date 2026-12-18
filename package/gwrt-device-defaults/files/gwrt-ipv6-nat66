@@ -1,0 +1,98 @@
+#!/bin/sh
+# gwrt-ipv6-nat66 — decide whether LAN IPv6 needs NAT66 or can use delegated PD.
+#
+# USB tethering / SLAAC-only upstreams provide a public /64 on the WAN device
+# but no DHCPv6-PD, so br-lan has only a ULA prefix.  In that case enable
+# wan masq6 and advertise a default route via RA (ra_default=1).  Once a real
+# public prefix appears on br-lan (PON/PPPoE PD), withdraw both so routed
+# clients use their public addresses directly.
+#
+# Optional override: uci set gwrt.ipv6.nat66=0|1 (default auto).
+# Called from boot init, iface hotplug and the first-boot migration script.
+
+LAN_DEV="${GWRT_NAT66_LAN_DEV:-br-lan}"
+NO_RELOAD=0
+for arg in "$@"; do
+	[ "$arg" = "--no-reload" ] && NO_RELOAD=1
+done
+
+has_public_prefix() {
+	local addr
+	for addr in $(ip -6 addr show dev "$LAN_DEV" scope global 2>/dev/null |
+		awk '$1 == "inet6" { print $2 }'); do
+		addr=${addr%%/*}
+		case "$addr" in
+			2*|3*) return 0 ;;
+		esac
+	done
+	return 1
+}
+
+find_wan_zone() {
+	local sec
+	for sec in $(uci -q show firewall 2>/dev/null |
+		sed -n 's/^firewall\.\([^=]*\)=zone$/\1/p'); do
+		if [ "$(uci -q get "firewall.$sec.name" 2>/dev/null)" = "wan" ]; then
+			printf '%s' "$sec"
+			return 0
+		fi
+	done
+	return 1
+}
+
+want=1
+mode=$(uci -q get gwrt.ipv6.nat66 2>/dev/null)
+case "$mode" in
+	0|off|disabled) want=0 ;;
+	1|on|enabled) want=1 ;;
+	*)
+		if has_public_prefix; then
+			want=0
+		else
+			want=1
+		fi
+		;;
+esac
+
+fw_changed=0
+dh_changed=0
+zone=$(find_wan_zone)
+if [ -n "$zone" ]; then
+	cur=$(uci -q get "firewall.$zone.masq6" 2>/dev/null) || cur=""
+	if [ "$cur" != "$want" ]; then
+		uci -q set "firewall.$zone.masq6=$want" && fw_changed=1
+	fi
+fi
+if uci -q get dhcp.lan >/dev/null 2>&1; then
+	cur=$(uci -q get dhcp.lan.ra_default 2>/dev/null) || cur=""
+	if [ "$cur" != "$want" ]; then
+		uci -q set "dhcp.lan.ra_default=$want" && dh_changed=1
+	fi
+fi
+
+if [ "$fw_changed" = 1 ]; then
+	uci -q commit firewall || fw_changed=2
+fi
+if [ "$dh_changed" = 1 ]; then
+	uci -q commit dhcp || dh_changed=2
+fi
+
+if [ "$NO_RELOAD" != 1 ] && {
+	[ "$fw_changed" = 1 ] || [ "$dh_changed" = 1 ] || [ "$fw_changed" = 2 ] || [ "$dh_changed" = 2 ];
+}; then
+	if [ "$fw_changed" = 1 ] && [ -x /etc/init.d/firewall ]; then
+		/etc/init.d/firewall reload >/dev/null 2>&1 || true
+	fi
+	if [ "$dh_changed" = 1 ] && [ -x /etc/init.d/odhcpd ]; then
+		/etc/init.d/odhcpd restart >/dev/null 2>&1 || true
+	fi
+	if [ "$fw_changed" = 1 ] || [ "$dh_changed" = 1 ]; then
+		if [ "$want" = 1 ]; then
+			logger -t gwrt-ipv6 "NAT66 enabled (masq6=1 ra_default=1; no public prefix on $LAN_DEV)" 2>/dev/null || true
+		else
+			logger -t gwrt-ipv6 "NAT66 withdrawn (masq6=0 ra_default=0; public prefix on $LAN_DEV)" 2>/dev/null || true
+		fi
+	fi
+fi
+
+exit 0
