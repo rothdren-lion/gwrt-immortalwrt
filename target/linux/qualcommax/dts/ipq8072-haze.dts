@@ -3,8 +3,10 @@
 /dts-v1/;
 
 #include "ipq8074.dtsi"
-#include "ipq8074-hk-cpu.dtsi"
 #include "ipq8074-ess.dtsi"
+#include "ipq8074-nss.dtsi"
+#include "ipq8074-hk-cpu.dtsi"
+
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/leds/common.h>
@@ -258,7 +260,6 @@
 			label = "wan";
 			phy-handle = <&aqr113c>;
 			phy-mode = "usxgmii";
-			managed = "in-band-status";
 			pcs-handle = <&uniphy2 0>;
 		};
 	};
@@ -293,6 +294,7 @@
 
 			/* ath11k has no DT compatible for PCI cards */
 			compatible = "pci17cb,1104";
+			qcom,ath11k-fw-memory-mode = <1>;
 			reg = <0x00010000 0 0 0 0>;
 
 			qcom,ath11k-calibration-variant = "prpl-Haze";

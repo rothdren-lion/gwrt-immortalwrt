@@ -12,14 +12,30 @@
 };
 
 &soc {
-	nss-common {
+	nss-common@1868010 {
 		compatible = "qcom,nss-common";
 		reg = <0x01868010 0x1000>;
 		reg-names = "nss-misc-reset";
 		memory-region = <&nss_region>;
+
+		/*
+		 * Blocks the firmware reaches while it runs that no other
+		 * driver keeps clocked: an access through a gated clock stalls
+		 * the bus with no error.
+		 */
+		clocks = <&gcc GCC_NSSNOC_CRYPTO_CLK>,
+			 <&gcc GCC_CRYPTO_PPE_CLK>,
+			 <&gcc GCC_UNIPHY1_AHB_CLK>,
+			 <&gcc GCC_UNIPHY1_SYS_CLK>,
+			 <&gcc GCC_UNIPHY2_AHB_CLK>,
+			 <&gcc GCC_UNIPHY2_SYS_CLK>,
+			 <&gcc GCC_UNIPHY1_PORT5_RX_CLK>,
+			 <&gcc GCC_UNIPHY1_PORT5_TX_CLK>,
+			 <&gcc GCC_UNIPHY2_PORT6_RX_CLK>,
+			 <&gcc GCC_UNIPHY2_PORT6_TX_CLK>;
 	};
 
-	nss0: nss@40000000 {
+	nss0: nss@39000000 {
 		compatible = "qcom,nss";
 		interrupts = <GIC_SPI 377 IRQ_TYPE_EDGE_RISING>,
 			     <GIC_SPI 378 IRQ_TYPE_EDGE_RISING>,
@@ -74,43 +90,13 @@
 			      "nss-mpt-clk",
 			      "nss-nc-axi-clk";
 		qcom,id = <0>;
-		qcom,num-queue = <4>;
-		qcom,num-irq = <10>;
-		qcom,num-pri = <4>;
 		qcom,load-addr = <0x40000000>;
-		qcom,low-frequency = <187200000>;
-		qcom,mid-frequency = <748800000>;
 		qcom,max-frequency = <1689600000>;
-		qcom,bridge-enabled;
-		qcom,ipv4-enabled;
-		qcom,ipv4-reasm-enabled;
-		qcom,ipv6-enabled;
-		qcom,ipv6-reasm-enabled;
-		qcom,wlanredirect-enabled;
-		qcom,tun6rd-enabled;
-		qcom,l2tpv2-enabled;
-		qcom,gre-enabled;
-		qcom,gre-redir-enabled;
-		qcom,gre-redir-mark-enabled;
-		qcom,map-t-enabled;
-		qcom,portid-enabled;
-		qcom,ppe-enabled;
-		qcom,pppoe-enabled;
-		qcom,pptp-enabled;
-		qcom,tunipip6-enabled;
-		qcom,shaping-enabled;
-		qcom,wlan-dataplane-offload-enabled;
-		qcom,vlan-enabled;
-		qcom,igs-enabled;
-		qcom,vxlan-enabled;
-		qcom,match-enabled;
-		qcom,mirror-enabled;
-		qcom,udp-st-enabled;
 		mx-supply = <&nss_dummy_reg>;
 		npu-supply = <&nss_dummy_reg>;
 	};
 
-	nss1: nss@40800000 {
+	nss1: nss@39400000 {
 		compatible = "qcom,nss";
 		interrupts = <GIC_SPI 390 IRQ_TYPE_EDGE_RISING>,
 			     <GIC_SPI 391 IRQ_TYPE_EDGE_RISING>,
@@ -164,122 +150,7 @@
 			      "nss-mpt-clk",
 			      "nss-nc-axi-clk";
 		qcom,id = <1>;
-		qcom,num-queue = <4>;
-		qcom,num-irq = <9>;
-		qcom,num-pri = <4>;
 		qcom,load-addr = <0x40800000>;
-		qcom,capwap-enabled;
-		qcom,dtls-enabled;
-		qcom,tls-enabled;
-		qcom,crypto-enabled;
-		qcom,ipsec-enabled;
-		qcom,qvpn-enabled;
-		qcom,pvxlan-enabled;
-		qcom,clmap-enabled;
-		qcom,rmnet_rx-enabled;
-	};
-
-	nss_crypto: qcom,nss_crypto {
-		compatible = "qcom,nss-crypto";
-		#address-cells = <1>;
-		#size-cells = <1>;
-		qcom,max-contexts = <64>;
-		qcom,max-context-size = <32>;
-		ranges;
-
-		eip197_node {
-			compatible = "qcom,eip197";
-			reg-names = "crypto_pbase";
-			reg = <0x39800000 0x7ffff>;
-			clocks = <&gcc GCC_NSS_CRYPTO_CLK>,
-				 <&gcc GCC_NSSNOC_CRYPTO_CLK>,
-				 <&gcc GCC_CRYPTO_PPE_CLK>;
-			clock-names = "crypto_clk",
-				      "crypto_nocclk",
-				      "crypto_ppeclk";
-			clock-frequency = /bits/ 64 <600000000 600000000 300000000>;
-			qcom,dma-mask = <0xff>;
-			qcom,transform-enabled;
-			qcom,aes128-cbc;
-			qcom,aes192-cbc;
-			qcom,aes256-cbc;
-			qcom,aes128-ctr;
-			qcom,aes192-ctr;
-			qcom,aes256-ctr;
-			qcom,aes128-ecb;
-			qcom,aes192-ecb;
-			qcom,aes256-ecb;
-			qcom,3des-cbc;
-			qcom,md5-hash;
-			qcom,sha160-hash;
-			qcom,sha224-hash;
-			qcom,sha384-hash;
-			qcom,sha512-hash;
-			qcom,sha256-hash;
-			qcom,md5-hmac;
-			qcom,sha160-hmac;
-			qcom,sha224-hmac;
-			qcom,sha256-hmac;
-			qcom,sha384-hmac;
-			qcom,sha512-hmac;
-			qcom,aes128-gcm-gmac;
-			qcom,aes192-gcm-gmac;
-			qcom,aes256-gcm-gmac;
-			qcom,aes128-cbc-md5-hmac;
-			qcom,aes128-cbc-sha160-hmac;
-			qcom,aes192-cbc-md5-hmac;
-			qcom,aes192-cbc-sha160-hmac;
-			qcom,aes256-cbc-md5-hmac;
-			qcom,aes256-cbc-sha160-hmac;
-			qcom,aes128-ctr-sha160-hmac;
-			qcom,aes192-ctr-sha160-hmac;
-			qcom,aes256-ctr-sha160-hmac;
-			qcom,aes128-ctr-md5-hmac;
-			qcom,aes192-ctr-md5-hmac;
-			qcom,aes256-ctr-md5-hmac;
-			qcom,3des-cbc-md5-hmac;
-			qcom,3des-cbc-sha160-hmac;
-			qcom,aes128-cbc-sha256-hmac;
-			qcom,aes192-cbc-sha256-hmac;
-			qcom,aes256-cbc-sha256-hmac;
-			qcom,aes128-ctr-sha256-hmac;
-			qcom,aes192-ctr-sha256-hmac;
-			qcom,aes256-ctr-sha256-hmac;
-			qcom,3des-cbc-sha256-hmac;
-			qcom,aes128-cbc-sha384-hmac;
-			qcom,aes192-cbc-sha384-hmac;
-			qcom,aes256-cbc-sha384-hmac;
-			qcom,aes128-ctr-sha384-hmac;
-			qcom,aes192-ctr-sha384-hmac;
-			qcom,aes256-ctr-sha384-hmac;
-			qcom,aes128-cbc-sha512-hmac;
-			qcom,aes192-cbc-sha512-hmac;
-			qcom,aes256-cbc-sha512-hmac;
-			qcom,aes128-ctr-sha512-hmac;
-			qcom,aes192-ctr-sha512-hmac;
-			qcom,aes256-ctr-sha512-hmac;
-
-			engine0 {
-				reg_offset = <0x80000>;
-				qcom,ifpp-enabled;
-				qcom,ipue-enabled;
-				qcom,ofpp-enabled;
-				qcom,opue-enabled;
-			};
-		};
-	};
-
-	nss-macsec0 {
-		compatible = "qcom,nss-macsec";
-		mdiobus = <&mdio>;
-		phy_addr = <0x18>;
-		phy_access_mode = <0x00>;
-	};
-
-	nss-macsec1 {
-		compatible = "qcom,nss-macsec";
-		mdiobus = <&mdio>;
-		phy_addr = <0x1c>;
-		phy_access_mode = <0x00>;
+		status = "disabled";
 	};
 };
