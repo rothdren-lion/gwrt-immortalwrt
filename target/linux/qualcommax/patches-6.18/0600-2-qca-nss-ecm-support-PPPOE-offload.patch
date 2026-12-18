@@ -472,14 +472,12 @@
  #endif /* !(__LINUX_IF_PPPOX_H) */
 --- a/include/linux/ppp_channel.h
 +++ b/include/linux/ppp_channel.h
-@@ -19,6 +19,10 @@
+@@ -19,6 +19,8 @@
  #include <linux/skbuff.h>
  #include <linux/poll.h>
  #include <net/net_namespace.h>
 +#include <linux/notifier.h>
 +
-+#define PPP_CHANNEL_DISCONNECT	0
-+#define PPP_CHANNEL_CONNECT	1
  
  struct net_device;
  struct net_device_path;
