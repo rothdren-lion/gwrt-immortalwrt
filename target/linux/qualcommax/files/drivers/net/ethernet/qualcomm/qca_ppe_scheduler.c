@@ -1548,13 +1548,20 @@ static int ppe_port_policer_set(struct qca_ppe_priv *priv, int port,
 }
 
 int qca_ppe_port_policer_add(struct dsa_switch *ds, int port,
-			     struct dsa_mall_policer_tc_entry *policer)
+			     const struct flow_action_police *policer,
+			     struct netlink_ext_ack *extack)
 {
 	struct qca_ppe_priv *priv = ds_to_priv(ds);
 
 	/* The meter is one byte rate, one burst and drop on red. */
-	if (!policer->rate_bytes_per_sec)
+	if (!policer->rate_bytes_ps || policer->rate_pkt_ps ||
+	    policer->peakrate_bytes_ps || policer->avrate ||
+	    policer->exceed.act_id != FLOW_ACTION_DROP ||
+	    (policer->notexceed.act_id != FLOW_ACTION_PIPE &&
+	     policer->notexceed.act_id != FLOW_ACTION_ACCEPT)) {
+		NL_SET_ERR_MSG_MOD(extack, "unsupported PPE policer configuration");
 		return -EOPNOTSUPP;
+	}
 
 	/* The meter counts the frame the port puts on the wire; the port's
 	 * compensation length already carries the Ethernet checksum.
@@ -1563,7 +1570,7 @@ int qca_ppe_port_policer_add(struct dsa_switch *ds, int port,
 		     FIELD_PREP(PPE_CMPST_LENGTH, ETH_FCS_LEN));
 
 	return ppe_port_policer_set(priv, port,
-				    policer->rate_bytes_per_sec * BITS_PER_BYTE,
+				    policer->rate_bytes_ps * BITS_PER_BYTE,
 				    policer->burst);
 }
 
