@@ -226,6 +226,8 @@ for p in \
 	usbutils \
 	openssl-util \
 	luci-app-usbwan \
+	luci-app-gusb-cpe \
+	unzip \
 	kmod-usb-net \
 	kmod-usb-net-rndis \
 	kmod-usb-net-cdc-ether \

@@ -1,0 +1,130 @@
+#!/bin/sh
+# gusb-cpe-ctl enable|disable|status
+# One switch: enable = make USB tethering the WAN and start polling the phone.
+# Carrier-agnostic; only touches the USB network interface and wan firewall zone.
+# Output is always one line of JSON; diagnostics must not pollute stdout.
+
+CONF=/etc/config/gusb-cpe
+
+find_usb_iface() {
+  # Existing UCI interface bound to usb0/usb*/rndis*/ncm*
+  for s in $(uci -q show network 2>/dev/null | sed -n "s/^network\.\([^.=]*\)\.device='\(usb[0-9]*\|rndis[0-9]*\|ncm[0-9]*\)'$/\1/p" | sort -u); do
+    echo "$s"
+    return 0
+  done
+}
+
+find_wan_zone() {
+  for z in $(uci -q show firewall 2>/dev/null | sed -n "s/^firewall\.\([^.=]*\)\.name='wan'$/\1/p"); do
+    echo "$z"
+    return 0
+  done
+}
+
+ensure_wan_iface() {
+  IFACE=$(find_usb_iface)
+  if [ -z "$IFACE" ]; then
+    IFACE="gusb"
+    uci -q set network.$IFACE=interface
+    uci -q set network.$IFACE.proto='dhcp'
+    uci -q set network.$IFACE.device='usb0'
+    uci -q set network.$IFACE.auto='1'
+    uci -q set network.$IFACE.metric='20'
+    uci -q commit network 2>/dev/null
+  fi
+
+  ZONE=$(find_wan_zone)
+  FW_CHANGED=0
+  if [ -z "$ZONE" ]; then
+    ZONE="wan"
+    uci -q set firewall.wan=zone
+    uci -q set firewall.wan.name='wan'
+    uci -q set firewall.wan.input='REJECT'
+    uci -q set firewall.wan.output='ACCEPT'
+    uci -q set firewall.wan.forward='REJECT'
+    uci -q set firewall.wan.masq='1'
+    uci -q set firewall.wan.mtu_fix='1'
+    FW_CHANGED=1
+  fi
+
+  HAS=$(uci -q get firewall.$ZONE.network 2>/dev/null | tr ' ' '\n' | grep -x "$IFACE")
+  if [ -z "$HAS" ]; then
+    OLD=$(uci -q get firewall.$ZONE.network 2>/dev/null)
+    if ! uci -q add_list firewall.$ZONE.network="$IFACE" 2>/dev/null; then
+      uci -q set "firewall.$ZONE.network=${OLD:+$OLD }$IFACE" 2>/dev/null
+    fi
+    FW_CHANGED=1
+  fi
+
+  if [ "$(uci -q get firewall.$ZONE.masq 2>/dev/null)" != "1" ]; then
+    uci -q set firewall.$ZONE.masq='1' 2>/dev/null
+    FW_CHANGED=1
+  fi
+  if [ "$(uci -q get firewall.$ZONE.mtu_fix 2>/dev/null)" != "1" ]; then
+    uci -q set firewall.$ZONE.mtu_fix='1' 2>/dev/null
+    FW_CHANGED=1
+  fi
+
+  # Keep the default fullcone acceleration expected by the GWRT image when
+  # this switch enables USB WAN; only fill a missing value.
+  if uci -q get firewall.@defaults[0] >/dev/null 2>&1; then
+    if [ -z "$(uci -q get firewall.@defaults[0].fullcone 2>/dev/null)" ]; then
+      uci -q set firewall.@defaults[0].fullcone='1' 2>/dev/null
+      FW_CHANGED=1
+    fi
+  fi
+
+  # Ensure lan -> wan forwarding exists.
+  FWD_OK=0
+  for sec in $(uci -q show firewall 2>/dev/null | sed -n 's/^firewall\.\([^.=]*\)=forwarding$/\1/p'); do
+    if [ "$(uci -q get "firewall.$sec.src" 2>/dev/null)" = "lan" ] && \
+       [ "$(uci -q get "firewall.$sec.dest" 2>/dev/null)" = "wan" ]; then
+      FWD_OK=1
+      break
+    fi
+  done
+  if [ "$FWD_OK" != "1" ]; then
+    uci -q set firewall.gusb_lan_wan=forwarding
+    uci -q set firewall.gusb_lan_wan.src='lan'
+    uci -q set firewall.gusb_lan_wan.dest='wan'
+    FW_CHANGED=1
+  fi
+
+  if [ "$FW_CHANGED" = "1" ]; then
+    uci -q commit firewall 2>/dev/null
+    /etc/init.d/firewall reload >/dev/null 2>&1
+  fi
+  echo "$IFACE"
+}
+
+case "$1" in
+  enable)
+    IFACE=$(ensure_wan_iface)
+    uci -q set gusb-cpe.main.enabled='1'
+    uci -q commit gusb-cpe 2>/dev/null
+    chmod 600 "$CONF" 2>/dev/null || true
+    /etc/init.d/gusb-cpe enable >/dev/null 2>&1
+    ifup "$IFACE" >/dev/null 2>&1
+    /etc/init.d/gusb-cpe restart >/dev/null 2>&1
+    printf '{"ok":true,"enabled":true,"iface":"%s"}\n' "$IFACE"
+    ;;
+  disable)
+    IFACE=$(find_usb_iface)
+    uci -q set gusb-cpe.main.enabled='0'
+    uci -q commit gusb-cpe 2>/dev/null
+    chmod 600 "$CONF" 2>/dev/null || true
+    /etc/init.d/gusb-cpe stop >/dev/null 2>&1
+    /etc/init.d/gusb-cpe disable >/dev/null 2>&1
+    [ -n "$IFACE" ] && ifdown "$IFACE" >/dev/null 2>&1
+    printf '{"ok":true,"enabled":false}\n'
+    ;;
+  status)
+    IFACE=$(find_usb_iface)
+    EN=$(uci -q get gusb-cpe.main.enabled 2>/dev/null)
+    printf '{"enabled":%s,"iface":"%s"}\n' "$([ "$EN" = "1" ] && echo true || echo false)" "$IFACE"
+    ;;
+  *)
+    printf '{"ok":false,"error":"usage: gusb-cpe-ctl enable|disable|status"}\n'
+    exit 1
+    ;;
+esac

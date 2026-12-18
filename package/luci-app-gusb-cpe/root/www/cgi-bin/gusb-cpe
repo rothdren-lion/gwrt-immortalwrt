@@ -1,0 +1,400 @@
+#!/bin/sh
+# gusb-cpe web UI + JSON endpoints (read-only info, one enable switch)
+ACTION=""
+case "$QUERY_STRING" in
+  json=1*) MODE=json ;;
+  meta=1*) MODE=meta ;;
+  ref=1*|usbref=1*) MODE=ref ;;
+  action=enable*) MODE=action; ACTION=enable ;;
+  action=disable*) MODE=action; ACTION=disable ;;
+  *) MODE=html ;;
+esac
+
+if [ "$MODE" = "json" ]; then
+  echo "Content-Type: application/json; charset=utf-8"
+  echo "Cache-Control: no-store"
+  echo
+  if [ -s /tmp/gusb-cpe.json ]; then cat /tmp/gusb-cpe.json; echo; else echo '{"ok":false,"error":"no data"}'; fi
+  exit 0
+fi
+if [ "$MODE" = "meta" ]; then
+  echo "Content-Type: application/json; charset=utf-8"
+  echo "Cache-Control: no-store"
+  echo
+  if [ -s /tmp/gusb-cpe.meta ]; then cat /tmp/gusb-cpe.meta; else echo '{"status":"down","gw":"","last_ok":0}'; fi
+  exit 0
+fi
+if [ "$MODE" = "ref" ]; then
+  echo "Content-Type: application/json; charset=utf-8"
+  echo "Cache-Control: no-store"
+  echo
+  REF=/usr/libexec/gusb-cpe/usb-ref.sh
+  OUT=""
+  if [ -x "$REF" ]; then
+    if command -v timeout >/dev/null 2>&1; then
+      OUT=$(timeout 10 "$REF" 2>/dev/null) || OUT=""
+    else
+      OUT=$("$REF" 2>/dev/null) || OUT=""
+    fi
+  fi
+  case "$OUT" in
+    \{*\}) printf '%s\n' "$OUT" ;;
+    *) printf '{"ok":false,"error":"usb ref unavailable"}\n' ;;
+  esac
+  exit 0
+fi
+if [ "$MODE" = "action" ]; then
+  echo "Content-Type: application/json; charset=utf-8"
+  echo "Cache-Control: no-store"
+  echo
+  OUT=$(/usr/bin/gusb-cpe-ctl "$ACTION" 2>/dev/null)
+  if [ -n "$OUT" ]; then
+    printf '%s\n' "$OUT"
+  else
+    printf '{"ok":false,"error":"action failed"}\n'
+  fi
+  exit 0
+fi
+
+ENABLED=$(uci -q get gusb-cpe.main.enabled)
+[ "$ENABLED" = "1" ] && ENABLED_JS=1 || ENABLED_JS=0
+DEFAULT_APK_URL='https://github.com/rothdren-lion/G-CPE/releases/latest/download/g-cpe.apk'
+APK_URL=$(uci -q get gusb-cpe.main.apk_url 2>/dev/null)
+case "$APK_URL" in
+  https://*) ;;
+  *) APK_URL="$DEFAULT_APK_URL" ;;
+esac
+case "$APK_URL" in
+  *'#'*|*'&'*|*' '*) APK_URL="$DEFAULT_APK_URL" ;;
+esac
+
+echo "Content-Type: text/html; charset=utf-8"
+echo "Cache-Control: no-store"
+echo
+sed "s/__ENABLED__/$ENABLED_JS/; s#__APK_URL__#$APK_URL#g" <<'EOF'
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>gusb-cpe</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#101722;--card:#182233;--line:#2a374b;--text:#eaf0fb;--dim:#9fb0c7;--faint:#7f90a8;--accent:#60a5fa;--ok:#34d399;--warn:#fbbf24;--bad:#f87171}
+@media (prefers-color-scheme: light){html:not([data-theme]){--bg:#f2f4f8;--card:#ffffff;--line:#dfe4ec;--text:#1f2937;--dim:#5b6675;--faint:#8792a2;--accent:#3b6fd8;--ok:#128a5b;--warn:#b45309;--bad:#c62828}}
+html[data-theme="light"]{--bg:#f2f4f8;--card:#ffffff;--line:#dfe4ec;--text:#1f2937;--dim:#5b6675;--faint:#8792a2;--accent:#3b6fd8;--ok:#128a5b;--warn:#b45309;--bad:#c62828}
+html[data-theme="dark"]{--bg:#101722;--card:#182233;--line:#2a374b;--text:#eaf0fb;--dim:#9fb0c7;--faint:#7f90a8;--accent:#60a5fa;--ok:#34d399;--warn:#fbbf24;--bad:#f87171}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-sans,system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif)}
+.wrap{max-width:980px;margin:0 auto;padding:18px 16px 30px}
+h1{font-size:20px;margin:0 0 4px;font-weight:700;color:var(--text)}
+.sub{color:var(--dim);font-size:12px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.k{color:var(--dim);font-size:12px}
+.v{font-variant-numeric:tabular-nums;font-weight:650;margin-top:4px}
+.big{font-size:42px;line-height:1.05;font-weight:750;letter-spacing:-1px;color:var(--text)}
+.mid{font-size:20px;color:var(--text)}
+.sig{display:flex;align-items:flex-end;gap:3px;height:26px}
+.sig i{display:block;width:7px;border-radius:2px;background:var(--line)}
+.sig i.on{background:var(--ok)}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.dim{color:var(--dim)}
+.row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px;color:var(--text)}
+.row+.row{border-top:1px solid var(--line)}
+.row>span:last-child{text-align:right;word-break:break-word;min-width:0}
+.mono{font-family:var(--font-mono,ui-monospace,Menlo,Consolas,monospace)}
+.bar{height:8px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--accent)}
+h2{font-size:13px;color:var(--dim);font-weight:600;margin:18px 0 8px;text-transform:uppercase;letter-spacing:.06em}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:14px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+.switch b{font-size:16px;color:var(--text)}
+.switch .st{font-size:12px;color:var(--dim);margin-top:4px}
+.sw{position:relative;width:54px;height:30px;flex:0 0 auto}
+.sw input{opacity:0;width:0;height:0}
+.sw span{position:absolute;inset:0;border-radius:30px;background:var(--line);transition:.2s;cursor:pointer}
+.sw span:before{content:"";position:absolute;width:24px;height:24px;left:3px;top:3px;border-radius:50%;background:#fff;transition:.2s}
+.sw input:checked+span{background:var(--ok)}
+.sw input:checked+span:before{transform:translateX(24px)}
+.sw input:disabled+span{opacity:.5}
+.dl{display:inline-block;padding:9px 16px;border-radius:10px;background:var(--accent);color:#fff;font-weight:600;font-size:13px;text-decoration:none}
+.dl:hover{filter:brightness(1.08)}
+.note{font-size:13px;line-height:1.75;margin-top:6px}
+</style></head><body><div class="wrap">
+<h1>gusb-cpe <span class="dim" style="font-size:13px;font-weight:400">· USB 共享上网</span></h1>
+<div class="sub" id="sub">手机打开 USB 网络共享并连接到本路由器，勾选下方开关即可用手机流量上网。</div>
+
+<div class="switch">
+  <div>
+    <b>启用 gusb-cpe</b>
+    <div class="st" id="state">读取中…</div>
+  </div>
+  <label class="sw"><input type="checkbox" id="toggle"><span></span></label>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <div class="k" id="op">蜂窝信号</div>
+    <div class="big mono" id="rsrp">—</div>
+    <div class="dim" style="font-size:12px;margin-top:2px" id="tech">—</div>
+    <div class="sig" id="sig" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
+    <div class="k">本月用量</div>
+    <div class="mid mono" id="used">—</div>
+    <div class="dim" id="plan" style="font-size:12px">—</div>
+    <div class="bar"><i id="pbar" style="width:0%"></i></div>
+  </div>
+  <div class="card">
+    <div class="k">手机侧实时速率</div>
+    <div class="mid mono" id="speed">↓ — ↑ —</div>
+    <div class="dim" style="font-size:12px" id="today">今日 —</div>
+  </div>
+</div>
+
+<h2>蜂窝</h2>
+<div class="card">
+  <div class="row"><span class="k">频段 / 信道</span><span class="mono" id="band">—</span></div>
+  <div class="row"><span class="k">ARFCN · PCI · TAC</span><span class="mono" id="cell">—</span></div>
+  <div class="row"><span class="k">RSRQ · SINR · 延迟</span><span class="mono" id="qual">—</span></div>
+  <div class="row"><span class="k">可见频段</span><span class="mono" id="seen">—</span></div>
+</div>
+
+<h2>USB 上行 / 路由器</h2>
+<div class="card">
+  <div class="row"><span class="k">USB 共享（手机侧）</span><span id="usb">—</span></div>
+  <div class="row"><span class="k">手机 USB 地址</span><span class="mono" id="usbip">—</span></div>
+  <div class="row"><span class="k">路由器 USB WAN</span><span class="mono" id="wan">—</span></div>
+  <div class="row"><span class="k">USB 下游速率</span><span class="mono" id="usbspd">—</span></div>
+  <div class="row"><span class="k">USB 累计（本次开机）</span><span class="mono" id="usbtot">—</span></div>
+  <div class="row"><span class="k">手机 WiFi 热点</span><span id="wifi">—</span></div>
+  <div class="row"><span class="k">手机电量 / 温度</span><span class="mono" id="bat">—</span></div>
+  <div class="row"><span class="k">数据来源</span><span class="mono" id="src">—</span></div>
+</div>
+
+<h2>USB 详细参考 <span class="dim" style="font-size:11px;font-weight:400;text-transform:none;letter-spacing:0">本地 usbwan / sysfs / CPE 扩展</span></h2>
+<div class="card">
+  <div class="dim" id="usbref-meta" style="font-size:12px">读取中…</div>
+  <div id="usbref-rows" style="margin-top:4px"></div>
+</div>
+<div class="grid" id="usbref-mods" style="margin-top:12px"></div>
+
+<h2>手机配套 App</h2>
+<div class="card">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div>
+      <b>G-CPE App（g-cpe.apk）</b>
+      <div class="dim" style="font-size:12px;margin-top:3px">Android 8.0+ · 版本 2.6 · 建议 Root 授权以显示完整蜂窝信号 · APK 从 GitHub 下载，不随固件分发</div>
+    </div>
+    <a class="dl" href="__APK_URL__" target="_blank" rel="noopener">GitHub 下载 APK</a>
+  </div>
+  <div class="row" style="margin-top:12px"><span class="k">使用步骤</span><span style="text-align:right">从 GitHub 下载安装 App 并打开，保持 WebUI 开启（默认端口 8088）；USB 链路免密读取，无需在路由器保存密码，WebUI 改密码不影响联动。旧版 App 才需要把 /etc/config/gusb-cpe 的 token 改成手机 WebUI 密码后重启 gusb-cpe</span></div>
+</div>
+
+<div class="grid" style="margin-top:12px">
+  <div class="card">
+    <div class="k">不装 App（只开手机 USB 共享）</div>
+    <div class="note">
+      ✓ 手机打开 USB 网络共享，路由器照样能通过 USB 上网<br>
+      ✓ gusb-cpe 开关可启停 USB WAN<br>
+      ✗ 页面看不到运营商、5G/4G 制式、频段、RSRP/RSRQ/SINR、PCI/TAC/ARFCN<br>
+      ✗ 看不到本月/今日流量、手机实时速率、USB 下游速率与累计、电量温度<br>
+      <span class="dim">页面会提示“手机数据不可用”</span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="k">装了 App（并开启 WebUI）</div>
+    <div class="note">
+      ✓ 包含不装 App 时的全部 USB 上网功能<br>
+      ✓ 运营商、5G/4G、频段、信号强度/质量、PCI/TAC/ARFCN、可见频段<br>
+      ✓ 本月/今日流量、手机实时速率、USB 下游速率与累计<br>
+      ✓ 手机热点状态、电量、温度<br>
+      <span class="dim">未 Root 时只显示运营商/制式/流量/速率等基础信息；Root 授权后才有完整蜂窝信号与频段</span>
+    </div>
+  </div>
+</div>
+<h2>关于</h2>
+<div class="card note">
+  gusb-cpe 把手机的 USB 网络共享接到 OpenWrt / GWRT 当作 WAN：勾选开关后自动启用 usb0 的 DHCP WAN 并加入 wan 防火墙区域，手机流量经 USB 进入路由器，由路由器完成 NAT、DHCP、WiFi 与转发。<br>
+  手机端安装 G-CPE App 后，会通过 USB 网段提供只读接口 /api/summary（仅返回信号、流量、USB 与热点状态，不能控制手机、不能读取短信或密码）。同一 USB 子网内免密读取，因此路由器不需要保存 WebUI 密码，手机改了 WebUI 密码也不影响这里获取信息；其他网段仍需 WebUI 密码才能访问。
+</div>
+
+<div class="sub" style="margin-top:14px;color:var(--warn)" id="err"></div>
+</div>
+
+<script>
+const INIT_ENABLED = __ENABLED__;
+let ENABLED = INIT_ENABLED === 1;
+const $=id=>document.getElementById(id);
+const B=b=>{if(b==null||b<0||isNaN(b))return '—';if(b<1024)return b+' B';const u=['KB','MB','GB','TB'];let i=-1;do{b/=1024;i++}while(b>=1024&&i<u.length-1);return b.toFixed(b>=100?0:b>=10?1:2)+' '+u[i]};
+const S=b=>{if(b==null||b<0)return '—';if(b<1024)return b+' B/s';if(b<1048576)return (b/1024).toFixed(1)+' KB/s';return (b/1048576).toFixed(2)+' MB/s'};
+function syncTheme(){
+  const root=document.documentElement;
+  const embedded=(window.parent && window.parent!==window);
+  try{
+    if(embedded){
+      const pd=window.parent.document, pe=pd.documentElement, cs=getComputedStyle(pe);
+      const set=(k,n)=>{ const v=cs.getPropertyValue(n).trim(); if(v) root.style.setProperty(k,v); };
+      set('--card','--bg-card'); set('--line','--border-primary');
+      set('--text','--text-primary'); set('--dim','--text-secondary'); set('--faint','--text-muted');
+      set('--accent','--accent-primary'); set('--ok','--success'); set('--warn','--warning'); set('--bad','--danger');
+      try{ const fam=getComputedStyle(pd.body).fontFamily; if(fam) root.style.setProperty('--font-sans',fam); }catch(e){}
+      const th=pe.getAttribute('data-theme')||(pe.getAttribute('data-darkmode')==='true'?'dark':'light');
+      root.setAttribute('data-theme', th==='dark'?'dark':'light');
+      root.style.setProperty('--bg','transparent');
+      if(!window.__gusbObs && pe){
+        window.__gusbObs=new MutationObserver(syncTheme);
+        window.__gusbObs.observe(pe,{attributes:true,attributeFilter:['data-theme','data-darkmode','class','style']});
+      }
+    } else {
+      root.style.removeProperty('--bg');
+      root.removeAttribute('data-theme');
+    }
+  }catch(e){ root.style.setProperty('--bg','transparent'); }
+}
+syncTheme();
+let lastGood=0, busy=false;
+function showState(){
+  $('toggle').checked=ENABLED;
+  $('state').innerHTML=ENABLED?'<span class="ok">已启用</span> · 手机 USB 共享作为 WAN':'<span class="dim">已停用</span>';
+}
+$('toggle').onchange=async function(){
+  if(busy)return; busy=true; $('toggle').disabled=true;
+  const want=$('toggle').checked;
+  try{
+    const r=await fetch('?action='+(want?'enable':'disable')+'&t='+Date.now(),{method:'POST',cache:'no-store'});
+    const d=await r.json();
+    if(d.ok){ ENABLED=want; $('err').textContent=''; } else { $('err').textContent='切换失败：'+(d.error||'unknown'); }
+  }catch(e){ $('err').textContent='切换失败：'+e; }
+  busy=false; $('toggle').disabled=false; showState();
+  tick();
+};
+async function tick(){
+  syncTheme();
+  showState();
+  try{
+    let meta={};
+    try{ meta=await (await fetch('?meta=1&t='+Date.now(),{cache:'no-store'})).json(); }catch(e){}
+    const r=await fetch('?json=1&t='+Date.now(),{cache:'no-store'});
+    const d=await r.json();
+    if(!d.ok) throw new Error(d.error||'no data');
+    lastGood=Date.now();
+    const c=d.cpe||{};
+    $('op').textContent=(c.operator||'蜂窝')+' · '+(c.tech||'—');
+    $('rsrp').textContent=c.rsrp?c.rsrp+' dBm':'—';
+    $('rsrp').className='big mono '+(c.rsrp==null?'dim':c.rsrp>=-95?'ok':c.rsrp>=-105?'warn':'bad');
+    $('tech').textContent=(d.model||'')+' · '+(d.mode||'');
+    const lv=Math.max(0,Math.min(5,c.rsrp>=-80?5:c.rsrp>=-90?4:c.rsrp>=-100?3:c.rsrp>=-110?2:1));
+    $('sig').innerHTML=[0,1,2,3,4].map(i=>'<i class="'+(i<lv?'on':'')+'" style="height:'+(8+i*4)+'px"></i>').join('');
+    const m=d.month||{}, plan=m.plan_bytes||0;
+    $('used').textContent=B(m.used);
+    const pct=plan>0?Math.min(100,Math.floor(m.used*100/plan)):0;
+    $('plan').textContent=plan>0?('套餐 '+B(plan)+' · '+Math.floor(m.used*100/plan)+'%'):'未设置套餐';
+    $('pbar').style.width=pct+'%';
+    $('speed').textContent='↓ '+S(d.rx_bps)+'  ↑ '+S(d.tx_bps);
+    $('today').textContent='今日 ↓ '+B(d.today_rx)+'  ↑ '+B(d.today_tx);
+    const nr=(c.tech||'').indexOf('5G')===0;
+    $('band').textContent=(c.band?(nr?'n':'B')+c.band:'—')+(c.arfcn?' · '+c.arfcn:'');
+    $('cell').textContent=[c.arfcn,c.pci,c.tac].map(x=>x||'—').join(' · ');
+    $('qual').textContent=[c.rsrq?c.rsrq+' dB':'—',c.sinr?c.sinr+' dB':'—',c.ping_ms>0?c.ping_ms+' ms':'—'].join(' · ');
+    $('seen').textContent=c.seen_bands||'—';
+    const u=d.usb||{};
+    $('usb').innerHTML=u.enabled?'<span class="ok">共享中</span>'+(u.host?' · 已连主机':' · 未检测主机'):'<span class="bad">未共享</span>';
+    $('usbip').textContent=u.ip||'—';
+    $('wan').textContent=(meta.iface||'usb')+(meta.wan_ip?' · '+meta.wan_ip:'')+(meta.gw?' → 手机 '+meta.gw:'');
+    $('usbspd').textContent='↓ '+S(u.down_bps)+'  ↑ '+S(u.up_bps);
+    $('usbtot').textContent='↓ '+B(u.tx)+'  ↑ '+B(u.rx);
+    const w=d.wifi_band||{};
+    $('wifi').innerHTML=w.enabled?('<span class="ok">开启</span> · '+(w.freq||'—')+' MHz'):'<span class="dim">关闭</span>';
+    $('bat').textContent=(d.battery>=0?d.battery+'%':'—')+(d.temp>0?' · '+d.temp.toFixed(1)+'°C':'');
+    const now=Math.floor(Date.now()/1000);
+    const age=meta.last_ok?Math.max(0,now-meta.last_ok):-1;
+    $('src').textContent=(meta.gw?meta.gw+':'+(meta.port||'')+' · ':'')+(d.ts?new Date(d.ts).toLocaleTimeString():'—')+(age>=0?' · '+age+'秒前':'');
+    if(!ENABLED){ $('err').textContent='gusb-cpe 已停用，显示的是最后一次数据'; }
+    else if(meta.status==='auth'){ $('err').textContent='手机可达但认证失败（旧版 App 或非同 USB 网段）：可把 /etc/config/gusb-cpe 的 token 改成手机 WebUI 密码后重启 gusb-cpe，或更新手机 App'; }
+    else if(meta.status==='down'){ $('err').textContent=age>=0?'USB 上行暂不可用，显示 '+age+' 秒前的缓存':'未检测到 USB 上行（等待手机共享或重新获取地址）'; }
+    else { $('err').textContent=''; }
+  }catch(e){
+    $('err').textContent='手机数据不可用：'+(e.message||e)+'（请确认手机已安装网络管家 App 并开启 WebUI）'+(lastGood?' · '+(Math.round((Date.now()-lastGood)/1000))+' 秒前有数据':'');
+  }
+}
+let refPrev=null;
+function refEl(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function refRow(parent,key,val,cls){
+  const r=refEl('div','row');
+  r.appendChild(refEl('span','k',key));
+  r.appendChild(refEl('span',cls||'mono',val==null||val===''?'—':String(val)));
+  parent.appendChild(r);
+}
+function renderUsbRef(ref){
+  const loc=ref.local||{}, uw=ref.usbwan||{}, probe=ref.probe||{};
+  const rows=$('usbref-rows'); rows.innerHTML='';
+  const now=ref.generated_at||Math.floor(Date.now()/1000);
+  let rate='';
+  if(refPrev && now>refPrev.at && (loc.rx_bytes||0)>=refPrev.rx && (loc.tx_bytes||0)>=refPrev.tx){
+    const dt=now-refPrev.at;
+    rate='↓ '+S(((loc.rx_bytes||0)-refPrev.rx)/dt)+' ↑ '+S(((loc.tx_bytes||0)-refPrev.tx)/dt);
+  }
+  refPrev={at:now,rx:loc.rx_bytes||0,tx:loc.tx_bytes||0};
+  const metaBits=[loc.ifname?(loc.ifname+' / '+(loc.iface||'network')):'未检测到 USB 网卡'];
+  if(loc.present) metaBits.push(loc.carrier?'carrier=1':'carrier=0');
+  metaBits.push('更新 '+new Date(now*1000).toLocaleTimeString());
+  if(rate) metaBits.push('接口 '+rate);
+  $('usbref-meta').textContent='本地参考 · '+metaBits.join(' · ');
+  const linkBits=[];
+  if(loc.present){
+    if(loc.driver) linkBits.push('driver '+loc.driver);
+    if(loc.operstate) linkBits.push('state '+loc.operstate);
+    if(loc.speed && loc.speed!=='-1') linkBits.push(loc.speed+' Mb/s');
+    if(loc.mac) linkBits.push(loc.mac);
+    if(loc.mtu) linkBits.push('MTU '+loc.mtu);
+  }
+  refRow(rows,'USB 接口 / 驱动',linkBits.join(' · ')||'—');
+  refRow(rows,'IPv4 / 网关',loc.ipv4?(loc.ipv4+' → '+(loc.gateway||'—')+(loc.metric?' · metric '+loc.metric:'')):'未获取地址');
+  refRow(rows,'接口累计',loc.present?('RX '+B(loc.rx_bytes)+' · TX '+B(loc.tx_bytes)):'—');
+  refRow(rows,'网络 / 防火墙',(loc.network_present?('network '+(loc.iface||'')+' · '+(loc.network_proto||'—')):'无 network 接口')+' · '+(loc.firewall_zone?('zone '+loc.firewall_zone):'无 zone')+(loc.firewall_member?' (成员)':'')+' · masq='+(loc.masq?'1':'0')+' / masq6='+(loc.masq6?'1':'0'));
+  if(uw && uw.ok){
+    const net=uw.network||{}, st=uw.state||{}, hp=uw.hotplug||{};
+    refRow(rows,'usbwan 服务',(uw.config_enabled?'enabled=1':'enabled=0')+' · '+(uw.enabled?'运行中':'未启用')+' · '+(net.present?'network 已配置':'network 未创建')+' · '+(uw.firewall&&uw.firewall.nat&&uw.firewall.nat.active?'wan NAT active':'wan NAT inactive'));
+    if(uw.last_error && uw.last_error.message) refRow(rows,'usbwan 最近错误',uw.last_error.message,'mono bad');
+    if(hp.action||st.result) refRow(rows,'最近事件',(hp.action||st.result||'—')+(hp.time?' · '+new Date(Number(hp.time)*1000).toLocaleString():'')+(st.updated_at?' · '+new Date(Number(st.updated_at)*1000).toLocaleString():''));
+  } else {
+    refRow(rows,'usbwan 插件','未安装或不可用（仍显示 sysfs 参考）','dim');
+  }
+  const pu=probe.usb||{};
+  const devs=(pu.devices||[]).filter(x=>x && x.vendor && x.vendor!=='1d6b');
+  if(devs.length) refRow(rows,'USB 设备',devs.map(x=>x.vendor+':'+(x.product_id||'')+(x.product?' '+x.product:'')).join(' | '));
+  const drivers=pu.drivers||[];
+  if(drivers.length){
+    const okD=drivers.filter(x=>x.available||x.loaded||x.builtin).map(x=>x.label||x.module);
+    const miss=drivers.filter(x=>!x.available).map(x=>x.label||x.module);
+    refRow(rows,'USB 网卡驱动',okD.join(' / ')||'—','mono');
+    if(miss.length) refRow(rows,'未安装驱动',miss.join(' / '),'mono dim');
+  }
+  const mods=$('usbref-mods'); mods.innerHTML='';
+  const list=ref.modules||[];
+  list.forEach(m=>{
+    const card=refEl('div','card');
+    card.appendChild(refEl('div','k',m.label||m.id||'CPE 模块'));
+    const stateTxt=m.present===false?'未检测到':(m.active?'运行中':(m.state||'已存在'));
+    card.appendChild(refEl('div','v '+(m.present===false?'dim':(m.active?'ok':'warn')),stateTxt));
+    const sub=[m.bus?('总线 '+m.bus):'',m.kind||'',m.state||''].filter(Boolean).join(' · ');
+    if(sub) card.appendChild(refEl('div','dim',sub));
+    if(m.summary) card.appendChild(refEl('div','note mono',m.summary));
+    (m.details||[]).forEach(d=>refRow(card,d.k||d.key,d.v==null?d.value:d.v));
+    mods.appendChild(card);
+  });
+  if(!list.length){const c=refEl('div','card dim','尚无 CPE 模块信息');mods.appendChild(c);}
+}
+async function tickRef(){
+  try{
+    const r=await fetch('?ref=1&t='+Date.now(),{cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const ref=await r.json();
+    if(!ref.ok) throw new Error(ref.error||'no data');
+    renderUsbRef(ref);
+  }catch(e){
+    $('usbref-meta').textContent='USB 详细参考读取失败：'+(e.message||e);
+  }
+}
+tick(); tickRef();
+setInterval(tick,3000);
+setInterval(tickRef,3000);
+</script></body></html>
+EOF
