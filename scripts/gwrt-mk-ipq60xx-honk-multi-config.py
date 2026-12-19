@@ -115,14 +115,28 @@ PER_DEVICE_PACKAGES = {
         "-kmod-qca-nss-ecm",
         "-kmod-qca-nss-drv",
         "-kmod-qca-nss-drv-bridge-mgr",
+        "-kmod-qca-nss-drv-vlan-mgr",
+        "-kmod-qca-ssdk",
         "ipq-wifi-link_nn6000",
         "kmod-fs-f2fs",
         "f2fs-tools",
         "kmod-qca-ppe",
+        "kmod-nss-wifi-drv",
+        "nss-firmware",
+        "nss-firmware-ipq60xx",
     ),
     "redmi_ax5-jdcloud": (
-        *LEGACY_NSS_PACKAGES,
+        "-kmod-qca-nss-dp",
+        "-kmod-qca-nss-ecm",
+        "-kmod-qca-nss-drv",
+        "-kmod-qca-nss-drv-bridge-mgr",
+        "-kmod-qca-nss-drv-vlan-mgr",
+        "-kmod-qca-ssdk",
         "ipq-wifi-redmi_ax5-jdcloud",
+        "kmod-qca-ppe",
+        "kmod-nss-wifi-drv",
+        "nss-firmware",
+        "nss-firmware-ipq60xx",
     ),
 }
 
@@ -322,7 +336,9 @@ def main() -> int:
     # Drop the SS-01-only default board file from the global selection; each
     # wireless device gets its own ipq-wifi package through DEVICE_PACKAGES.
     # =m builds the package without installing it into every rootfs.
-    source = set_value(source, "PACKAGE_ipq-wifi-jdcloud_re-ss-01", "m")
+    for wifi_board in ("ipq-wifi-jdcloud_re-ss-01", "ipq-wifi-link_nn6000",
+                       "ipq-wifi-redmi_ax5-jdcloud"):
+        source = set_value(source, "PACKAGE_" + wifi_board, "m")
 
     # Old wired NSS/SSDK modules are compile-only globally and excluded per
     # device; the new SS-01 stack uses the combined PPE/EDMA package and the

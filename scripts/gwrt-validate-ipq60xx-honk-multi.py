@@ -105,12 +105,18 @@ PER_DEVICE = {
         "absent": {"wpad-openssl", "kmod-ath11k-ahb", "kmod-qca-nss-dp"},
     },
     "link_nn6000-v2": {
-        "present": {"ipq-wifi-link_nn6000", "kmod-qca-ppe"},
-        "absent": {"kmod-qca-nss-dp"},
+        "present": {"ipq-wifi-link_nn6000", "kmod-qca-ppe",
+                    "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx"},
+        "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
+                   "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
+                   "kmod-qca-nss-ecm", "kmod-qca-ssdk"},
     },
     "redmi_ax5-jdcloud": {
-        "present": {"ipq-wifi-redmi_ax5-jdcloud", "kmod-qca-nss-dp"},
-        "absent": set(),
+        "present": {"ipq-wifi-redmi_ax5-jdcloud", "kmod-qca-ppe",
+                    "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx"},
+        "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
+                   "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
+                   "kmod-qca-nss-ecm", "kmod-qca-ssdk"},
     },
 }
 

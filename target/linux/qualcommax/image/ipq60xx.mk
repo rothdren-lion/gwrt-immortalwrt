@@ -199,7 +199,7 @@ define Device/redmi_ax5-jdcloud
 	SOC := ipq6000
 	KERNEL_SIZE := 6144k
 	DEVICE_DTS_CONFIG := config@cp03-c1
-	DEVICE_PACKAGES := ipq-wifi-redmi_ax5-jdcloud kmod-qca-nss-dp
+	DEVICE_PACKAGES := -kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr ipq-wifi-redmi_ax5-jdcloud kmod-qca-ppe kmod-nss-wifi-drv
 	IMAGES += factory.bin
 	IMAGE/factory.bin := append-kernel | pad-to $$$$(KERNEL_SIZE) | append-rootfs | append-metadata
 endef
@@ -213,7 +213,7 @@ define Device/link_nn6000-v1
 	SOC := ipq6000
 	KERNEL_SIZE := 12288k
 	DEVICE_DTS_CONFIG := config@cp03-c1
-	DEVICE_PACKAGES := ipq-wifi-link_nn6000 kmod-fs-f2fs f2fs-tools
+	DEVICE_PACKAGES := -kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr ipq-wifi-link_nn6000 kmod-fs-f2fs f2fs-tools kmod-qca-ppe kmod-nss-wifi-drv
 	IMAGE/factory.bin := append-kernel | pad-to $$(KERNEL_SIZE) | append-rootfs | append-metadata
 endef
 TARGET_DEVICES += link_nn6000-v1
