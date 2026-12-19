@@ -2131,25 +2131,23 @@ $(eval $(call KernelPackage,net-selftests))
 
 define KernelPackage/qca-ppe
   SUBMENU:=$(NETWORK_DEVICES_MENU)
+  # qca_ppe.ko and qca_edma.ko call into each other; ship them as one package
+  # so apk/ipk dependency checks never wait on a not-yet-built sibling module.
   DEPENDS:=@TARGET_qualcommax +kmod-nf-flow
-  TITLE:=Qualcomm IPQ60xx/IPQ807x DSA PPE switch
-  KCONFIG:=CONFIG_QCOM_80211AX_PPE
-  FILES:=$(LINUX_DIR)/drivers/net/ethernet/qualcomm/qca_ppe.ko
-  AUTOLOAD:=$(call AutoProbe,qca_ppe)
+  TITLE:=Qualcomm IPQ60xx/IPQ807x DSA PPE/EDMA Ethernet
+  KCONFIG:=CONFIG_QCOM_EDMA CONFIG_QCOM_80211AX_PPE
+  FILES:= \
+	$(LINUX_DIR)/drivers/net/ethernet/qualcomm/qca_edma.ko \
+	$(LINUX_DIR)/drivers/net/ethernet/qualcomm/qca_ppe.ko
+  AUTOLOAD:=$(call AutoProbe,qca_edma qca_ppe)
+endef
+
+define KernelPackage/qca-ppe/description
+  DSA PPE switch plus the EDMA Ethernet controller it drives, as one
+  package because the two modules call into each other.
 endef
 
 $(eval $(call KernelPackage,qca-ppe))
-
-define KernelPackage/qca-edma
-  SUBMENU:=$(NETWORK_DEVICES_MENU)
-  DEPENDS:=@TARGET_qualcommax +kmod-qca-ppe
-  TITLE:=Qualcomm IPQ60xx/IPQ807x EDMA Ethernet
-  KCONFIG:=CONFIG_QCOM_EDMA
-  FILES:=$(LINUX_DIR)/drivers/net/ethernet/qualcomm/qca_edma.ko
-  AUTOLOAD:=$(call AutoProbe,qca_edma)
-endef
-
-$(eval $(call KernelPackage,qca-edma))
 
 define KernelPackage/qcom-ppe
   SUBMENU:=$(NETWORK_DEVICES_MENU)

@@ -72,13 +72,12 @@ PROXY_NAMES = {
     "xray-plugin",
 }
 
-# NSS owns the switch/EDMA path on SS-01 and AX5. CS-07 and NN6000 use the
-# in-tree IPQ6018 PPE/EDMA DSA path, so the NSS/SSDK modules stay out of their
-# images (the CS-07 image definition also negates the subtarget defaults).
-# kmod-nss-wifi-drv is intentionally absent: this base tree does not carry the
-# canon qca_edma/qca_ppe exports that its nss_core.c needs (that coupled stack
-# lives only on cs02-ppe-only-261202), so SS-01/AX5 run native ath11k here.
-NSS_PACKAGES = (
+# SS-01: wired acceleration via the DSA PPE/EDMA conduit (kmod-qca-ppe),
+# wireless acceleration via NSS firmware + nss-wifi-drv (ath11k rings handed
+# to the NSS cores).  CS-07/NN6000 have no NSS wireless stack and use only
+# PPE/EDMA for wired ports.  AX5 keeps the legacy NSS seed for its own model
+# while the shared SS-01 build gets the canonical ppe-nss stack.
+LEGACY_NSS_PACKAGES = (
     "kmod-qca-nss-dp",
     "kmod-qca-nss-drv",
     "kmod-qca-nss-drv-bridge-mgr",
@@ -92,17 +91,27 @@ NSS_PACKAGES = (
 
 PER_DEVICE_PACKAGES = {
     "jdcloud_re-ss-01": (
-        *NSS_PACKAGES,
+        "-kmod-qca-nss-dp",
+        "-kmod-qca-nss-ecm",
+        "-kmod-qca-nss-drv",
+        "-kmod-qca-nss-drv-bridge-mgr",
+        "-kmod-qca-nss-drv-vlan-mgr",
+        "-kmod-qca-ssdk",
         "ipq-wifi-jdcloud_re-ss-01",
+        "kmod-qca-ppe",
+        "kmod-nss-wifi-drv",
+        "nss-firmware",
+        "nss-firmware-ipq60xx",
     ),
     "jdcloud_re-cs-07": (
+        "-kmod-qca-nss-dp",
         "-kmod-qca-nss-ecm",
         "-kmod-qca-nss-drv",
         "-kmod-qca-nss-drv-bridge-mgr",
         "kmod-qca-ppe",
-        "kmod-qca-edma",
     ),
     "link_nn6000-v2": (
+        "-kmod-qca-nss-dp",
         "-kmod-qca-nss-ecm",
         "-kmod-qca-nss-drv",
         "-kmod-qca-nss-drv-bridge-mgr",
@@ -110,10 +119,9 @@ PER_DEVICE_PACKAGES = {
         "kmod-fs-f2fs",
         "f2fs-tools",
         "kmod-qca-ppe",
-        "kmod-qca-edma",
     ),
     "redmi_ax5-jdcloud": (
-        *NSS_PACKAGES,
+        *LEGACY_NSS_PACKAGES,
         "ipq-wifi-redmi_ax5-jdcloud",
     ),
 }
@@ -316,17 +324,22 @@ def main() -> int:
     # =m builds the package without installing it into every rootfs.
     source = set_value(source, "PACKAGE_ipq-wifi-jdcloud_re-ss-01", "m")
 
-    # NSS/SSDK modules are selected per device; CS-07 and NN6000 use PPE/EDMA.
-    for name in re.findall(r"^CONFIG_PACKAGE_([^=]+)=y$", source, re.M):
-        if name == "kmod-nss-wifi-drv":
-            # Needs canon qca_edma/qca_ppe exports that this base tree lacks.
-            source = set_value(source, "PACKAGE_" + name, None)
-        elif name.startswith(
-            ("kmod-qca-nss", "kmod-qca-ssdk", "kmod-nss-", "nss-firmware", "nss-eip-firmware")
-        ):
-            source = set_value(source, "PACKAGE_" + name, "m")
-    for name in ("kmod-qca-ppe", "kmod-qca-edma"):
+    # Old wired NSS/SSDK modules are compile-only globally and excluded per
+    # device; the new SS-01 stack uses the combined PPE/EDMA package and the
+    # NSS Wi-Fi host driver.  qca_edma.ko lives inside kmod-qca-ppe now.
+    for name in LEGACY_NSS_PACKAGES:
         source = set_value(source, "PACKAGE_" + name, "m")
+    source = set_value(source, "PACKAGE_kmod-qca-ppe", "m")
+    source = set_value(source, "PACKAGE_kmod-nss-wifi-drv", "m")
+    source = drop_value(source, "PACKAGE_kmod-qca-edma")
+    source = set_value(source, "ATH11K_NSS_WIFI", "y")
+    source = set_value(source, "ATH11K_NSS_SUPPORT", None)
+    source = set_value(source, "ATH11K_NSS_MESH_SUPPORT", None)
+    source = set_value(source, "NSS_FIRMWARE_VERSION_12_5", "y")
+    for name in ("NSS_FIRMWARE_VERSION_11_4", "NSS_FIRMWARE_VERSION_12_2",
+                 "NSS_FIRMWARE_VERSION_12_1"):
+        source = set_value(source, name, None)
+    source = set_value(source, "NSS_WIFI_DEBUG", None)
 
     for device, packages in PER_DEVICE_PACKAGES.items():
         value = " ".join(packages)

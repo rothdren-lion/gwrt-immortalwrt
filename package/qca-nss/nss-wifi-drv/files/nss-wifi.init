@@ -58,6 +58,8 @@ nss_start() {
 	token="$(cat /proc/sys/kernel/random/boot_id):$$"
 	echo "$token" > "$PENDING"
 	sync
+	modprobe qca_edma 2>/dev/null
+	modprobe qca_ppe 2>/dev/null
 	modprobe nss-wifi-drv 2>/dev/null
 	[ -e "$dir/state" ] || {
 		logger -t nss-wifi "no NSS core; using the host path"

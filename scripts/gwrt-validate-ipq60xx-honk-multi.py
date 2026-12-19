@@ -94,15 +94,18 @@ FORBIDDEN_PACKAGES = {
 
 PER_DEVICE = {
     "jdcloud_re-ss-01": {
-        "present": {"ipq-wifi-jdcloud_re-ss-01", "kmod-qca-nss-dp"},
-        "absent": set(),
+        "present": {"ipq-wifi-jdcloud_re-ss-01", "kmod-qca-ppe",
+                    "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx"},
+        "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
+                   "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
+                   "kmod-qca-nss-ecm", "kmod-qca-ssdk"},
     },
     "jdcloud_re-cs-07": {
-        "present": {"kmod-qca-ppe", "kmod-qca-edma"},
+        "present": {"kmod-qca-ppe"},
         "absent": {"wpad-openssl", "kmod-ath11k-ahb", "kmod-qca-nss-dp"},
     },
     "link_nn6000-v2": {
-        "present": {"ipq-wifi-link_nn6000", "kmod-qca-ppe", "kmod-qca-edma"},
+        "present": {"ipq-wifi-link_nn6000", "kmod-qca-ppe"},
         "absent": {"kmod-qca-nss-dp"},
     },
     "redmi_ax5-jdcloud": {
@@ -146,16 +149,18 @@ def validate_config(path: Path) -> None:
         if packages.get(name) == "y":
             fail(f"proxy package must not be enabled: {name}")
 
-    # =m builds PPE/EDMA without installing them on the NSS devices; CS-07 and
-    # NN6000 pull them in through their per-device package lists.
-    for name in ("kmod-qca-ppe", "kmod-qca-edma"):
-        if packages.get(name) not in ("y", "m"):
-            fail(f"PPE/EDMA package is not enabled: {name}")
+    # =m builds PPE/EDMA without installing it on every rootfs; CS-07, NN6000
+    # and SS-01 pull the combined kmod-qca-ppe package in per device.
+    if packages.get("kmod-qca-ppe") not in ("y", "m"):
+        fail("PPE/EDMA package is not enabled: kmod-qca-ppe")
+    if "CONFIG_ATH11K_NSS_WIFI=y" not in config:
+        fail("CONFIG_ATH11K_NSS_WIFI is not enabled")
     for name, value in packages.items():
-        if value == "y" and name.startswith(
-            ("kmod-qca-nss", "kmod-qca-ssdk", "kmod-nss-", "nss-firmware", "nss-eip-firmware")
+        if value == "y" and (
+            name.startswith(("kmod-qca-nss", "kmod-qca-ssdk"))
+            or name in ("nss-eip-firmware",)
         ):
-            fail(f"NSS/SSDK must be device-scoped, but is global: {name}")
+            fail(f"old wired NSS/SSDK package must be device-scoped: {name}")
 
     for device in DEVICES:
         rules = PER_DEVICE[device]
@@ -167,6 +172,9 @@ def validate_config(path: Path) -> None:
         missing = rules["present"] - selected
         if missing:
             fail(f"{device} is missing device packages: {sorted(missing)}")
+        unexpected = rules["absent"] & selected
+        if unexpected:
+            fail(f"{device} has forbidden device packages: {sorted(unexpected)}")
 
     print(f"Config OK: {len(DEVICES)} IPQ60xx devices, Honk/EasyTier/DDNS, PPE scoping ({path})")
 
