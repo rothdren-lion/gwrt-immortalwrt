@@ -46,6 +46,8 @@ def main():
     set_value('PACKAGE_usbutils', 'y')
     set_value('PACKAGE_sgdisk', 'y')
     set_value('PACKAGE_cfdisk', 'y')
+    set_value('PACKAGE_luci-app-eqos', None)
+    set_value('PACKAGE_luci-i18n-eqos-zh-cn', None)
 
     # WireGuard 仅编包（=m，含 tools/proto），不安装进固件；EQoS 显式选中。
     for name in ('kmod-wireguard', 'wireguard-tools', 'luci-proto-wireguard'):
