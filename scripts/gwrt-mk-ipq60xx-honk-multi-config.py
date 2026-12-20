@@ -140,6 +140,13 @@ WIFIROAM_LEGACY_PACKAGES = (
     "luci-i18n-wifiroam-zh-cn",
 )
 
+# The feed luci-app-eqos installs /etc/config/eqos and /etc/init.d/eqos too;
+# it conflicts with GWRT's own gwrt-eqos package (used by the theme panel).
+EQOS_CONFLICT_PACKAGES = (
+    "luci-app-eqos",
+    "luci-i18n-eqos-zh-cn",
+)
+
 USBWAN_PACKAGES = (
     "luci-app-usbwan",
 )
@@ -285,6 +292,8 @@ def main() -> int:
 
     # ZWRT EasyMesh replaces wifiroam (AN7581 line).  OAF/appfilter stay enabled.
     for name in WIFIROAM_LEGACY_PACKAGES:
+        source = set_value(source, "PACKAGE_" + name, None)
+    for name in EQOS_CONFLICT_PACKAGES:
         source = set_value(source, "PACKAGE_" + name, None)
     for name in ZTE_MESH_PACKAGES:
         source = set_value(source, "PACKAGE_" + name, "y")

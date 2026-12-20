@@ -81,6 +81,9 @@ FORBIDDEN_PACKAGES = {
     "v2ray-core",
     "v2raya",
     "xray-core",
+    # Feed EQoS conflicts with gwrt-eqos (/etc/config/eqos and init.d/eqos).
+    "luci-app-eqos",
+    "luci-i18n-eqos-zh-cn",
     # Legacy wifiroam mesh is replaced by ZWRT EasyMesh on ipq60xx.
     "gwrt-mesh-apmode",
     "gwrt-mesh-led",

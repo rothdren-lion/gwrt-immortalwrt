@@ -45,6 +45,8 @@ def main():
     for name in ('kmod-wireguard', 'wireguard-tools', 'luci-proto-wireguard'):
         set_value('PACKAGE_' + name, 'm')
     set_value('PACKAGE_gwrt-eqos', 'y')
+    set_value('PACKAGE_luci-app-eqos', None)
+    set_value('PACKAGE_luci-i18n-eqos-zh-cn', None)
     if args.preset == 'ss01':
         # 新版 wifiroam v5 覆盖层：装到私有目录，由 97 首启脚本换上
         set_value('PACKAGE_gwrt-wifiroam-v5', 'y')
