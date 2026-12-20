@@ -12,6 +12,8 @@ DEVICES = (
     "jdcloud_re-cs-07",
     "link_nn6000-v2",
     "redmi_ax5-jdcloud",
+    "jdcloud_re-cs-02",
+    "jdcloud_re-cs-02-gwrt2",
 )
 
 REQUIRED_PACKAGES = {
@@ -102,7 +104,8 @@ PER_DEVICE = {
     },
     "jdcloud_re-cs-07": {
         "present": {"kmod-qca-ppe"},
-        "absent": {"wpad-openssl", "kmod-ath11k-ahb", "kmod-qca-nss-dp"},
+        "absent": {"wpad-openssl", "kmod-ath11k-ahb", "kmod-qca-nss-dp",
+                   "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx"},
     },
     "link_nn6000-v2": {
         "present": {"ipq-wifi-link_nn6000", "kmod-qca-ppe",
@@ -114,6 +117,24 @@ PER_DEVICE = {
     "redmi_ax5-jdcloud": {
         "present": {"ipq-wifi-redmi_ax5-jdcloud", "kmod-qca-ppe",
                     "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx"},
+        "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
+                   "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
+                   "kmod-qca-nss-ecm", "kmod-qca-ssdk"},
+    },
+    "jdcloud_re-cs-02": {
+        "present": {"ipq-wifi-jdcloud_re-cs-02", "kmod-qca-ppe",
+                    "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx",
+                    "kmod-ath11k-pci", "ath11k-firmware-ipq6018-ddwrt",
+                    "ath11k-firmware-qcn9074-ddwrt", "luci-app-athena-led"},
+        "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
+                   "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
+                   "kmod-qca-nss-ecm", "kmod-qca-ssdk"},
+    },
+    "jdcloud_re-cs-02-gwrt2": {
+        "present": {"ipq-wifi-jdcloud_re-cs-02", "kmod-qca-ppe",
+                    "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx",
+                    "kmod-ath11k-pci", "ath11k-firmware-ipq6018-ddwrt",
+                    "ath11k-firmware-qcn9074-ddwrt", "luci-app-athena-led"},
         "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
                    "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
                    "kmod-qca-nss-ecm", "kmod-qca-ssdk"},

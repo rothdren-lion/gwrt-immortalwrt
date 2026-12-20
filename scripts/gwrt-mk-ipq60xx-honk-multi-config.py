@@ -22,6 +22,8 @@ DEVICES = (
     "jdcloud_re-cs-07",
     "link_nn6000-v2",
     "redmi_ax5-jdcloud",
+    "jdcloud_re-cs-02",
+    "jdcloud_re-cs-02-gwrt2",
 )
 
 PROXY_NAMES = {
@@ -108,7 +110,52 @@ PER_DEVICE_PACKAGES = {
         "-kmod-qca-nss-ecm",
         "-kmod-qca-nss-drv",
         "-kmod-qca-nss-drv-bridge-mgr",
+        "-kmod-qca-nss-drv-vlan-mgr",
+        "-kmod-qca-ssdk",
+        "-kmod-nss-wifi-drv",
+        "-nss-firmware",
+        "-nss-firmware-ipq60xx",
         "kmod-qca-ppe",
+    ),
+    "jdcloud_re-cs-02": (
+        "-kmod-qca-nss-dp",
+        "-kmod-qca-nss-ecm",
+        "-kmod-qca-nss-drv",
+        "-kmod-qca-nss-drv-bridge-mgr",
+        "-kmod-qca-nss-drv-vlan-mgr",
+        "-kmod-qca-ssdk",
+        "-gecoosac",
+        "-luci-app-gecoosac",
+        "-luci-i18n-gecoosac-zh-cn",
+        "ipq-wifi-jdcloud_re-cs-02",
+        "ath11k-firmware-ipq6018-ddwrt",
+        "ath11k-firmware-qcn9074-ddwrt",
+        "kmod-ath11k-pci",
+        "luci-app-athena-led",
+        "kmod-qca-ppe",
+        "kmod-nss-wifi-drv",
+        "nss-firmware",
+        "nss-firmware-ipq60xx",
+    ),
+    "jdcloud_re-cs-02-gwrt2": (
+        "-kmod-qca-nss-dp",
+        "-kmod-qca-nss-ecm",
+        "-kmod-qca-nss-drv",
+        "-kmod-qca-nss-drv-bridge-mgr",
+        "-kmod-qca-nss-drv-vlan-mgr",
+        "-kmod-qca-ssdk",
+        "-gecoosac",
+        "-luci-app-gecoosac",
+        "-luci-i18n-gecoosac-zh-cn",
+        "ipq-wifi-jdcloud_re-cs-02",
+        "ath11k-firmware-ipq6018-ddwrt",
+        "ath11k-firmware-qcn9074-ddwrt",
+        "kmod-ath11k-pci",
+        "luci-app-athena-led",
+        "kmod-qca-ppe",
+        "kmod-nss-wifi-drv",
+        "nss-firmware",
+        "nss-firmware-ipq60xx",
     ),
     "link_nn6000-v2": (
         "-kmod-qca-nss-dp",
@@ -337,8 +384,13 @@ def main() -> int:
     # wireless device gets its own ipq-wifi package through DEVICE_PACKAGES.
     # =m builds the package without installing it into every rootfs.
     for wifi_board in ("ipq-wifi-jdcloud_re-ss-01", "ipq-wifi-link_nn6000",
-                       "ipq-wifi-redmi_ax5-jdcloud"):
+                       "ipq-wifi-redmi_ax5-jdcloud", "ipq-wifi-jdcloud_re-cs-02",
+                       "ath11k-firmware-ipq6018-ddwrt", "ath11k-firmware-qcn9074-ddwrt",
+                       "kmod-ath11k-pci", "athena-led", "luci-app-athena-led"):
         source = set_value(source, "PACKAGE_" + wifi_board, "m")
+    if "jdcloud_re-ss-01" not in devices:
+        for name in ("gecoosac", "luci-app-gecoosac", "luci-i18n-gecoosac-zh-cn"):
+            source = set_value(source, "PACKAGE_" + name, "m")
 
     # Old wired NSS/SSDK modules are compile-only globally and excluded per
     # device; the new SS-01 stack uses the combined PPE/EDMA package and the
