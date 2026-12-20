@@ -218,6 +218,19 @@ BASE_EXTRA_PACKAGES = (
     "unzip",
 )
 
+# All IPQ60xx models in this build are eMMC boards; keep partitioning tools
+# explicit in the per-device package lists as well as the seed config.
+EMMC_TOOLS_PACKAGES = (
+    "sgdisk",
+    "cfdisk",
+)
+
+# All selected models expose USB3; lsusb/usb-devices from usbutils are part of
+# the USB tethering diagnostics alongside luci-app-usbwan / luci-app-gusb-cpe.
+USB_TOOL_PACKAGES = (
+    "usbutils",
+)
+
 USB_NET_PACKAGES = (
     "kmod-usb-net",
     "kmod-usb-net-rndis",
@@ -345,8 +358,13 @@ def main() -> int:
         source = set_value(source, "PACKAGE_" + name, "y")
 
     # LuCI USB tethering / USB NIC as an extra WAN (UCI backup + rollback),
-    # gusb-cpe phone status/reference UI, and unzip for local decompression.
-    for name in (*USBWAN_PACKAGES, *BASE_EXTRA_PACKAGES):
+    # gusb-cpe phone status/reference UI, lsusb diagnostics, and unzip for
+    # local decompression.
+    for name in (*USBWAN_PACKAGES, *BASE_EXTRA_PACKAGES, *USB_TOOL_PACKAGES):
+        source = set_value(source, "PACKAGE_" + name, "y")
+
+    # eMMC partitioning tools (all selected models use eMMC rootfs/overlay).
+    for name in EMMC_TOOLS_PACKAGES:
         source = set_value(source, "PACKAGE_" + name, "y")
 
     if no_btf:
@@ -410,7 +428,7 @@ def main() -> int:
     source = set_value(source, "NSS_WIFI_DEBUG", None)
 
     for device, packages in PER_DEVICE_PACKAGES.items():
-        value = " ".join(packages)
+        value = " ".join((*EMMC_TOOLS_PACKAGES, *packages))
         source = set_value(
             source,
             f"TARGET_DEVICE_PACKAGES_qualcommax_ipq60xx_DEVICE_{device}",

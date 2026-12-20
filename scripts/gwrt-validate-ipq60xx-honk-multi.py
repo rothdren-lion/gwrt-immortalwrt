@@ -32,6 +32,9 @@ REQUIRED_PACKAGES = {
     "luci-app-usbwan",
     "luci-app-gusb-cpe",
     "unzip",
+    "usbutils",
+    "sgdisk",
+    "cfdisk",
     "gwrt-device-defaults",
     "gwrt-eqos",
     "zte-meshd",
@@ -201,6 +204,8 @@ def validate_config(path: Path) -> None:
         if not match:
             fail(f"missing per-device package list for {device}")
         selected = set(match.group(1).strip().strip('"').split())
+        if not {"sgdisk", "cfdisk"} <= selected:
+            fail(f"{device} is missing eMMC tools: sgdisk/cfdisk")
         missing = rules["present"] - selected
         if missing:
             fail(f"{device} is missing device packages: {sorted(missing)}")

@@ -43,6 +43,9 @@ def main():
 
     set_value('PACKAGE_luci-app-gusb-cpe', 'y')
     set_value('PACKAGE_unzip', 'y')
+    set_value('PACKAGE_usbutils', 'y')
+    set_value('PACKAGE_sgdisk', 'y')
+    set_value('PACKAGE_cfdisk', 'y')
 
     # WireGuard 仅编包（=m，含 tools/proto），不安装进固件；EQoS 显式选中。
     for name in ('kmod-wireguard', 'wireguard-tools', 'luci-proto-wireguard'):
