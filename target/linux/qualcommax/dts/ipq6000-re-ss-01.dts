@@ -118,6 +118,35 @@
 	mmc-hs200-1_8v;
 	non-removable;
 	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	card@0 {
+		compatible = "mmc-card";
+		reg = <0>;
+
+		block {
+			compatible = "block-device";
+
+			partitions {
+				block-partition-art {
+					partname = "0:ART";
+
+					nvmem-layout {
+						compatible = "fixed-layout";
+						#address-cells = <1>;
+						#size-cells = <1>;
+
+						macaddr_art: macaddr@6 {
+							compatible = "mac-base";
+							reg = <0x6 0x6>;
+							#nvmem-cell-cells = <1>;
+						};
+					};
+				};
+			};
+		};
+	};
 };
 
 &ssphy_0 {
@@ -138,6 +167,7 @@
 
 	ethernet-phy-package@0 {
 		compatible = "qcom,qca8075-package";
+		qcom,package-mode = "psgmii";
 		#address-cells = <1>;
 		#size-cells = <0>;
 		reg = <0>;
@@ -192,6 +222,8 @@
 			phy-handle = <&qca8075_1>;
 			phy-mode = "psgmii";
 			pcs-handle = <&uniphy0 1>;
+			nvmem-cells = <&macaddr_art 1>;
+			nvmem-cell-names = "mac-address";
 		};
 
 		swport2: port@3 {
@@ -200,6 +232,8 @@
 			phy-handle = <&qca8075_2>;
 			phy-mode = "psgmii";
 			pcs-handle = <&uniphy0 2>;
+			nvmem-cells = <&macaddr_art 1>;
+			nvmem-cell-names = "mac-address";
 		};
 
 		swport3: port@4 {
@@ -208,6 +242,8 @@
 			phy-handle = <&qca8075_3>;
 			phy-mode = "psgmii";
 			pcs-handle = <&uniphy0 3>;
+			nvmem-cells = <&macaddr_art 1>;
+			nvmem-cell-names = "mac-address";
 		};
 
 		swport4: port@5 {
@@ -216,12 +252,16 @@
 			phy-handle = <&qca8075_4>;
 			phy-mode = "psgmii";
 			pcs-handle = <&uniphy0 4>;
+			nvmem-cells = <&macaddr_art 0>;
+			nvmem-cell-names = "mac-address";
 		};
 	};
 };
 
 &edma {
 	status = "okay";
+	nvmem-cells = <&macaddr_art 1>;
+	nvmem-cell-names = "mac-address";
 };
 
 &wifi {
