@@ -36,3 +36,22 @@
 - 平台加固测试通过。
 - 待编译后拆包确认 `modules.d/ath11k-ahb`、无 `nss-wifi`、`qca-nss0.bin` 软链、
   DTB legacy 节点与 `dp2..dp5` 标签；再刷机验证 LAN DHCP 与 Wi-Fi SSID。
+
+## 构建交付结果
+
+- GitHub 运行 `50669549684` 成功（仅 SS-01，`261221-01`，提交 `aa6f0fefbc`）。
+- 成品已交付到 `//192.168.9.9/gwrt/ipq60xx-261221-01/`，未保留本地 release/cache 目录。
+- sysupgrade SHA-256：`51566c2f30f90692b130b2c0e4ed2989b94b08f6a54bb8bd84c8db2d078e4c01`
+  （101,581,064 字节）。
+- factory SHA-256：`e498e289a180b9c227c92a55d91fe49958fb4580343786a35cee17cf31ddf61d`
+  （107,171,965 字节）。
+- squashfs 核验：Linux 6.18.67；主题 `1.0-r153`；`gwrt-wifi-late` 单次修复；
+  `ath11k-ahb` 及 `30-qca-ssdk`/`31-qca-nss-dp`/`32-qca-nss-drv` 自动加载；
+  无 `nss-wifi`；`qca-nss0.bin -> qca-nss0-retail.bin -> qca-nss0-retail-11.4.bin`；
+  legacy NSS/SSDK 包与 `ipq-wifi-jdcloud_re-ss-01`、IPQ6018 `board-2.bin` 均在 rootfs；
+  无 `kmod-qca-ppe`/`kmod-nss-wifi-drv`/`luci-app-eqos`；gusb-cpe、unzip、sgdisk、cfdisk、
+  usbutils、gwrt-eqos 均在。
+- 嵌入 DTB：`JDCloud RE-SS-01`，启用 `qcom,nss`、`qcom,nss-common`，
+  `dp2..dp5` 对应 lan1/lan2/lan3/wan，无 native `qcom,package-mode`。
+- 该树合并 manifest 只列全局包，不列 per-device 包；已改从 squashfs 包列表核验。
+- 尚未实机刷机验证 LAN DHCP 和 Wi-Fi SSID。
