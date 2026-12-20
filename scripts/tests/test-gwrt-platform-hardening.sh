@@ -427,5 +427,16 @@ mkdir -p "$USBWAN_RUN_DIR"
 [ -r /etc/dnsmasq.conf ] || exit 0
 ' || true
 
+# Regression checks for wifi-late loop and SS-01 NSS bring-up fixes
+WIFI_LATE="$ROOT/package/gwrt-device-defaults/files/gwrt-wifi-late"
+WIFI_LATE_INIT="$ROOT/package/gwrt-device-defaults/files/gwrt-wifi-late.init"
+if [ -f "$WIFI_LATE" ]; then
+	grep -q 'json_get_keys radios 2>/dev/null' "$WIFI_LATE" || bad "wifi-late missing corrected json_get_keys"
+	grep -q 'json_get_keys radios radios' "$WIFI_LATE" && bad "wifi-late still has broken two-arg json_get_keys" || ok "wifi-late uses single-arg json_get_keys radios"
+	if [ -f "$WIFI_LATE_INIT" ]; then
+		grep -q 'procd_set_param respawn' "$WIFI_LATE_INIT" && bad "wifi-late init still respawns one-shot helper" || ok "wifi-late init is one-shot"
+	fi
+fi
+
 [ "$FAIL" -eq 0 ] || { echo "FAILED: $FAIL"; exit 1; }
 echo "all platform hardening tests passed: $ROOT"
