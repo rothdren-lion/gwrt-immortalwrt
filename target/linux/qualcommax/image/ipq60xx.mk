@@ -135,7 +135,7 @@ define Device/jdcloud_re-cs-02
 	#                                     key in the CS-02 DTS)
 	# kmod-ath11k-ahb comes from the board-wide DEFAULT_PACKAGES.
 	DEVICE_PACKAGES := -ath11k-firmware-ipq6018 ath11k-firmware-ipq6018-ddwrt -ath11k-firmware-qcn9074 ath11k-firmware-qcn9074-ddwrt ipq-wifi-jdcloud_re-cs-02 kmod-ath11k-pci luci-app-athena-led \
-		-kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr kmod-qca-ppe kmod-nss-wifi-drv
+		-kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr kmod-qca-ppe
 	IMAGES += factory.bin
 	IMAGE/factory.bin := append-kernel | pad-to $$$$(KERNEL_SIZE) | append-rootfs | append-metadata
 endef
@@ -153,7 +153,7 @@ define Device/jdcloud_re-cs-02-gwrt2
 	# LED screen driver must match the plain CS-02 exactly - see the comment
 	# there.
 	DEVICE_PACKAGES := -ath11k-firmware-ipq6018 ath11k-firmware-ipq6018-ddwrt -ath11k-firmware-qcn9074 ath11k-firmware-qcn9074-ddwrt ipq-wifi-jdcloud_re-cs-02 kmod-ath11k-pci luci-app-athena-led \
-		-kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr kmod-qca-ppe kmod-nss-wifi-drv
+		-kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr kmod-qca-ppe
 	IMAGES += factory.bin
 	IMAGE/factory.bin := append-kernel | pad-to $$$$(KERNEL_SIZE) | append-rootfs | append-metadata
 endef
@@ -185,7 +185,7 @@ define Device/jdcloud_re-ss-01
 	BLOCKSIZE := 64k
 	KERNEL_SIZE := 12288k
 	DEVICE_DTS_CONFIG := config@cp03-c2
-	DEVICE_PACKAGES := -kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr ipq-wifi-jdcloud_re-ss-01 kmod-qca-ppe kmod-nss-wifi-drv
+	DEVICE_PACKAGES := ipq-wifi-jdcloud_re-ss-01 kmod-qca-nss-dp
 	IMAGES += factory.bin
 	IMAGE/factory.bin := append-kernel | pad-to $$$$(KERNEL_SIZE) | append-rootfs | append-metadata
 endef
@@ -199,7 +199,7 @@ define Device/redmi_ax5-jdcloud
 	SOC := ipq6000
 	KERNEL_SIZE := 6144k
 	DEVICE_DTS_CONFIG := config@cp03-c1
-	DEVICE_PACKAGES := -kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr ipq-wifi-redmi_ax5-jdcloud kmod-qca-ppe kmod-nss-wifi-drv
+	DEVICE_PACKAGES := -kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr ipq-wifi-redmi_ax5-jdcloud kmod-qca-ppe
 	IMAGES += factory.bin
 	IMAGE/factory.bin := append-kernel | pad-to $$$$(KERNEL_SIZE) | append-rootfs | append-metadata
 endef
@@ -213,7 +213,7 @@ define Device/link_nn6000-v1
 	SOC := ipq6000
 	KERNEL_SIZE := 12288k
 	DEVICE_DTS_CONFIG := config@cp03-c1
-	DEVICE_PACKAGES := -kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr ipq-wifi-link_nn6000 kmod-fs-f2fs f2fs-tools kmod-qca-ppe kmod-nss-wifi-drv
+	DEVICE_PACKAGES := -kmod-qca-nss-dp -kmod-qca-nss-ecm -kmod-qca-nss-drv -kmod-qca-nss-drv-bridge-mgr ipq-wifi-link_nn6000 kmod-fs-f2fs f2fs-tools kmod-qca-ppe
 	IMAGE/factory.bin := append-kernel | pad-to $$(KERNEL_SIZE) | append-rootfs | append-metadata
 endef
 TARGET_DEVICES += link_nn6000-v1

@@ -4,7 +4,7 @@
 
 #include "ipq6018.dtsi"
 #include "ipq6018-nss.dtsi"
-#include "ipq6018-ess.dtsi"
+#include "ipq6018-ess-nss.dtsi"
 
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
@@ -15,13 +15,13 @@
 	compatible = "jdcloud,re-ss-01", "qcom,ipq6018";
 
 	aliases {
-		ethernet0 = &swport1;
-		ethernet1 = &swport2;
-		ethernet2 = &swport3;
-		ethernet3 = &swport4;
+		ethernet1 = &dp2;
+		ethernet2 = &dp3;
+		ethernet3 = &dp4;
+		ethernet4 = &dp5;
 		serial0 = &blsp1_uart3;
 
-		label-mac-device = &swport1;
+		label-mac-device = &dp2;
 		led-boot = &led_status_red;
 		led-failsafe = &led_status_red;
 		led-running = &led_status_green;
@@ -118,35 +118,6 @@
 	mmc-hs200-1_8v;
 	non-removable;
 	status = "okay";
-	#address-cells = <1>;
-	#size-cells = <0>;
-
-	card@0 {
-		compatible = "mmc-card";
-		reg = <0>;
-
-		block {
-			compatible = "block-device";
-
-			partitions {
-				block-partition-art {
-					partname = "0:ART";
-
-					nvmem-layout {
-						compatible = "fixed-layout";
-						#address-cells = <1>;
-						#size-cells = <1>;
-
-						macaddr_art: macaddr@6 {
-							compatible = "mac-base";
-							reg = <0x6 0x6>;
-							#nvmem-cell-cells = <1>;
-						};
-					};
-				};
-			};
-		};
-	};
 };
 
 &ssphy_0 {
@@ -167,7 +138,6 @@
 
 	ethernet-phy-package@0 {
 		compatible = "qcom,qca8075-package";
-		qcom,package-mode = "psgmii";
 		#address-cells = <1>;
 		#size-cells = <0>;
 		reg = <0>;
@@ -194,74 +164,59 @@
 	};
 };
 
-&uniphy0 {
-	status = "okay";
-};
-
 &switch {
 	status = "okay";
 
-	ports {
-		#address-cells = <1>;
-		#size-cells = <0>;
+	switch_lan_bmp = <(ESS_PORT2 | ESS_PORT3 | ESS_PORT4)>;
+	switch_wan_bmp = <ESS_PORT5>;
+	switch_mac_mode = <MAC_MODE_PSGMII>;
 
-		port@0 {
-			reg = <0>;
-			ethernet = <&edma>;
-			phy-mode = "internal";
-
-			fixed-link {
-				speed = <1000>;
-				full-duplex;
-			};
+	qcom,port_phyinfo {
+		port@2 {
+			port_id = <2>;
+			phy_address = <1>;
 		};
-
-		swport1: port@2 {
-			reg = <2>;
-			label = "lan1";
-			phy-handle = <&qca8075_1>;
-			phy-mode = "psgmii";
-			pcs-handle = <&uniphy0 1>;
-			nvmem-cells = <&macaddr_art 1>;
-			nvmem-cell-names = "mac-address";
+		port@3 {
+			port_id = <3>;
+			phy_address = <2>;
 		};
-
-		swport2: port@3 {
-			reg = <3>;
-			label = "lan2";
-			phy-handle = <&qca8075_2>;
-			phy-mode = "psgmii";
-			pcs-handle = <&uniphy0 2>;
-			nvmem-cells = <&macaddr_art 1>;
-			nvmem-cell-names = "mac-address";
+		port@4 {
+			port_id = <4>;
+			phy_address = <3>;
 		};
-
-		swport3: port@4 {
-			reg = <4>;
-			label = "lan3";
-			phy-handle = <&qca8075_3>;
-			phy-mode = "psgmii";
-			pcs-handle = <&uniphy0 3>;
-			nvmem-cells = <&macaddr_art 1>;
-			nvmem-cell-names = "mac-address";
-		};
-
-		swport4: port@5 {
-			reg = <5>;
-			label = "wan";
-			phy-handle = <&qca8075_4>;
-			phy-mode = "psgmii";
-			pcs-handle = <&uniphy0 4>;
-			nvmem-cells = <&macaddr_art 0>;
-			nvmem-cell-names = "mac-address";
+		port@5 {
+			port_id = <5>;
+			phy_address = <4>;
 		};
 	};
 };
 
 &edma {
 	status = "okay";
-	nvmem-cells = <&macaddr_art 1>;
-	nvmem-cell-names = "mac-address";
+};
+
+&dp2 {
+	status = "okay";
+	phy-handle = <&qca8075_1>;
+	label = "lan1";
+};
+
+&dp3 {
+	status = "okay";
+	phy-handle = <&qca8075_2>;
+	label = "lan2";
+};
+
+&dp4 {
+	status = "okay";
+	phy-handle = <&qca8075_3>;
+	label = "lan3";
+};
+
+&dp5 {
+	status = "okay";
+	phy-handle = <&qca8075_4>;
+	label = "wan";
 };
 
 &wifi {

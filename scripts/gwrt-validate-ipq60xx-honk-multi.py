@@ -103,11 +103,12 @@ FORBIDDEN_PACKAGES = {
 
 PER_DEVICE = {
     "jdcloud_re-ss-01": {
-        "present": {"ipq-wifi-jdcloud_re-ss-01", "kmod-qca-ppe",
-                    "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx"},
-        "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
-                   "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
-                   "kmod-qca-nss-ecm", "kmod-qca-ssdk"},
+        "present": {"ipq-wifi-jdcloud_re-ss-01",
+                    "kmod-qca-nss-dp", "kmod-qca-nss-drv",
+                    "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
+                    "kmod-qca-nss-ecm", "kmod-qca-ssdk",
+                    "nss-eip-firmware", "nss-firmware", "nss-firmware-ipq60xx"},
+        "absent": {"kmod-qca-ppe", "kmod-nss-wifi-drv"},
     },
     "jdcloud_re-cs-07": {
         "present": {"kmod-qca-ppe"},
@@ -115,36 +116,36 @@ PER_DEVICE = {
                    "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx"},
     },
     "link_nn6000-v2": {
-        "present": {"ipq-wifi-link_nn6000", "kmod-qca-ppe",
-                    "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx"},
+        "present": {"ipq-wifi-link_nn6000", "kmod-qca-ppe"},
         "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
                    "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
-                   "kmod-qca-nss-ecm", "kmod-qca-ssdk"},
+                   "kmod-qca-nss-ecm", "kmod-qca-ssdk", "kmod-nss-wifi-drv",
+                   "nss-firmware", "nss-firmware-ipq60xx"},
     },
     "redmi_ax5-jdcloud": {
-        "present": {"ipq-wifi-redmi_ax5-jdcloud", "kmod-qca-ppe",
-                    "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx"},
+        "present": {"ipq-wifi-redmi_ax5-jdcloud", "kmod-qca-ppe"},
         "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
                    "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
-                   "kmod-qca-nss-ecm", "kmod-qca-ssdk"},
+                   "kmod-qca-nss-ecm", "kmod-qca-ssdk", "kmod-nss-wifi-drv",
+                   "nss-firmware", "nss-firmware-ipq60xx"},
     },
     "jdcloud_re-cs-02": {
         "present": {"ipq-wifi-jdcloud_re-cs-02", "kmod-qca-ppe",
-                    "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx",
                     "kmod-ath11k-pci", "ath11k-firmware-ipq6018-ddwrt",
                     "ath11k-firmware-qcn9074-ddwrt", "luci-app-athena-led"},
         "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
                    "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
-                   "kmod-qca-nss-ecm", "kmod-qca-ssdk"},
+                   "kmod-qca-nss-ecm", "kmod-qca-ssdk", "kmod-nss-wifi-drv",
+                   "nss-firmware", "nss-firmware-ipq60xx"},
     },
     "jdcloud_re-cs-02-gwrt2": {
         "present": {"ipq-wifi-jdcloud_re-cs-02", "kmod-qca-ppe",
-                    "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx",
                     "kmod-ath11k-pci", "ath11k-firmware-ipq6018-ddwrt",
                     "ath11k-firmware-qcn9074-ddwrt", "luci-app-athena-led"},
         "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
                    "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
-                   "kmod-qca-nss-ecm", "kmod-qca-ssdk"},
+                   "kmod-qca-nss-ecm", "kmod-qca-ssdk", "kmod-nss-wifi-drv",
+                   "nss-firmware", "nss-firmware-ipq60xx"},
     },
 }
 
@@ -188,11 +189,13 @@ def validate_config(path: Path) -> None:
             fail(f"WireGuard must be build-only (=m): {name}")
 
     # =m builds PPE/EDMA without installing it on every rootfs; CS-07, NN6000
-    # and SS-01 pull the combined kmod-qca-ppe package in per device.
+    # and the other native devices pull the combined kmod-qca-ppe package.
     if packages.get("kmod-qca-ppe") not in ("y", "m"):
         fail("PPE/EDMA package is not enabled: kmod-qca-ppe")
-    if "CONFIG_ATH11K_NSS_WIFI=y" not in config:
-        fail("CONFIG_ATH11K_NSS_WIFI is not enabled")
+    if "CONFIG_ATH11K_NSS_WIFI=y" in config:
+        fail("ATH11K_NSS_WIFI must stay disabled on the stable branch")
+    if packages.get("kmod-nss-wifi-drv") == "y":
+        fail("kmod-nss-wifi-drv must not be enabled on the stable branch")
     for name, value in packages.items():
         if value == "y" and (
             name.startswith(("kmod-qca-nss", "kmod-qca-ssdk"))

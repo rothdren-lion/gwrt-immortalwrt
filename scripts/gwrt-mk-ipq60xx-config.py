@@ -55,21 +55,19 @@ def main():
     set_value('PACKAGE_gwrt-eqos', 'y')
 
     if args.preset == 'ss01':
-        # SS-01: wired DSA PPE/EDMA + Wi-Fi NSS offload, not the old wired NSS stack.
+        # SS-01: validated legacy wired NSS/SSDK stack + host ath11k.
         for name in ('kmod-qca-nss-dp', 'kmod-qca-nss-drv',
                      'kmod-qca-nss-drv-bridge-mgr', 'kmod-qca-nss-drv-vlan-mgr',
-                     'kmod-qca-nss-ecm', 'kmod-qca-ssdk', 'nss-eip-firmware'):
-            set_value('PACKAGE_' + name, None)
-        for name in ('kmod-qca-ppe', 'kmod-nss-wifi-drv', 'nss-firmware',
-                     'nss-firmware-ipq60xx'):
+                     'kmod-qca-nss-ecm', 'kmod-qca-ssdk', 'nss-eip-firmware',
+                     'nss-firmware', 'nss-firmware-ipq60xx'):
             set_value('PACKAGE_' + name, 'y')
+        for name in ('kmod-qca-ppe', 'kmod-nss-wifi-drv'):
+            set_value('PACKAGE_' + name, None)
         set_value('PACKAGE_kmod-qca-edma', None)
-        set_value('ATH11K_NSS_WIFI', 'y')
+        set_value('ATH11K_NSS_WIFI', None)
         set_value('ATH11K_NSS_SUPPORT', None)
-        set_value('NSS_FIRMWARE_VERSION_12_5', 'y')
-        set_value('NSS_FIRMWARE_VERSION_11_4', None)
-        # 新版 wifiroam v5 覆盖层：装到私有目录，由 97 首启脚本换上
-        set_value('PACKAGE_gwrt-wifiroam-v5', 'y')
+        set_value('NSS_FIRMWARE_VERSION_11_4', 'y')
+        set_value('NSS_FIRMWARE_VERSION_12_5', None)
         # 应用管控的 DPI 旁路（NFQUEUE）需要内核队列模块
         set_value('PACKAGE_kmod-nfnetlink-queue', 'y')
 

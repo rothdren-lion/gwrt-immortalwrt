@@ -74,11 +74,9 @@ PROXY_NAMES = {
     "xray-plugin",
 }
 
-# SS-01: wired acceleration via the DSA PPE/EDMA conduit (kmod-qca-ppe),
-# wireless acceleration via NSS firmware + nss-wifi-drv (ath11k rings handed
-# to the NSS cores).  CS-07/NN6000 have no NSS wireless stack and use only
-# PPE/EDMA for wired ports.  AX5 keeps the legacy NSS seed for its own model
-# while the shared SS-01 build gets the canonical ppe-nss stack.
+# SS-01 keeps the hardware-validated legacy NSS/SSDK wired stack + host
+# ath11k.  The other IPQ60xx models use native PPE/EDMA for wired ports;
+# unvalidated NSS Wi-Fi offload (nss-wifi-drv) stays disabled everywhere.
 LEGACY_NSS_PACKAGES = (
     "kmod-qca-nss-dp",
     "kmod-qca-nss-drv",
@@ -93,17 +91,8 @@ LEGACY_NSS_PACKAGES = (
 
 PER_DEVICE_PACKAGES = {
     "jdcloud_re-ss-01": (
-        "-kmod-qca-nss-dp",
-        "-kmod-qca-nss-ecm",
-        "-kmod-qca-nss-drv",
-        "-kmod-qca-nss-drv-bridge-mgr",
-        "-kmod-qca-nss-drv-vlan-mgr",
-        "-kmod-qca-ssdk",
+        *LEGACY_NSS_PACKAGES,
         "ipq-wifi-jdcloud_re-ss-01",
-        "kmod-qca-ppe",
-        "kmod-nss-wifi-drv",
-        "nss-firmware",
-        "nss-firmware-ipq60xx",
     ),
     "jdcloud_re-cs-07": (
         "-kmod-qca-nss-dp",
@@ -133,9 +122,6 @@ PER_DEVICE_PACKAGES = {
         "kmod-ath11k-pci",
         "luci-app-athena-led",
         "kmod-qca-ppe",
-        "kmod-nss-wifi-drv",
-        "nss-firmware",
-        "nss-firmware-ipq60xx",
     ),
     "jdcloud_re-cs-02-gwrt2": (
         "-kmod-qca-nss-dp",
@@ -153,9 +139,6 @@ PER_DEVICE_PACKAGES = {
         "kmod-ath11k-pci",
         "luci-app-athena-led",
         "kmod-qca-ppe",
-        "kmod-nss-wifi-drv",
-        "nss-firmware",
-        "nss-firmware-ipq60xx",
     ),
     "link_nn6000-v2": (
         "-kmod-qca-nss-dp",
@@ -168,9 +151,6 @@ PER_DEVICE_PACKAGES = {
         "kmod-fs-f2fs",
         "f2fs-tools",
         "kmod-qca-ppe",
-        "kmod-nss-wifi-drv",
-        "nss-firmware",
-        "nss-firmware-ipq60xx",
     ),
     "redmi_ax5-jdcloud": (
         "-kmod-qca-nss-dp",
@@ -181,9 +161,6 @@ PER_DEVICE_PACKAGES = {
         "-kmod-qca-ssdk",
         "ipq-wifi-redmi_ax5-jdcloud",
         "kmod-qca-ppe",
-        "kmod-nss-wifi-drv",
-        "nss-firmware",
-        "nss-firmware-ipq60xx",
     ),
 }
 
@@ -419,19 +396,19 @@ def main() -> int:
         for name in ("gecoosac", "luci-app-gecoosac", "luci-i18n-gecoosac-zh-cn"):
             source = set_value(source, "PACKAGE_" + name, "m")
 
-    # Old wired NSS/SSDK modules are compile-only globally and excluded per
-    # device; the new SS-01 stack uses the combined PPE/EDMA package and the
-    # NSS Wi-Fi host driver.  qca_edma.ko lives inside kmod-qca-ppe now.
+    # SS-01 keeps the hardware-validated legacy wired NSS/SSDK stack with host
+    # ath11k.  Other devices keep the native PPE/EDMA wired driver; NSS Wi-Fi
+    # offload stays disabled until it is validated on hardware.
     for name in LEGACY_NSS_PACKAGES:
         source = set_value(source, "PACKAGE_" + name, "m")
     source = set_value(source, "PACKAGE_kmod-qca-ppe", "m")
-    source = set_value(source, "PACKAGE_kmod-nss-wifi-drv", "m")
+    source = set_value(source, "PACKAGE_kmod-nss-wifi-drv", None)
     source = drop_value(source, "PACKAGE_kmod-qca-edma")
-    source = set_value(source, "ATH11K_NSS_WIFI", "y")
+    source = set_value(source, "ATH11K_NSS_WIFI", None)
     source = set_value(source, "ATH11K_NSS_SUPPORT", None)
     source = set_value(source, "ATH11K_NSS_MESH_SUPPORT", None)
-    source = set_value(source, "NSS_FIRMWARE_VERSION_12_5", "y")
-    for name in ("NSS_FIRMWARE_VERSION_11_4", "NSS_FIRMWARE_VERSION_12_2",
+    source = set_value(source, "NSS_FIRMWARE_VERSION_11_4", "y")
+    for name in ("NSS_FIRMWARE_VERSION_12_5", "NSS_FIRMWARE_VERSION_12_2",
                  "NSS_FIRMWARE_VERSION_12_1"):
         source = set_value(source, name, None)
     source = set_value(source, "NSS_WIFI_DEBUG", None)
