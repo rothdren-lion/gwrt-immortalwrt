@@ -51,7 +51,6 @@ define Package/gwrt-agent/install
 	$(INSTALL_DIR) $(1)/etc/gwrt-agent
 	$(INSTALL_DATA) ./files/etc/gwrt-agent/gwrt-agent.pub $(1)/etc/gwrt-agent/gwrt-agent.pub
 	$(INSTALL_DATA) ./files/etc/gwrt-agent/build.pem $(1)/etc/gwrt-agent/build.pem
-	$(INSTALL_BIN) ./files/usr/sbin/gwrt-agent-update $(1)/usr/sbin/gwrt-agent-update
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/etc/init.d/gwrt-agent $(1)/etc/init.d/gwrt-agent
 	$(INSTALL_BIN) ./files/etc/init.d/gwrt-mesh-window $(1)/etc/init.d/gwrt-mesh-window
@@ -59,6 +58,7 @@ define Package/gwrt-agent/install
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/etc/uci-defaults/90_gwrt-agent-ipv6 $(1)/etc/uci-defaults/90_gwrt-agent-ipv6
 	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_BIN) ./files/usr/sbin/gwrt-agent-update $(1)/usr/sbin/gwrt-agent-update
 	$(INSTALL_BIN) ./files/usr/sbin/gwrt-agent $(1)/usr/sbin/gwrt-agent
 ifneq ($(findstring aarch64,$(ARCH)),)
 	$(INSTALL_BIN) ./files/usr/sbin/gwrt-agent.bin $(1)/usr/sbin/gwrt-agent.bin
