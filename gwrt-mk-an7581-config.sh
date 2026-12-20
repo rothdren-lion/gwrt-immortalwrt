@@ -77,6 +77,9 @@ CONFIG_TARGET_MULTI_PROFILE=y
 CONFIG_TARGET_PER_DEVICE_ROOTFS=y
 $( for d in $DEVICE; do [ "$d" = all ] || echo "CONFIG_TARGET_DEVICE_airoha_${SUB}_DEVICE_${d}=y"; done )
 CONFIG_LINUX_6_18=y
+CONFIG_ALL=n
+CONFIG_ALL_KMODS=n
+CONFIG_ALL_NONSHARED=n
 CONFIG_PACKAGE_luci=y
 CONFIG_LUCI_LANG_zh_Hans=y
 EOF
@@ -111,6 +114,18 @@ unset_pkg() {
 	grep -q "^CONFIG_PACKAGE_${sym}=y$" "$TOP/.config" || return 0
 	sed -i "s|^CONFIG_PACKAGE_${sym}=y$|# CONFIG_PACKAGE_${sym} is not set|" "$TOP/.config"
 	echo "  - $sym"
+}
+
+mod_pkg() {
+	sym=$1
+	# 已由基础镜像/显式功能需要的 =y 包不降级为 =m。
+	grep -q "^CONFIG_PACKAGE_${sym}=y$" "$TOP/.config" && return 0
+	if grep -q "^# CONFIG_PACKAGE_${sym} is not set$" "$TOP/.config"; then
+		sed -i "s|^# CONFIG_PACKAGE_${sym} is not set$|CONFIG_PACKAGE_${sym}=m|" "$TOP/.config"
+	else
+		echo "CONFIG_PACKAGE_${sym}=m" >>"$TOP/.config"
+	fi
+	echo "  =m $sym"
 }
 
 echo "[an7581] PON 驱动与用户态:"
@@ -191,6 +206,9 @@ for p in \
 	gwrt-agent ; do
 	add_pkg "$p"
 done
+
+echo "[$SUB] EQoS 按设备限速与连接数限制:"
+add_pkg gwrt-eqos
 
 # 跨品牌 EasyMesh（IEEE 1905.1）组网，移植自 ZWRT 的 zte-meshd。
 # 默认 /etc/config/zte_mesh 里 enabled=0，不开启时不改 wireless，
@@ -290,6 +308,14 @@ for p in \
 		esac
 	unset_pkg "$p"
 done
+echo "常用可选内核模块（=m，编包不装进镜像，后期可 apk add）:"
+if [ -f "$TOP/configs/gwrt-optional-kmods.list" ]; then
+	while IFS= read -r p; do
+		case "$p" in ''|'#'*) continue ;; esac
+		mod_pkg "$p"
+	done < "$TOP/configs/gwrt-optional-kmods.list"
+fi
+
 make defconfig >/dev/null
 
 if [ "$OUT" != ".config" ] && [ "$OUT" != "$TOP/.config" ]; then

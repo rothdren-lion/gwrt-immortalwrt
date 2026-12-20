@@ -44,6 +44,11 @@ def main():
     set_value('PACKAGE_luci-app-gusb-cpe', 'y')
     set_value('PACKAGE_unzip', 'y')
 
+    # WireGuard 仅编包（=m，含 tools/proto），不安装进固件；EQoS 显式选中。
+    for name in ('kmod-wireguard', 'wireguard-tools', 'luci-proto-wireguard'):
+        set_value('PACKAGE_' + name, 'm')
+    set_value('PACKAGE_gwrt-eqos', 'y')
+
     if args.preset == 'ss01':
         # SS-01: wired DSA PPE/EDMA + Wi-Fi NSS offload, not the old wired NSS stack.
         for name in ('kmod-qca-nss-dp', 'kmod-qca-nss-drv',

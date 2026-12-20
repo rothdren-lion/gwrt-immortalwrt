@@ -424,6 +424,12 @@ def main() -> int:
     source = set_value(source, "OVERRIDE_PKGS", '""')
     source = set_value(source, "CS02_KERNEL_SIZE", '"12288k"')
 
+    # WireGuard 只编包不入固件（=m，含 tools/proto），不装进默认 rootfs。
+    for name in ("kmod-wireguard", "wireguard-tools", "luci-proto-wireguard"):
+        source = set_value(source, "PACKAGE_" + name, "m")
+    # EQoS 按设备限速/连接数限制后端（主题依赖，显式选中便于校验）。
+    source = set_value(source, "PACKAGE_gwrt-eqos", "y")
+
     (ROOT / ".config").write_text(source)
     print(
         "Generated four-model IPQ60xx Honk + EasyTier + DDNS configuration:",

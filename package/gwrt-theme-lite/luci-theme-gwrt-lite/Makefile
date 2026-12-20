@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=GWRT Theme (lite)
-LUCI_DEPENDS:=+luci-base +gwrt-wifi-defaults
+LUCI_DEPENDS:=+luci-base +gwrt-eqos +gwrt-wifi-defaults +ucode-mod-socket
 
 # CSSTidy 1.3 drops modern dashboard rules, including the WAN graph and
 # device counters. Ship the stylesheet unchanged so packaged and live UI agree.
@@ -12,7 +12,7 @@ PKG_VERSION:=1.0
 # Keep this above the last field package (r111).  The theme owns a runtime
 # repair hook; a lower release would make apk/opkg keep the older package and
 # leave a luci-mod-status upgrade able to restore the stock dashboard.
-PKG_RELEASE:=140
+PKG_RELEASE:=153
 PKG_MAINTAINER:=GWRT
 PKG_LICENSE:=Apache-2.0
 

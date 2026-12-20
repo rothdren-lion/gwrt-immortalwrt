@@ -46,12 +46,19 @@ start_service() {
 	config_get port 'general' 'port' '8787'
 	config_get data_dir 'general' 'data_dir' '/usr/share/bandix-plus'
 	config_list_foreach 'general' 'iface' append_iface
+	local CFG_IFACES="$IFACES"
 
 	[ "$enable_traffic" -eq 1 ] || return 1
+	if [ -x /usr/libexec/bandix-plus-ifaces ]; then
+		IFACES="$(/usr/libexec/bandix-plus-ifaces $CFG_IFACES 2>/dev/null)" || IFACES=""
+	else
+		IFACES="$CFG_IFACES"
+	fi
 	[ -n "$IFACES" ] || {
-		logger -t bandix-plus "no iface configured"
+		logger -t bandix-plus "no usable iface (configured:$CFG_IFACES)"
 		return 1
 	}
+	logger -t bandix-plus "monitoring iface(s):$IFACES"
 	case "$port" in
 		''|*[!0-9]*)
 			logger -t bandix-plus "invalid port: $port"

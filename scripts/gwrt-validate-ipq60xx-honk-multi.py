@@ -33,6 +33,7 @@ REQUIRED_PACKAGES = {
     "luci-app-gusb-cpe",
     "unzip",
     "gwrt-device-defaults",
+    "gwrt-eqos",
     "zte-meshd",
     "luci-app-zte-mesh",
     "rpcd-mod-ucode",
@@ -175,6 +176,10 @@ def validate_config(path: Path) -> None:
     for name in FORBIDDEN_PACKAGES:
         if packages.get(name) == "y":
             fail(f"proxy package must not be enabled: {name}")
+
+    for name in ("kmod-wireguard", "wireguard-tools", "luci-proto-wireguard"):
+        if packages.get(name) != "m":
+            fail(f"WireGuard must be build-only (=m): {name}")
 
     # =m builds PPE/EDMA without installing it on every rootfs; CS-07, NN6000
     # and SS-01 pull the combined kmod-qca-ppe package in per device.

@@ -56,6 +56,9 @@ CONFIG_TARGET_MULTI_PROFILE=y
 CONFIG_TARGET_PER_DEVICE_ROOTFS=y
 $( [ "$DEVICE" = all ] || echo "CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_${DEVICE}=y" )
 CONFIG_LINUX_6_18=y
+CONFIG_ALL=n
+CONFIG_ALL_KMODS=n
+CONFIG_ALL_NONSHARED=n
 CONFIG_PACKAGE_luci=y
 CONFIG_LUCI_LANG_zh_Hans=y
 EOF
@@ -85,6 +88,18 @@ unset_pkg() {
 	grep -q "^CONFIG_PACKAGE_${sym}=y$" "$TOP/.config" || return 0
 	sed -i "s|^CONFIG_PACKAGE_${sym}=y$|# CONFIG_PACKAGE_${sym} is not set|" "$TOP/.config"
 	echo "  - $sym"
+}
+
+mod_pkg() {
+	sym=$1
+	# 已由基础镜像/显式功能需要的 =y 包不降级为 =m。
+	grep -q "^CONFIG_PACKAGE_${sym}=y$" "$TOP/.config" && return 0
+	if grep -q "^# CONFIG_PACKAGE_${sym} is not set$" "$TOP/.config"; then
+		sed -i "s|^# CONFIG_PACKAGE_${sym} is not set$|CONFIG_PACKAGE_${sym}=m|" "$TOP/.config"
+	else
+		echo "CONFIG_PACKAGE_${sym}=m" >>"$TOP/.config"
+	fi
+	echo "  =m $sym"
 }
 
 echo "[tyfza1] 无线栈（内核内 mac80211 + rtl_ax_ap，关闭 backports 版）:"
@@ -235,6 +250,14 @@ if [ "${WITH_SMB}" = "1" ]; then
 		e2fsprogs automount block-mount ; do
 		add_pkg "$p"
 	done
+fi
+
+echo "常用可选内核模块（=m，编包不装进镜像，后期可 apk add）:"
+if [ -f "$TOP/configs/gwrt-optional-kmods.list" ]; then
+	while IFS= read -r p; do
+		case "$p" in ''|'#'*) continue ;; esac
+		mod_pkg "$p"
+	done < "$TOP/configs/gwrt-optional-kmods.list"
 fi
 
 make defconfig >/dev/null

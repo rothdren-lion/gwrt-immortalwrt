@@ -1,0 +1,47 @@
+#!/bin/sh
+# Resolve real netdevs for bandix-plus.
+# Keep configured existing netdevs (e.g. br-lan), then add every netdev that
+# currently owns a default IPv4/IPv6 route (wan, pon, usb, cpe, pppoe, vpn...).
+# Missing interfaces are skipped; nothing is invented when no uplink is online.
+NET_DIR="${GWRT_BANDIX_NET_DIR:-/sys/class/net}"
+IFACES=""
+
+add_iface() {
+	local name="$1"
+	[ -n "$name" ] && [ "$name" != "lo" ] || return 0
+	[ -d "$NET_DIR/$name" ] || return 0
+	case " $IFACES " in
+		*" $name "*) return 0 ;;
+	esac
+	IFACES="$IFACES $name"
+}
+
+route_devices() {
+	if [ "${GWRT_BANDIX_ROUTE_DEVS+x}" = x ]; then
+		for name in $GWRT_BANDIX_ROUTE_DEVS; do
+			printf '%s\n' "$name"
+		done
+		return 0
+	fi
+	if command -v ip >/dev/null 2>&1; then
+		found=$({ ip -o route show default 2>/dev/null; ip -o -6 route show default 2>/dev/null; } |
+			awk '{ for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); break } }')
+		if [ -n "$found" ]; then
+			printf '%s\n' "$found"
+			return 0
+		fi
+	fi
+	[ -r /proc/net/route ] &&
+		awk '$2 == "00000000" && $8 == "00000000" { print $1 }' /proc/net/route 2>/dev/null
+	[ -r /proc/net/ipv6_route ] &&
+		awk '$1 == "00000000000000000000000000000000" && $2 == "00" { print $NF }' /proc/net/ipv6_route 2>/dev/null
+	return 0
+}
+
+for name in "$@"; do
+	add_iface "$name"
+done
+for name in $(route_devices); do
+	add_iface "$name"
+done
+printf '%s\n' "${IFACES# }"
