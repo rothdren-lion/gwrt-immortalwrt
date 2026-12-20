@@ -58,6 +58,9 @@ CONFIG_TARGET_MULTI_PROFILE=y
 CONFIG_TARGET_PER_DEVICE_ROOTFS=y
 $( [ "$DEVICE" = all ] || echo "CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_${DEVICE}=y" )
 CONFIG_LINUX_6_18=y
+CONFIG_ALL=n
+CONFIG_ALL_KMODS=n
+CONFIG_ALL_NONSHARED=n
 CONFIG_PACKAGE_luci=y
 CONFIG_LUCI_LANG_zh_Hans=y
 EOF
@@ -87,6 +90,18 @@ unset_pkg() {
 	grep -q "^CONFIG_PACKAGE_${sym}=y$" "$TOP/.config" || return 0
 	sed -i "s|^CONFIG_PACKAGE_${sym}=y$|# CONFIG_PACKAGE_${sym} is not set|" "$TOP/.config"
 	echo "  - $sym"
+}
+
+mod_pkg() {
+	sym=$1
+	# 已由基础镜像/显式功能需要的 =y 包不降级为 =m。
+	grep -q "^CONFIG_PACKAGE_${sym}=y$" "$TOP/.config" && return 0
+	if grep -q "^# CONFIG_PACKAGE_${sym} is not set$" "$TOP/.config"; then
+		sed -i "s|^# CONFIG_PACKAGE_${sym} is not set$|CONFIG_PACKAGE_${sym}=m|" "$TOP/.config"
+	else
+		echo "CONFIG_PACKAGE_${sym}=m" >>"$TOP/.config"
+	fi
+	echo "  =m $sym"
 }
 
 echo "[tyfza1] 无线栈（backports mac80211 + rtw89 芯片驱动）:"
@@ -188,6 +203,9 @@ done
 # 回归（scripts/tests/test-gwrt-wifiroam.py）也无模块可编译，故直接选中。
 add_pkg ucode-mod-socket
 
+echo "[tyfza1] EQoS 按设备限速与连接数限制:"
+add_pkg gwrt-eqos
+
 echo "[tyfza1] GWRT 广告拦截:"
 for p in \
 	gwrt-tv-adblock \
@@ -274,6 +292,13 @@ if [ "${WITH_SMB}" = "1" ]; then
 	done
 fi
 
+echo "[tyfza1] 常用可选内核模块（=m，编包不装进镜像，后期可 apk add）:"
+if [ -f "$TOP/configs/gwrt-optional-kmods.list" ]; then
+	while IFS= read -r p; do
+		case "$p" in ''|'#'*) continue ;; esac
+		mod_pkg "$p"
+	done < "$TOP/configs/gwrt-optional-kmods.list"
+fi
 make defconfig >/dev/null
 
 if [ "$OUT" != "$TOP/.config" ]; then

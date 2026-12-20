@@ -103,6 +103,12 @@
     "/usr/libexec/gwrt-nat-status": [
      "exec"
     ],
+    "/usr/libexec/gwrt-nat-status detect": [
+     "exec"
+    ],
+    "/usr/libexec/gwrt-tempinfo": [
+     "exec"
+    ],
     "/usr/libexec/gwrt-ppe-stats": [
      "exec"
     ],
@@ -212,6 +218,9 @@
     ],
     "gwrt-dns": [
      "urls"
+    ],
+    "gwrt-dpi": [
+     "apps"
     ]
    }
   },

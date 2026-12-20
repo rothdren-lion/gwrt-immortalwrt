@@ -33,28 +33,97 @@ function valid_number(n) { return (type(n) == 'int' || type(n) == 'double') && n
 
 // Prefer the primary WAN's real/netifd device. PPPoE commonly reports a
 // physical "wan" entry with zone "unknown"; never add LAN to the same traffic.
+function interface_default_route(item) {
+	for (let route in (item?.route || [])) {
+		if (type(route) != 'object') continue;
+		let target = '' + (route.target ?? ''), mask = +route.mask;
+		if ((target == '0.0.0.0' && mask == 0) || (target == '::' && mask == 0) || target == 'default')
+			return true;
+	}
+	return false;
+}
+export function internet_devices(network) {
+	let entries = [], index = 0;
+	for (let item in (network?.interface || [])) {
+		if (type(item) != 'object' || item.up === false || item.available === false || !interface_default_route(item)) {
+			index++;
+			continue;
+		}
+		let metric = +item.metric;
+		if (!(metric >= 0)) metric = 0;
+		push(entries, { item: item, metric: metric, order: index++ });
+	}
+	// Stable metric ordering; keep the netifd order for equal metrics.
+	for (let i = 0; i < length(entries); i++) {
+		for (let j = i + 1; j < length(entries); j++) {
+			if (entries[j].metric < entries[i].metric ||
+			    (entries[j].metric == entries[i].metric && entries[j].order < entries[i].order)) {
+				let swap = entries[i]; entries[i] = entries[j]; entries[j] = swap;
+			}
+		}
+	}
+	let out = [], seen = {};
+	for (let entry in entries) {
+		for (let name in [ entry.item.l3_device, entry.item.device ]) {
+			if (type(name) != 'string' || !name || name == 'lo' || name == 'br-lan' || seen[name]) continue;
+			seen[name] = 1;
+			push(out, name);
+		}
+	}
+	return out;
+}
+function legacy_wan_devices(network, out, seen) {
+	for (let item in (network?.interface || [])) {
+		if (type(item) != 'object' || item.interface != 'wan') continue;
+		for (let name in [ item.l3_device, item.device ]) {
+			if (type(name) != 'string' || !name || name == 'lo' || name == 'br-lan' || seen[name]) continue;
+			seen[name] = 1;
+			push(out, name);
+		}
+	}
+}
+function bandix_has_counters(item) {
+	let cumulative = item?.cumulative;
+	if (type(cumulative) != 'object') return false;
+	for (let key in [ 'up_v4_bytes', 'down_v4_bytes', 'up_v6_bytes', 'down_v6_bytes' ])
+		if (valid_number(cumulative[key]) && cumulative[key] > 0) return true;
+	return false;
+}
 export function select_sample(snapshot, network, now, uptime, boot, candidates) {
 	let data = snapshot?.ok == true ? snapshot.data : null;
 	if (type(data?.interfaces) != 'array') return null;
-	let wan = null;
-	for (let item in (network?.interface || []))
-		if (item.interface == 'wan') { wan = item; break; }
+	let names = [], seen = {};
+	if (type(candidates) == 'array') {
+		for (let name in candidates)
+			if (type(name) == 'string' && name && !seen[name]) { seen[name] = 1; push(names, name); }
+	} else {
+		let routed = internet_devices(network);
+		for (let name in routed)
+			if (!seen[name]) { seen[name] = 1; push(names, name); }
+		legacy_wan_devices(network, names, seen);
+	}
 	let selected = null;
-	for (let name in (candidates || [ wan?.l3_device, wan?.device ])) {
+	for (let name in names) {
 		if (!name || name == 'br-lan' || name == 'lo') continue;
 		for (let item in data.interfaces)
-			if (item.ifname == name && type(item.cumulative) == 'object') { selected = item; break; }
+			if (item.ifname == name && bandix_has_counters(item)) { selected = item; break; }
 		if (selected) break;
 	}
-	if (!selected) {
+	if (!selected && !length(names)) {
 		for (let item in data.interfaces) {
-			if (item.zone != 'wan' || type(item.cumulative) != 'object' || !item.ifname) continue;
+			if (item.zone != 'wan' || !item.ifname || !bandix_has_counters(item)) continue;
 			if (item.ifname == 'br-lan' || item.ifname == 'lo') continue;
 			selected = item;
 			break;
 		}
 	}
 	if (!selected) return null;
+	let selectedUp = true;
+	for (let item in (network?.interface || [])) {
+		if (type(item) != 'object' || (item.l3_device != selected.ifname && item.device != selected.ifname)) continue;
+		if (item.up === false) selectedUp = false;
+		else if (item.up === true) { selectedUp = true; break; }
+	}
 	let c = selected.cumulative, m = selected.metrics || {}, bytes = empty_bytes(), rates = {}, available = {};
 	for (let family in [ '4', '6' ]) {
 		let up = c['up_v' + family + '_bytes'], down = c['down_v' + family + '_bytes'];
@@ -64,7 +133,7 @@ export function select_sample(snapshot, network, now, uptime, boot, candidates) 
 		for (let direction in [ 'up', 'down' ]) {
 			let rate = m[direction + '_v' + family + '_bps'];
 			rates[direction + family] = valid_number(rate) ? rate / 8.0 : null;
-			if (wan?.up == false) rates[direction + family] = 0;
+			if (!selectedUp) rates[direction + family] = 0;
 		}
 	}
 	if (!available.ipv4 && !available.ipv6) return null;

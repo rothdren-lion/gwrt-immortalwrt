@@ -1,5 +1,5 @@
 import * as fs from 'fs';
-import { select_sample, new_state, update_state, checkpoint_due, public_state, restore_state, persistent_state } from 'gwrt.traffic';
+import { select_sample, new_state, update_state, checkpoint_due, public_state, restore_state, persistent_state, internet_devices } from 'gwrt.traffic';
 
 const runtime = '/tmp/gwrt-theme';
 const memory_file = runtime + '/traffic-state.json';
@@ -72,16 +72,24 @@ function kernel_sample(dev, now, uptime, boot) {
 		rates: {}, available: { ipv4: false, ipv6: false, total: true } };
 }
 function uplink_sample(snapshot, network, now, uptime, boot) {
-	let devices = [];
+	let devices = [], seen = {};
+	function add(name) {
+		if (type(name) != 'string' || !name || name == 'lo' || name == 'br-lan' || seen[name]) return;
+		seen[name] = 1;
+		push(devices, name);
+	}
+	// Any interface that owns a default IPv4/IPv6 route is the internet uplink,
+	// regardless of its name or physical medium.
+	for (let dev in internet_devices(network)) add(dev);
+	// Preserve the legacy logical wan alias for netifd states without route data.
 	for (let item in (network?.interface || [])) {
-		if (item.interface != 'wan') continue;
-		for (let dev in [ item.l3_device, item.device ])
-			if (safe_device_name(dev) && index(devices, dev) < 0) push(devices, dev);
+		if (type(item) != 'object' || item.interface != 'wan') continue;
+		add(item.l3_device);
+		add(item.device);
 	}
 	let sample = select_sample(snapshot, network, now, uptime, boot, devices);
 	if (sample) return sample;
 	for (let dev in devices) {
-		if (dev == 'br-lan' || dev == 'lo') continue;
 		sample = kernel_sample(dev, now, uptime, boot);
 		if (sample) return sample;
 	}

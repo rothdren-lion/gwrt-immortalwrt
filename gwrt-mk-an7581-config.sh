@@ -78,6 +78,9 @@ CONFIG_TARGET_MULTI_PROFILE=y
 CONFIG_TARGET_PER_DEVICE_ROOTFS=y
 $( for d in $DEVICE; do [ "$d" = all ] || echo "CONFIG_TARGET_DEVICE_airoha_${SUB}_DEVICE_${d}=y"; done )
 CONFIG_LINUX_6_18=y
+CONFIG_ALL=n
+CONFIG_ALL_KMODS=n
+CONFIG_ALL_NONSHARED=n
 # honk（eBPF 透明代理）需要 /sys/kernel/btf/vmlinux，vmlinux-btf 从内核 BTF
 # 导出；不开这一项 honk 运行时 CO-RE 重定位会失败。
 CONFIG_KERNEL_DEBUG_INFO_BTF=y
@@ -119,6 +122,18 @@ unset_pkg() {
 	grep -q "^CONFIG_PACKAGE_${sym}=y$" "$TOP/.config" || return 0
 	sed -i "s|^CONFIG_PACKAGE_${sym}=y$|# CONFIG_PACKAGE_${sym} is not set|" "$TOP/.config"
 	echo "  - $sym"
+}
+
+mod_pkg() {
+	sym=$1
+	# 已由基础镜像/显式功能需要的 =y 包不降级为 =m。
+	grep -q "^CONFIG_PACKAGE_${sym}=y$" "$TOP/.config" && return 0
+	if grep -q "^# CONFIG_PACKAGE_${sym} is not set$" "$TOP/.config"; then
+		sed -i "s|^# CONFIG_PACKAGE_${sym} is not set$|CONFIG_PACKAGE_${sym}=m|" "$TOP/.config"
+	else
+		echo "CONFIG_PACKAGE_${sym}=m" >>"$TOP/.config"
+	fi
+	echo "  =m $sym"
 }
 
 echo "[an7581] PON 驱动与用户态:"
@@ -253,6 +268,9 @@ for p in \
 	add_pkg "$p"
 done
 
+echo "[$SUB] EQoS 按设备限速与连接数限制:"
+add_pkg gwrt-eqos
+
 echo "[$SUB] GWRT 广告拦截（电视 + 国内通用, 纯文本规则库）:"
 for p in \
 	gwrt-tv-adblock \
@@ -340,6 +358,16 @@ for p in \
 	esac
 	unset_pkg "$p"
 done
+echo "[an7581] 常用可选内核模块（=m，编包不装进镜像，后期可 apk add）:"
+if [ -f "$TOP/configs/gwrt-optional-kmods.list" ]; then
+	while IFS= read -r p; do
+		case "$p" in ''|'#'*) continue ;; esac
+		mod_pkg "$p"
+	done < "$TOP/configs/gwrt-optional-kmods.list"
+fi
+for p in wireguard-tools luci-proto-wireguard; do
+	mod_pkg "$p"
+done
 make defconfig >/dev/null
 
 # honk 的 BTF 由内核自带（CONFIG_KERNEL_DEBUG_INFO_BTF=y），改用
@@ -353,9 +381,24 @@ for f in "$TOP/.config" "$OUT"; do
 	grep -q '^CONFIG_PACKAGE_vmlinux-btf-builtin=y$' "$f" || echo 'CONFIG_PACKAGE_vmlinux-btf-builtin=y' >>"$f"
 done
 
+# devmem 是 NPU/PPE Frame Engine 监控的数据源；fragment 合入后可能被 defconfig
+# 重置，落盘前再确认一次，确保下次构建带 busybox devmem + /dev/mem。
+for sym in CONFIG_KERNEL_DEVMEM CONFIG_BUSYBOX_DEFAULT_DEVMEM; do
+	if ! grep -q "^${sym}=y$" "$TOP/.config"; then
+		sed -i "s|^# ${sym} is not set$|${sym}=y|" "$TOP/.config"
+		grep -q "^${sym}=y$" "$TOP/.config" || echo "${sym}=y" >>"$TOP/.config"
+	fi
+done
+grep -q '^CONFIG_KERNEL_DEVMEM=y$' "$TOP/.config" || { echo 'missing CONFIG_KERNEL_DEVMEM' >&2; exit 1; }
+grep -q '^CONFIG_BUSYBOX_DEFAULT_DEVMEM=y$' "$TOP/.config" || { echo 'missing CONFIG_BUSYBOX_DEFAULT_DEVMEM' >&2; exit 1; }
+
 if [ "$OUT" != ".config" ] && [ "$OUT" != "$TOP/.config" ]; then
 	cp "$TOP/.config" "$OUT"
 fi
+
+for p in kmod-wireguard wireguard-tools luci-proto-wireguard; do
+	grep -q "^CONFIG_PACKAGE_${p}=m$" "$OUT" || { echo "missing ${p}=m" >&2; exit 1; }
+done
 
 echo
 echo "==> 完成: $OUT"
@@ -365,3 +408,4 @@ echo "==> 体积预算检查（下面是 .config 里仍为 y 的重包，实际�
 grep -E '^CONFIG_PACKAGE_(gecoosac|openclash|docker|podman|kmod-wireguard)=y$' "$OUT" || echo "  重包均已排除"
 echo "==> 插件: $(grep -E '^CONFIG_PACKAGE_(honk|luci-app-honk|luci-app-oaf|appfilter|kmod-oaf)=y$' "$OUT" | tr '\n' ' ')"
 echo "==> BTF:  $(grep -E '^CONFIG_KERNEL_DEBUG_INFO_BTF=y$' "$OUT" || echo '缺失')"
+echo "==> WireGuard(编包不装): $(grep -E '^CONFIG_PACKAGE_(kmod-wireguard|wireguard-tools|luci-proto-wireguard)=m$' "$OUT" | tr '\n' ' ')"

@@ -1,0 +1,20 @@
+#!/bin/sh
+# rpcd exec plugin: expose per-platform hardware DPI app activity to the theme.
+case "$1" in
+	list)
+		echo '{"apps":{}}'
+		;;
+	call)
+		case "$2" in
+			apps)
+				if [ ! -r /proc/rtl9617c_dpi/apps ] && [ ! -x /usr/sbin/sqm-npu-ctl ]; then
+					echo '{"source":"","apps":[]}'
+					exit 0
+				fi
+				out="$(/usr/bin/ucode /usr/share/gwrt/dpi-apps.uc 2>/dev/null)" || out=""
+				[ -n "$out" ] || out='{"source":"","apps":[]}'
+				printf '%s\n' "$out"
+				;;
+		esac
+		;;
+esac

@@ -1,0 +1,207 @@
+#!/usr/bin/ucode
+'use strict';
+// Enumerate every hardware temperature exposed by thermal zones and hwmon.
+// Output groups sensors by hardware label (SoC, WiFi, NPU, ...).
+import * as fs from 'fs';
+
+
+function validTemp(temp) {
+	return temp > 0 && temp < 200;
+}
+
+function readTrim(path) {
+	let value;
+	try { value = fs.readfile(path); }
+	catch (e) { return ''; }
+	return value == null ? '' : trim(value);
+}
+
+function glob(path) {
+	let list;
+	try { list = fs.glob(path); }
+	catch (e) { return []; }
+	return list || [];
+}
+
+function baseName(path) {
+	let parts = split(path, '/');
+	return parts[length(parts) - 1] || path;
+}
+
+function classify(rawName) {
+	let n = lc(trim(rawName || ''));
+	if (!length(n)) return '其他';
+	if (index(n, 'wifi') >= 0 || index(n, 'wlan') >= 0 || index(n, 'phy') >= 0 ||
+	    index(n, 'mt79') >= 0 || index(n, 'mt76') >= 0 || index(n, 'mt66') >= 0 ||
+	    index(n, 'ath') >= 0 || index(n, 'qcn') >= 0 || index(n, 'iwlwifi') >= 0 ||
+	    index(n, 'brcmf') >= 0 || index(n, 'rtw') >= 0)
+		return 'WiFi';
+	if (index(n, 'npu') >= 0) return 'NPU';
+	if (index(n, 'ppe') >= 0) return 'PPE';
+	if (index(n, 'pon') >= 0 || index(n, 'gpon') >= 0 || index(n, 'xgpon') >= 0 ||
+	    index(n, 'optical') >= 0 || index(n, 'sfp') >= 0 || index(n, 'onu') >= 0)
+		return 'PON';
+	if (index(n, 'switch') >= 0 || index(n, 'dsa') >= 0 || index(n, 'mt753') >= 0 ||
+	    index(n, 'rtl83') >= 0)
+		return 'Switch';
+	if (index(n, 'nvme') >= 0) return 'NVMe';
+	if (index(n, 'emmc') >= 0 || index(n, 'mmc') >= 0) return 'eMMC';
+	if (index(n, 'ssd') >= 0 || index(n, 'disk') >= 0 || index(n, 'sata') >= 0) return 'Storage';
+	if (index(n, 'battery') >= 0 || index(n, 'bat') >= 0) return '电池';
+	if (index(n, 'pmic') >= 0 || index(n, 'pmu') >= 0 || index(n, 'regulator') >= 0) return 'PMIC';
+	if (index(n, 'cpu') >= 0 || index(n, 'soc') >= 0 || index(n, 'core') >= 0 ||
+	    index(n, 'pkg') >= 0 || index(n, 'package') >= 0 || index(n, 'k10temp') >= 0 ||
+	    index(n, 'coretemp') >= 0 || index(n, 'acpitz') >= 0 || index(n, 'arm') >= 0)
+		return 'SoC';
+	let clean = replace(n, /[-_ ]?(thermal|temp|sensor)([-_ ]?[0-9]+)?$/i, '');
+	clean = replace(clean, /[-_]+/g, ' ');
+	if (!length(clean)) clean = n;
+	return uc(substr(clean, 0, 1)) + substr(clean, 1);
+}
+
+
+let groups = {};
+let order = [];
+let rawList = [];
+let seenRaw = {};
+
+function addReading(label, temp, source, rawKey) {
+	if (!validTemp(temp) || seenRaw[rawKey]) return;
+	seenRaw[rawKey] = 1;
+	temp = int(temp * 10 + 0.5) / 10.0;
+	if (!validTemp(temp)) return;
+	push(rawList, { label: label, name: source, temp: temp });
+	let group = groups[label];
+	if (!group) {
+		group = { label: label, temp: temp, values: [], sources: [] };
+		groups[label] = group;
+		push(order, label);
+	}
+	if (temp > group.temp) group.temp = temp;
+	let hasValue = false;
+	for (let v in group.values) if (v == temp) { hasValue = true; break; }
+	if (!hasValue) push(group.values, temp);
+	let hasSource = false;
+	for (let s in group.sources) if (s == source) { hasSource = true; break; }
+	if (!hasSource) push(group.sources, source);
+}
+
+function addSensor(name, type, raw) {
+	let rawValue = +raw;
+	if (!(rawValue > 0)) return;
+	let label = classify(type || name);
+	let source = trim(type || name) || name;
+	addReading(label, rawValue / 1000.0, source,
+		label + '|' + name + '|' + source + '|' + int(rawValue));
+}
+
+function runCmd(command) {
+	let proc;
+	try { proc = fs.popen(command + ' 2>/dev/null', 'r'); }
+	catch (e) { return ''; }
+	if (!proc) return '';
+	let output = '';
+	try { output = proc.read('all') ?? ''; }
+	catch (e) { output = ''; }
+	try { proc.close(); }
+	catch (e) {}
+	return '' + output;
+}
+
+function ponctlPath() {
+	for (let path in ['/usr/sbin/ponctl', '/usr/bin/ponctl']) {
+		try { if (fs.access(path, 'x')) return path; }
+		catch (e) {}
+	}
+	return null;
+}
+
+function readPonTemps() {
+	let out = [];
+	let pctl = ponctlPath();
+	if (pctl) {
+		let devices = [];
+		let list = runCmd('timeout 2 ' + pctl + ' list');
+		for (let line in split(list, '\n')) {
+			let m = match(trim(line), /^device=([A-Za-z0-9_.-]+)/);
+			if (m && index(devices, m[1]) < 0) push(devices, m[1]);
+		}
+		if (!length(devices)) {
+			let raw = runCmd('timeout 2 ' + pctl + ' status --json');
+			let tm = match(raw, /"temperature_celsius"\s*:\s*(-?[0-9]+(\.[0-9]+)?)/);
+			if (tm) push(out, { device: 'pon0', temp: +tm[1] });
+		}
+		for (let dev in devices) {
+			let raw = runCmd('timeout 2 ' + pctl + ' --device ' + dev + ' status --json');
+			let tm = match(raw, /"temperature_celsius"\s*:\s*(-?[0-9]+(\.[0-9]+)?)/);
+			if (!tm) {
+				raw = runCmd('timeout 2 ' + pctl + ' --device ' + dev + ' status');
+				tm = match(raw, /temperature_celsius:\s*(-?[0-9]+(\.[0-9]+)?)/);
+			}
+			if (tm) push(out, { device: dev, temp: +tm[1] });
+		}
+	}
+	if (!length(out)) {
+		let dirs = [];
+		for (let dir in glob('/sys/bus/platform/devices/*.pon')) push(dirs, dir);
+		for (let dir in glob('/sys/devices/platform/*.pon'))
+			if (index(dirs, dir) < 0) push(dirs, dir);
+		for (let dir in dirs) {
+			let hay = readTrim(dir + '/optical') + ' ' + readTrim(dir + '/transceiver');
+			let tm = match(hay, /temperature_raw\s*=\s*(-?[0-9]+)/);
+			if (tm) {
+				let raw = int(tm[1]);
+				if (raw > 32767) raw -= 65536;
+				push(out, { device: baseName(dir), temp: raw / 256.0 });
+			} else {
+				tm = match(hay, /temperature_celsius\s*[=:]\s*(-?[0-9]+(\.[0-9]+)?)/);
+				if (tm) push(out, { device: baseName(dir), temp: +tm[1] });
+			}
+		}
+	}
+	return out;
+}
+
+for (let zone in glob('/sys/class/thermal/thermal_zone*')) {
+	let type = readTrim(zone + '/type');
+	let temp = readTrim(zone + '/temp');
+	if (!length(temp)) continue;
+	addSensor(type || baseName(zone), type || baseName(zone), temp);
+}
+
+for (let hw in glob('/sys/class/hwmon/hwmon*')) {
+	let name = readTrim(hw + '/name') || baseName(hw);
+	for (let file in glob(hw + '/temp*_input')) {
+		let temp = readTrim(file);
+		if (!length(temp)) continue;
+		addSensor(name, name, temp);
+	}
+}
+
+let ponTemps = [];
+for (let p in readPonTemps())
+	if (validTemp(+p.temp)) push(ponTemps, p);
+let multiplePon = length(ponTemps) > 1;
+for (let i = 0; i < length(ponTemps); i++) {
+	let p = ponTemps[i];
+	let dm = match('' + p.device, /(\d+)$/);
+	let label = multiplePon ? ('PON' + (dm ? dm[1] : (i + 1))) : 'PON';
+	addReading(label, +p.temp, '' + p.device, 'PON|' + p.device + '|' + p.temp);
+}
+
+let sensors = [];
+let emitted = {};
+function emit(label) {
+	if (!groups[label] || emitted[label]) return;
+	push(sensors, groups[label]);
+	emitted[label] = 1;
+}
+for (let label in ['SoC', 'WiFi', 'NPU', 'PPE']) emit(label);
+for (let label in order) {
+	if (emitted[label]) continue;
+	if (label == 'PON' || match(label, /^PON\d+$/)) emit(label);
+}
+for (let label in ['Switch', 'NVMe', 'eMMC', 'Storage', 'PMIC', '电池']) emit(label);
+for (let label in order) emit(label);
+
+print(sprintf("%J", { sensors: sensors, raw: rawList, generated_at: time() }));

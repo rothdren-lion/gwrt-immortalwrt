@@ -5,6 +5,7 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '../..');
 const theme = path.resolve(process.env.GWRT_TEST_THEME || path.join(root, 'gwrt-theme-V3/theme/luci-theme-gwrt'));
+const lite = fs.existsSync(path.join(theme, 'root/etc/uci-defaults/31_luci-theme-gwrt-lite'));
 const acl = JSON.parse(fs.readFileSync(path.join(theme, 'root/usr/share/rpcd/acl.d/luci-theme-gwrt.json'), 'utf8'))['luci-theme-gwrt'];
 const readFile = acl.read.file;
 const writeFile = acl.write.file;
@@ -20,9 +21,24 @@ assert.equal(readFile['/usr/sbin/conntrack'], undefined, 'read access must not m
 assert.deepEqual(readFile['/usr/libexec/gwrt-ota status'], ['exec']);
 assert.deepEqual(readFile['/usr/libexec/gwrt-ota check'], ['exec']);
 assert.deepEqual(readFile['/usr/libexec/gwrt-coremark status'], ['exec']);
-assert.deepEqual(readFile['/usr/sbin/ponctl --device pon0 status --json'], ['exec']);
-assert.equal(readFile['/usr/sbin/ponctl'], undefined, 'PON telemetry grants only the fixed read command');
-assert.deepEqual(writeFile['/usr/libexec/pon-wan-apply apply'], ['exec']);
+assert.deepEqual(readFile['/usr/libexec/gwrt-nat-status'], ['exec']);
+assert.deepEqual(readFile['/usr/libexec/gwrt-nat-status detect'], ['exec']);
+assert.deepEqual(readFile['/usr/libexec/gwrt-tempinfo'], ['exec']);
+if (lite) {
+  assert.doesNotMatch(JSON.stringify(acl), /\b(?:pon|fttr|onu)/i, 'Lite grants no optical file, UCI or ubus access');
+} else {
+  assert.deepEqual(readFile['/usr/sbin/ponctl --device pon0 status --json'], ['exec']);
+  assert.deepEqual(readFile['/usr/sbin/ponctl --device pon status --json'], ['exec']);
+  assert.deepEqual(readFile['/usr/sbin/zte-pon-mgr status-json'], ['exec']);
+  assert.equal(readFile['/usr/sbin/zte-pon-mgr'], undefined);
+  assert.deepEqual(acl.read.ubus['luci.zte-pon'], ['status_json']);
+  assert.deepEqual(acl.read.ubus['luci.tyfza1-pon'], ['status']);
+  assert.deepEqual(acl.read.ubus['luci.pon-info'], ['status']);
+  assert(acl.read.uci.includes('pon_wan') && acl.write.uci.includes('pon_wan'));
+  assert(!acl.write.uci.includes('pon'), 'The plugin owns line settings');
+  assert.equal(readFile['/usr/sbin/ponctl'], undefined, 'PON telemetry grants only the fixed read command');
+  assert.deepEqual(writeFile['/usr/libexec/pon-wan-apply apply'], ['exec']);
+}
 assert.deepEqual(readFile['/bin/cat /proc/stat'], ['exec']);
 assert.deepEqual(readFile['/bin/cat /sys/kernel/debug/clk/clk_summary'], ['exec']);
 assert.deepEqual(readFile['/bin/cat /sys/class/thermal/thermal_zone0/temp'], ['exec']);
@@ -69,14 +85,22 @@ gwrtApplyWanPort(ports, liveWan);
 assert.deepEqual(Array.from(ports.filter(p => p.role === 'wan'), p => p.name), ['eth1']);
 assert.equal(ports.find(p => p.name === 'eth0').role, 'lan', 'stale board WAN mapping must not override live netifd state');
 
+const detected = ethPortEntries(null, { lan1: {}, wan: {}, pon0: {} });
+assert.deepEqual(Array.from(detected, p => p.name).sort(), lite ? ['lan1','wan'] : ['lan1','pon0','wan'],
+  'only the full theme discovers optical ports from network state');
 const ponPorts = ethPortEntries([{role:'wan',device:'pon0'},{role:'lan',device:'lan1'}]);
-assert.equal(ponPorts[0].pon, true, 'AN758x optical ports keep their PON identity');
+assert.equal(ponPorts[0].pon, lite ? undefined : true, 'only the full theme classifies board optical ports');
 gwrtApplyWanPort(ponPorts, 'pon0');
-assert.equal(ponPorts[0].label, 'PON', 'live WAN detection keeps the optical card label');
+assert.equal(ponPorts[0].label, lite ? 'WAN' : 'PON', 'live WAN detection uses the appropriate card label');
 assert.equal(ponPorts[0].role, 'wan');
+gwrtApplyWanPort(ponPorts, 'lan1');
+assert.deepEqual(Array.from(ponPorts.filter(p => p.role === 'wan'), p => p.name), ['lan1'],
+  'switching the uplink to Ethernet leaves one active WAN');
+if (!lite) assert.equal(ponPorts[0].label, 'PON', 'optical port keeps its identity after a WAN change');
 const dynamicPon = [];
 gwrtApplyWanPort(dynamicPon, 'pon0');
-assert.equal(dynamicPon[0].pon, true, 'a runtime-only optical uplink receives its PON card');
+assert.equal(dynamicPon[0].pon, lite ? undefined : true, 'only the full theme classifies runtime optical ports');
+assert.equal(dynamicPon[0].label, lite ? 'WAN' : 'PON');
 
 const an7581LanPorts = bridgeLanPortEntries({ 'bridge-members': ['lan1', 'lan2', 'lan3', 'lan4'] }, []);
 assert.deepEqual(Array.from(an7581LanPorts, p => p.name), ['lan1', 'lan2', 'lan3', 'lan4']);
