@@ -41,6 +41,10 @@ def main():
     set_value('TARGET_PREINIT_IP', '"192.168.3.3"')
     set_value('TARGET_PREINIT_BROADCAST', '"192.168.3.255"')
 
+    # WireGuard 仅编包（=m，含 tools/proto），不安装进固件；EQoS 显式选中。
+    for name in ('kmod-wireguard', 'wireguard-tools', 'luci-proto-wireguard'):
+        set_value('PACKAGE_' + name, 'm')
+    set_value('PACKAGE_gwrt-eqos', 'y')
     if args.preset == 'ss01':
         # 新版 wifiroam v5 覆盖层：装到私有目录，由 97 首启脚本换上
         set_value('PACKAGE_gwrt-wifiroam-v5', 'y')

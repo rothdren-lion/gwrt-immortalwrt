@@ -29,6 +29,7 @@ REQUIRED_PACKAGES = {
     "gwrt-agent",
     "luci-app-usbwan",
     "gwrt-device-defaults",
+    "gwrt-eqos",
     "zte-meshd",
     "luci-app-zte-mesh",
     "rpcd-mod-ucode",
@@ -143,6 +144,10 @@ def validate_config(path: Path) -> None:
     for name in FORBIDDEN_PACKAGES:
         if packages.get(name) == "y":
             fail(f"proxy package must not be enabled: {name}")
+
+    for name in ("kmod-wireguard", "wireguard-tools", "luci-proto-wireguard"):
+        if packages.get(name) != "m":
+            fail(f"WireGuard must be build-only (=m): {name}")
 
     # =m builds PPE/EDMA without installing them on the NSS devices; CS-07 and
     # NN6000 pull them in through their per-device package lists.

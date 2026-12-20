@@ -21,6 +21,9 @@ assert.equal(readFile['/usr/sbin/conntrack'], undefined, 'read access must not m
 assert.deepEqual(readFile['/usr/libexec/gwrt-ota status'], ['exec']);
 assert.deepEqual(readFile['/usr/libexec/gwrt-ota check'], ['exec']);
 assert.deepEqual(readFile['/usr/libexec/gwrt-coremark status'], ['exec']);
+assert.deepEqual(readFile['/usr/libexec/gwrt-nat-status'], ['exec']);
+assert.deepEqual(readFile['/usr/libexec/gwrt-nat-status detect'], ['exec']);
+assert.deepEqual(readFile['/usr/libexec/gwrt-tempinfo'], ['exec']);
 if (lite) {
   assert.doesNotMatch(JSON.stringify(acl), /\b(?:pon|fttr|onu)/i, 'Lite grants no optical file, UCI or ubus access');
 } else {

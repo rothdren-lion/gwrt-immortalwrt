@@ -27,7 +27,8 @@ for package in (*variants, Path('package/gwrt-theme/luci-theme-gwrt'),
     for selector in ('.gwrt-netspeed-head', '.gwrt-devpair', '.gwrt-wan-trend-popup', '.gwrt-home-menu-tabs'):
         assert selector in css, str(package) + ': missing dashboard CSS ' + selector
 roots = [*variants, Path('gwrt-overlays'), Path('package/gwrt-agent'),
-         Path('package/gwrt-device-defaults'), Path('package/gwrt-mesh-apmode'), Path('package/gwrt-mesh-led')]
+         Path('package/gwrt-device-defaults'), Path('package/gwrt-mesh-apmode'), Path('package/gwrt-mesh-led'),
+         Path('package/gwrt-bandix-plus/bandix-plus/files'), Path('package/gwrt-eqos/files')]
 counts = dict(js=0, shell=0, json=0)
 for root in roots:
     for path in root.rglob('*'):
@@ -57,6 +58,10 @@ assert '"192.168.3.3"' in base and '"192.168.3.255"' in base, 'GWRT LAN fallback
 print('PASS source syntax and JSON:', counts, 'dashboard scripts:', len(inline))
 PY
 
+sh scripts/tests/test-bandix-plus-iface.sh
+sh scripts/tests/test-gwrt-eqos-connlimit.sh
+sh scripts/tests/test-gwrt-ppe-stats.sh
+sh scripts/tests/test-gwrt-optional-kmods.sh
 sh scripts/tests/test-gwrt-aria2-mount.sh gwrt-overlays/feeds/packages/net/aria2/files/aria2.init
 sh scripts/tests/test-gwrt-aria2-uci-defaults.sh
 sh scripts/tests/test-zte-mesh-port.sh

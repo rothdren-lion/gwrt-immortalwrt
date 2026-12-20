@@ -1,0 +1,33 @@
+# GWRT 常用但非所有机型都需要的可选内核模块。
+# 生成器把这些包设为 =m：构建时编出 kmod 包但不装入固件，后续可按需 apk add。
+# 不要把基础系统/固件必备驱动、EQoS/NPU/PON 等核心模块放进这里。
+kmod-wireguard
+kmod-tun
+kmod-nft-tproxy
+kmod-nft-socket
+kmod-inet-diag
+kmod-sched-cake
+kmod-netem
+kmod-ifb
+kmod-tcp-bbr
+kmod-vxlan
+kmod-bonding
+kmod-fs-nfs
+kmod-fs-nfs-common
+kmod-fs-nfs-common-rpcsec
+kmod-fs-nfs-v4
+kmod-fs-nfsd
+kmod-fs-cifs
+kmod-fuse
+kmod-nbd
+kmod-usb-net-qmi-wwan
+kmod-usb-serial
+kmod-usb-serial-wwan
+kmod-usb-serial-option
+kmod-usb-serial-ch341
+kmod-usb-serial-cp210x
+kmod-usb-serial-ftdi
+kmod-usb-serial-pl2303
+kmod-bluetooth
+kmod-btusb
+kmod-crypto-user

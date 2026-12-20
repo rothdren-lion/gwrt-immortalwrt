@@ -31,6 +31,7 @@ ppe=false
 if has_path \
 	/sys/module/qca_ppe \
 	/sys/module/qca_ppe_drv \
+	/sys/module/qcom_ppe \
 	/sys/kernel/debug/3a000000.ppe \
 	/sys/kernel/debug/ppe; then
 	ppe=true
