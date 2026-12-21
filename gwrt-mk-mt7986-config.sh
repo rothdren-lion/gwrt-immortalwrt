@@ -224,6 +224,7 @@ done
 
 echo "[mt7986] 主题:"
 add_pkg luci-theme-gwrt
+add_pkg luci-app-gwrt-hosts
 
 echo "[mt7986] 清除（PON 及后期自装重包）:"
 for p in \

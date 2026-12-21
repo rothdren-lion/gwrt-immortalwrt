@@ -40,6 +40,7 @@ def main():
     set_value('PREINITOPT', 'y')
     set_value('TARGET_PREINIT_IP', '"192.168.3.3"')
     set_value('TARGET_PREINIT_BROADCAST', '"192.168.3.255"')
+    set_value('PACKAGE_luci-app-gwrt-hosts', 'y')
 
     set_value('PACKAGE_luci-app-gusb-cpe', 'y')
     set_value('PACKAGE_unzip', 'y')

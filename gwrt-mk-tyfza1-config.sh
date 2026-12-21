@@ -216,6 +216,7 @@ done
 
 echo "[tyfza1] 主题（与整个项目同一版本）:"
 add_pkg luci-theme-gwrt
+add_pkg luci-app-gwrt-hosts
 
 # The dashboard shows the SoC, its clock and a CoreMark score.  CoreMark is
 # small and the theme renders it on the TYFZA1 overview, so keep it in the

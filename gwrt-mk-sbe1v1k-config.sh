@@ -206,6 +206,7 @@ done
 
 echo "[sbe1v1k] 主题（与整个项目同一版本）:"
 add_pkg luci-theme-gwrt
+add_pkg luci-app-gwrt-hosts
 
 echo "[sbe1v1k] CoreMark 跑分（仪表盘 SoC/主频/CPU 分数）:"
 add_pkg coremark
