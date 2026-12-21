@@ -1,0 +1,5 @@
+#!/bin/sh
+[ "$ACTION" = "ifup" ] || exit 0
+[ -x /usr/libexec/gwrt-hosts ] || exit 0
+( /usr/libexec/gwrt-hosts apply >/dev/null 2>&1 ) &
+exit 0
