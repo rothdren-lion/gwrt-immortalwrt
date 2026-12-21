@@ -8,6 +8,7 @@
 #      gwrt-theme-V3/manifest/config.fragment
 #   ./gwrt-theme-V3/scripts/integrate.sh --tree .
 CONFIG_PACKAGE_luci-theme-gwrt=y
+CONFIG_PACKAGE_luci-app-gwrt-hosts=y
 CONFIG_PACKAGE_gwrt-eqos=y
 CONFIG_PACKAGE_luci-app-oaf=y
 CONFIG_LUCI_LANG_zh_Hans=y

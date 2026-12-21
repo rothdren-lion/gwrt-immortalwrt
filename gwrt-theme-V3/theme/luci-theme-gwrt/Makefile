@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=GWRT Theme
-LUCI_DEPENDS:=+luci-base +gwrt-eqos +gwrt-wifi-defaults +ucode-mod-socket
+LUCI_DEPENDS:=+luci-base +gwrt-eqos +gwrt-wifi-defaults +ucode-mod-socket +luci-app-gwrt-hosts
 
 # CSSTidy 1.3 drops modern dashboard rules, including the WAN graph and
 # device counters. Ship the stylesheet unchanged so packaged and live UI agree.

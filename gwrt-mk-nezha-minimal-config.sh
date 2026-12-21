@@ -61,6 +61,7 @@ CONFIG_PACKAGE_ath11k-firmware-ipq5018-qcn6122=y
 CONFIG_PACKAGE_jdcloud-ax3000-wifi-board=y
 # --- GWRT 主题（主题硬依赖：luci-base + gwrt-wifi-defaults）---
 CONFIG_PACKAGE_luci-theme-gwrt=y
+CONFIG_PACKAGE_luci-app-gwrt-hosts=y
 CONFIG_PACKAGE_gwrt-wifi-defaults=y
 # --- 指定加入的插件 ---
 CONFIG_PACKAGE_luci-app-route-tool=y

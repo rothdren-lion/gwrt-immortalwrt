@@ -40,6 +40,7 @@ def main():
     set_value('PREINITOPT', 'y')
     set_value('TARGET_PREINIT_IP', '"192.168.3.3"')
     set_value('TARGET_PREINIT_BROADCAST', '"192.168.3.255"')
+    set_value('PACKAGE_luci-app-gwrt-hosts', 'y')
 
     # WireGuard 仅编包（=m，含 tools/proto），不安装进固件；EQoS 显式选中。
     for name in ('kmod-wireguard', 'wireguard-tools', 'luci-proto-wireguard'):

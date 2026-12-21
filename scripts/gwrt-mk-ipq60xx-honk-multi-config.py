@@ -249,6 +249,7 @@ def main() -> int:
         "luci-app-honk",
         "luci-lib-daeuniverse",
         "vmlinux-btf-builtin",
+        "luci-app-gwrt-hosts",
     ):
         source = set_value(source, "PACKAGE_" + name, "y")
     source = set_value(source, "EASYTIER_INCLUDE_WEBCONSOLE", "y")
