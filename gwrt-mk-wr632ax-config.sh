@@ -150,6 +150,7 @@ done
 
 echo "[wr632ax] 主题:"
 add_pkg luci-theme-gwrt
+add_pkg luci-app-gwrt-hosts
 
 echo "[wr632ax] CoreMark 跑分（仪表盘 SoC/主频/CPU 分数）:"
 add_pkg coremark

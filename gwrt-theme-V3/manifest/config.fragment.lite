@@ -1,4 +1,5 @@
 # Keep application selection with the small-device preset.
 # CONFIG_PACKAGE_luci-theme-gwrt is not set
 CONFIG_PACKAGE_luci-theme-gwrt-lite=y
+CONFIG_PACKAGE_luci-app-gwrt-hosts=y
 CONFIG_PACKAGE_gwrt-eqos=y

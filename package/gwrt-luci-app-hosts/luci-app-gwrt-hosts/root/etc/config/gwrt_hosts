@@ -1,0 +1,2 @@
+config gwrt_hosts 'config'
+	option enabled '1'

@@ -133,6 +133,7 @@ for p in \
 	gwrt-agent \
 	coremark \
 	luci-theme-gwrt \
+	luci-app-gwrt-hosts \
 ; do
 	sed -i "/^# CONFIG_PACKAGE_${p} is not set\$/d" "$OUT"
 	sed -i "/^# CONFIG_${p} is not set\$/d" "$OUT"
