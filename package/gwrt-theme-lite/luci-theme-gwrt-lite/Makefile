@@ -16,7 +16,7 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=GWRT Theme (lite, no per-app icons)
-LUCI_DEPENDS:=+luci-base +gwrt-wifi-defaults
+LUCI_DEPENDS:=+luci-base +gwrt-wifi-defaults +luci-app-gwrt-hosts
 
 PKG_NAME:=luci-theme-gwrt-lite
 PKG_VERSION:=1.0

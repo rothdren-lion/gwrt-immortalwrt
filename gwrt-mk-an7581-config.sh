@@ -217,7 +217,8 @@ add_pkg coremark
 
 echo "[an7581] 主题:"
 for p in \
-	luci-theme-gwrt ; do
+	luci-theme-gwrt \
+	luci-app-gwrt-hosts ; do
 	add_pkg "$p"
 done
 
