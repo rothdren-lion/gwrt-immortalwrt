@@ -255,11 +255,12 @@ define KernelPackage/lib-xor
   TITLE:=XOR blocks algorithm support
   HIDDEN:=1
   KCONFIG:=CONFIG_XOR_BLOCKS
-ifneq ($(wildcard $(LINUX_DIR)/arch/$(LINUX_KARCH)/lib/xor-neon.ko),)
+  XOR_NEON_MOD:=$(wildcard $(LINUX_DIR)/arch/$(LINUX_KARCH)/lib/xor-neon*.ko)
+ifneq ($(XOR_NEON_MOD),)
   FILES:= \
     $(LINUX_DIR)/crypto/xor.ko \
-    $(LINUX_DIR)/arch/$(LINUX_KARCH)/lib/xor-neon.ko
-  AUTOLOAD:=$(call AutoProbe,xor-neon xor)
+    $(XOR_NEON_MOD)
+  AUTOLOAD:=$(call AutoProbe,$(basename $(notdir $(XOR_NEON_MOD))) xor)
 else
   FILES:=$(LINUX_DIR)/crypto/xor.ko
   AUTOLOAD:=$(call AutoProbe,xor)
