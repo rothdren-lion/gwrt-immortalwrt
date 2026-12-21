@@ -146,6 +146,7 @@ done
 
 echo "[wr632ax] 主题:"
 add_pkg luci-theme-gwrt
+add_pkg luci-app-gwrt-hosts
 
 echo "[wr632ax] 清除（PON 及后期自装重包）:"
 for p in \

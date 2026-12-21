@@ -37,6 +37,7 @@ CONFIG_PACKAGE_gwrt-device-defaults=y
 CONFIG_PACKAGE_gwrt-mesh-apmode=y
 CONFIG_PACKAGE_gwrt-mesh-led=y
 CONFIG_PACKAGE_luci-theme-gwrt=y
+CONFIG_PACKAGE_luci-app-gwrt-hosts=y
 CONFIG_PACKAGE_luci-compat=y
 CONFIG_PACKAGE_luci=y
 CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
