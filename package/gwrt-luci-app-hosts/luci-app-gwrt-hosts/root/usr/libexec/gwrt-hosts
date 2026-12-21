@@ -1,0 +1,205 @@
+#!/bin/sh
+# GWRT GitHub Hosts — weekly sync helper (source: ittuann/GitHub-IP-hosts)
+HOSTS=/etc/hosts
+BEGIN='# GWRT-HOSTS BEGIN'
+END='# GWRT-HOSTS END'
+URL1='https://raw.githubusercontent.com/ittuann/GitHub-IP-hosts/main/hosts'
+URL2='https://cdn.jsdelivr.net/gh/ittuann/GitHub-IP-hosts@main/hosts'
+CRON_FILE=/etc/crontabs/root
+CRON_LINE='30 10 * * 1 /usr/libexec/gwrt-hosts cron'
+ERR=/tmp/gwrt-hosts.last_error
+
+log() { logger -t gwrt-hosts "$@" 2>/dev/null || true; }
+
+enabled() {
+	local v
+	v="$(uci -q get gwrt_hosts.config.enabled 2>/dev/null)"
+	[ -z "$v" ] && v=1
+	[ "$v" = "1" ]
+}
+
+reload_dns() {
+	[ -x /etc/init.d/dnsmasq ] && /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+}
+
+valid_hosts() {
+	local f="$1" n
+	[ -f "$f" ] && [ -s "$f" ] || return 1
+	[ "$(wc -c < "$f")" -le 131072 ] || return 1
+	n="$(grep -Ec '^[[:space:]]*[0-9A-Fa-f:.]+[[:space:]]+[A-Za-z0-9._-]+' "$f" 2>/dev/null)"
+	[ "${n:-0}" -ge 5 ] || return 1
+	grep -q 'github.com' "$f" || return 1
+}
+
+fetch_hosts() {
+	local out="$1" tmp="$1.$$" url
+	for url in "$URL1" "$URL2"; do
+		rm -f "$tmp" "$tmp.n"
+		if command -v curl >/dev/null 2>&1; then
+			curl -4 -fsSL --connect-timeout 5 --max-time 15 -o "$tmp" "$url" >/dev/null 2>&1
+		elif command -v uclient-fetch >/dev/null 2>&1; then
+			uclient-fetch -4 -T 15 -O "$tmp" "$url" >/dev/null 2>&1
+		elif command -v wget >/dev/null 2>&1; then
+			wget -4 -q -T 15 -O "$tmp" "$url" >/dev/null 2>&1
+		else
+			return 1
+		fi
+		if [ -f "$tmp" ]; then
+			tr -d '\r' < "$tmp" > "$tmp.n" 2>/dev/null && mv -f "$tmp.n" "$tmp"
+		fi
+		if valid_hosts "$tmp"; then
+			mv -f "$tmp" "$out"
+			printf '%s\n' "$url" > "$out.url"
+			return 0
+		fi
+		rm -f "$tmp"
+	done
+	rm -f "$tmp" "$tmp.n"
+	return 1
+}
+
+strip_block() {
+	local tmp="${HOSTS}.gwrt.$$"
+	[ -f "$HOSTS" ] || : > "$HOSTS"
+	awk -v b="$BEGIN" -v e="$END" '
+		$0 == b { skip = 1; next }
+		skip && $0 == e { skip = 0; next }
+		!skip { print }
+	' "$HOSTS" > "$tmp" || { rm -f "$tmp"; return 1; }
+	cat "$tmp" > "$HOSTS"
+	rm -f "$tmp"
+}
+
+write_hosts() {
+	local content="$1" url="$2" count="$3" epoch="$4"
+	local base="${HOSTS}.base.$$" tmp="${HOSTS}.gwrt.$$"
+	[ -f "$HOSTS" ] || : > "$HOSTS"
+	awk -v b="$BEGIN" -v e="$END" '
+		$0 == b { skip = 1; next }
+		skip && $0 == e { skip = 0; next }
+		!skip { print }
+	' "$HOSTS" > "$base" || { rm -f "$base"; return 1; }
+	{
+		cat "$base"
+		printf '%s\n' "$BEGIN"
+		printf '# gwrt-hosts synced_at=%s entries=%s source=%s\n' "$epoch" "$count" "$url"
+		awk -v b="$BEGIN" -v e="$END" '$0 != b && $0 != e' "$content"
+		printf '%s\n' "$END"
+	} > "$tmp" || { rm -f "$base" "$tmp"; return 1; }
+	chmod 0644 "$tmp" 2>/dev/null || true
+	mv -f "$tmp" "$HOSTS"
+	rm -f "$base"
+}
+
+ensure_cron() {
+	mkdir -p /etc/crontabs
+	[ -f "$CRON_FILE" ] || : > "$CRON_FILE"
+	grep -Fqx "$CRON_LINE" "$CRON_FILE" 2>/dev/null && return 0
+	local tmp="/tmp/gwrt-hosts.cron.$$"
+	grep -v '/usr/libexec/gwrt-hosts cron' "$CRON_FILE" > "$tmp" 2>/dev/null
+	printf '%s\n' "$CRON_LINE" >> "$tmp"
+	cat "$tmp" > "$CRON_FILE"
+	rm -f "$tmp"
+	/etc/init.d/cron restart >/dev/null 2>&1 || /etc/init.d/cron enable >/dev/null 2>&1 || true
+}
+
+remove_cron() {
+	[ -f "$CRON_FILE" ] || return 0
+	grep -q '/usr/libexec/gwrt-hosts cron' "$CRON_FILE" 2>/dev/null || return 0
+	local tmp="/tmp/gwrt-hosts.cron.$$"
+	grep -v '/usr/libexec/gwrt-hosts cron' "$CRON_FILE" > "$tmp" 2>/dev/null
+	cat "$tmp" > "$CRON_FILE"
+	rm -f "$tmp"
+	/etc/init.d/cron restart >/dev/null 2>&1 || /etc/init.d/cron reload >/dev/null 2>&1 || true
+}
+
+read_meta() {
+	local line
+	SYNCED_AT=0; ENTRIES=0; SRC=''
+	line="$(grep -m1 '^# gwrt-hosts synced_at=' "$HOSTS" 2>/dev/null)"
+	[ -n "$line" ] || return 0
+	SYNCED_AT="$(printf '%s' "$line" | sed -n 's/.*synced_at=\([0-9]*\).*/\1/p')"
+	ENTRIES="$(printf '%s' "$line" | sed -n 's/.*entries=\([0-9]*\).*/\1/p')"
+	SRC="$(printf '%s' "$line" | sed -n 's/.*source=\([^ ]*\).*/\1/p')"
+	case "$SYNCED_AT" in ''|*[!0-9]*) SYNCED_AT=0 ;; esac
+	case "$ENTRIES" in ''|*[!0-9]*) ENTRIES=0 ;; esac
+}
+
+has_block() { grep -Fqx "$BEGIN" "$HOSTS" 2>/dev/null; }
+
+emit_status() {
+	local ok="${1:-1}" err="${2:-}" en=0 active=0 hb=0
+	enabled && en=1
+	has_block && hb=1
+	read_meta
+	[ "$en" = 1 ] && [ "$hb" = 1 ] && active=1
+	printf '{"ok":%s,"enabled":%s,"active":%s,"has_block":%s,"synced_at":%s,"entries":%s,"source":"%s","error":"%s"}\n' \
+		"$ok" "$en" "$active" "$hb" "$SYNCED_AT" "$ENTRIES" "$SRC" "$err"
+}
+
+clear_error() { rm -f "$ERR"; }
+set_error() { printf '%s\n' "$1" > "$ERR"; log "error: $1"; }
+
+do_sync() {
+	local content="/tmp/gwrt-hosts.dl.$$" urlfile="/tmp/gwrt-hosts.dl.$$.url" count epoch url rc
+	enabled || { set_error disabled; emit_status 0 disabled; rm -f "$content" "$urlfile"; return 1; }
+	rm -f "$content" "$urlfile"
+	if ! fetch_hosts "$content"; then
+		set_error download_failed
+		emit_status 0 download_failed
+		rm -f "$content" "$urlfile"
+		return 1
+	fi
+	url="$(cat "$urlfile" 2>/dev/null)"
+	[ -n "$url" ] || url="$URL1"
+	count="$(grep -Ec '^[[:space:]]*[0-9A-Fa-f:.]+[[:space:]]+[A-Za-z0-9._-]+' "$content" 2>/dev/null)"
+	epoch="$(date +%s 2>/dev/null || echo 0)"
+	if write_hosts "$content" "$url" "${count:-0}" "$epoch"; then
+		clear_error
+		ensure_cron
+		log "synced ${count:-0} entries from $url"
+		rm -f "$content" "$urlfile"
+		reload_dns
+		emit_status 1 ""
+		return 0
+	fi
+	set_error write_failed
+	emit_status 0 write_failed
+	rm -f "$content" "$urlfile"
+	return 1
+}
+
+apply_state() {
+	if enabled; then
+		ensure_cron
+		local now age
+		read_meta
+		now="$(date +%s 2>/dev/null || echo 0)"
+		age=604800
+		[ "$SYNCED_AT" -gt 0 ] && age=$((now - SYNCED_AT))
+		if ! has_block || [ "$SYNCED_AT" -le 0 ] || [ "$age" -ge 604800 ]; then
+			if do_sync >/dev/null; then
+				emit_status 1 ""
+				return 0
+			fi
+			emit_status 0 "$(cat "$ERR" 2>/dev/null)"
+			return 1
+		fi
+		emit_status 1 ""
+	else
+		remove_cron
+		strip_block
+		clear_error
+		reload_dns
+		emit_status 1 ""
+	fi
+	return 0
+}
+
+case "${1:-status}" in
+	status) emit_status 1 "$(cat "$ERR" 2>/dev/null)" ;;
+	sync) do_sync ;;
+	apply) apply_state ;;
+	cron) enabled && do_sync >/dev/null 2>&1; exit 0 ;;
+	*) echo "Usage: $0 {status|sync|apply|cron}" >&2; exit 1 ;;
+esac

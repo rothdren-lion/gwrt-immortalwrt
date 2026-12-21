@@ -146,6 +146,7 @@ luci-app-dockerman
 	echo "CONFIG_PACKAGE_fdisk=y"
 	echo "CONFIG_PACKAGE_parted=y"
 	echo "CONFIG_PACKAGE_gwrt-agent=y"
+	echo "CONFIG_PACKAGE_luci-app-gwrt-hosts=y"
 	echo
 	echo "# ===== 无线 + GWRT 组网（主题用最新 master；USB/PCIe 网卡驱动仍为 =m） ====="
 	echo "CONFIG_PACKAGE_kmod-cfg80211=y"
