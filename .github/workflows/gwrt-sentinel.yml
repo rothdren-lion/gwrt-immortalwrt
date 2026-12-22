@@ -1,0 +1,19 @@
+name: GWRT minimal sentinel
+
+# 每天 UTC 18:00（北京时间次日 02:00）用最小哪吒镜像检查主干可构建性。
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 18 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  sentinel:
+    uses: ./.github/workflows/gwrt-build.yml
+    with:
+      device: nezha
+      nezha_minimal: true
+      images: flashable
+      release: false
