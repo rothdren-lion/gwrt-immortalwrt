@@ -436,7 +436,7 @@ const methods = {
 				backhaul_mode: g.backhaul_mode || 'auto',
 				backhaul_band: g.backhaul_band || '5g',
 				backhaul_channel: g.backhaul_channel || '36',
-				mesh_id: g.mesh_id || 'ZWRT-11S-BACKHAUL',
+				mesh_id: (g.mesh_id && g.mesh_id != 'ZWRT-11S-BACKHAUL') ? g.mesh_id : (g.ssid || 'gwrt-mesh'),
 				mesh_key: g.mesh_key || '',
 				mesh_rssi_threshold: +(g.mesh_rssi_threshold || -78),
 				woe_offload: g.woe_offload != '0',
@@ -579,7 +579,11 @@ const methods = {
 				}
 			}
 
+			const prev_ssid = uci.get('zte_mesh', 'global', 'ssid') || '';
+			const prev_mid = uci.get('zte_mesh', 'global', 'mesh_id') || '';
 			uci.set('zte_mesh', 'global', 'ssid', ssid);
+			if (!length(prev_mid) || prev_mid == 'ZWRT-11S-BACKHAUL' || prev_mid == prev_ssid)
+				uci.set('zte_mesh', 'global', 'mesh_id', ssid);
 			uci.set('zte_mesh', 'global', 'key', key);
 			uci.set('zte_mesh', 'global', 'encryption', enc);
 			uci.set('zte_mesh', 'global', 'ssid_5g', ssid_5g);
@@ -812,7 +816,7 @@ const methods = {
 			if (length(mkey) > 0 && (length(mkey) < 8 || length(mkey) > 63))
 				return { ok: false, error: '802.11s 回程 SAE 密钥长度需为 8..63 个字符（留空则保持原密钥）' };
 
-			const mid = clean_text(p.mesh_id || 'ZWRT-11S-BACKHAUL', 32);
+			const mid = clean_text(p.mesh_id || 'gwrt-mesh', 32);
 			if (length(mid) < 1)
 				return { ok: false, error: '802.11s Mesh ID 不能为空' };
 

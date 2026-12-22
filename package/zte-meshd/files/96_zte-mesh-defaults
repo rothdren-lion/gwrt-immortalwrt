@@ -1,11 +1,23 @@
 #!/bin/sh
-# Migrate the old ZWRT default SSID/key to GWRT's EasyMesh defaults once.
-# Only touch the stock old default (ssid=ZWRT); custom user settings are kept.
+# Migrate old ZWRT defaults to GWRT EasyMesh defaults once.
+# Keep custom user settings; old hidden-mesh default follows the main SSID.
 [ -f /etc/config/zte_mesh ] || exit 0
+changed=0
 cur_ssid="$(uci -q get zte_mesh.global.ssid)"
-[ "$cur_ssid" = 'ZWRT' ] || exit 0
-uci -q set zte_mesh.global.ssid='gwrt-mesh'
-[ -n "$(uci -q get zte_mesh.global.key)" ] || uci -q set zte_mesh.global.key='A123b456c789mesh0'
-uci -q commit zte_mesh
-chmod 0600 /etc/config/zte_mesh 2>/dev/null || true
+if [ "$cur_ssid" = 'ZWRT' ]; then
+	cur_ssid='gwrt-mesh'
+	uci -q set zte_mesh.global.ssid="$cur_ssid"
+	[ -n "$(uci -q get zte_mesh.global.key)" ] || uci -q set zte_mesh.global.key='A123b456c789mesh0'
+	changed=1
+fi
+[ -n "$cur_ssid" ] || cur_ssid='gwrt-mesh'
+cur_mid="$(uci -q get zte_mesh.global.mesh_id)"
+if [ -z "$cur_mid" ] || [ "$cur_mid" = 'ZWRT-11S-BACKHAUL' ]; then
+	uci -q set zte_mesh.global.mesh_id="$cur_ssid"
+	changed=1
+fi
+if [ "$changed" = 1 ]; then
+	uci -q commit zte_mesh
+	chmod 0600 /etc/config/zte_mesh 2>/dev/null || true
+fi
 exit 0

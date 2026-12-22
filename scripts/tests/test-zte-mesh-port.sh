@@ -41,6 +41,11 @@ awk '/^config mesh .global./{g=1} g && /option enabled/{print; exit}' "$CFG" |
 grep -q '^PKG_NAME:=zte-meshd$' "$MK" || fail "zte-meshd PKG_NAME"
 grep -q "option ssid 'gwrt-mesh'" "$CFG" || fail "zte_mesh default SSID is not gwrt-mesh"
 grep -q "option key 'A123b456c789mesh0'" "$CFG" || fail "zte_mesh default key missing"
+grep -qF "option mesh_id 'gwrt-mesh'" "$CFG" || fail "zte_mesh hidden backhaul mesh_id does not follow main SSID"
+grep -qF "g.mesh_id != 'ZWRT-11S-BACKHAUL'" "$ROOT/package/zte-meshd/files/zte-meshd.uc" ||
+	fail "zte-meshd does not fall back from legacy mesh_id to main SSID"
+grep -qF "prev_mid == prev_ssid" "$ROOT/package/luci-app-zte-mesh/root/usr/share/rpcd/ucode/luci.zte_mesh" ||
+	fail "save_quick does not keep default mesh_id in sync with main SSID"
 [ -f "$ROOT/package/zte-meshd/files/96_zte-mesh-defaults" ] || fail "stock SSID/key migration is missing"
 grep -q '96_zte-mesh-defaults' "$MK" || fail "migration script is not installed"
 grep -q '^PKG_NAME:=luci-app-zte-mesh$' "$LUCI_MK" || fail "luci PKG_NAME"

@@ -1692,7 +1692,7 @@ function load_config() {
 		bsta_enc: g.bsta_enc || 'psk2',
 		primary_vid: +(g.primary_vid || 0),
 		guest_vid: +(g.guest_vid || 0),
-		mesh_id: g.mesh_id || 'ZWRT-11S-BACKHAUL',
+		mesh_id: (g.mesh_id && g.mesh_id != 'ZWRT-11S-BACKHAUL') ? g.mesh_id : (g.ssid || 'gwrt-mesh'),
 		mesh_key: g.mesh_key || '',
 		mesh_rssi_threshold: +(g.mesh_rssi_threshold || -78),
 		woe_offload: g.woe_offload != '0',
