@@ -1,6 +1,6 @@
 --- a/drivers/net/ppp/ppp_generic.c
 +++ b/drivers/net/ppp/ppp_generic.c
-@@ -50,6 +50,7 @@
+@@ -51,6 +51,7 @@
  #include <net/slhc_vj.h>
  #include <linux/atomic.h>
  #include <linux/refcount.h>
@@ -8,7 +8,7 @@
  
  #include <linux/nsproxy.h>
  #include <net/net_namespace.h>
-@@ -260,6 +261,25 @@ struct ppp_net {
+@@ -262,6 +263,25 @@
  #define seq_before(a, b)	((s32)((a) - (b)) < 0)
  #define seq_after(a, b)		((s32)((a) - (b)) > 0)
  
@@ -34,19 +34,20 @@
  /* Prototypes. */
  static int ppp_unattached_ioctl(struct net *net, struct ppp_file *pf,
  			struct file *file, unsigned int cmd, unsigned long arg);
-@@ -3543,7 +3563,10 @@ ppp_connect_channel(struct channel *pch,
- 	struct ppp_net *pn;
+@@ -3639,7 +3659,10 @@
+ 	bool first_channel = false;
  	int ret = -ENXIO;
  	int hdrlen;
+-
 +	int ppp_proto;
 +	int version;
- 
++
 +	int notify = 0;
  	pn = ppp_pernet(pch->chan_net);
  
  	mutex_lock(&pn->all_ppp_mutex);
-@@ -3579,6 +3602,26 @@ ppp_connect_channel(struct channel *pch,
- 	++ppp->n_channels;
+@@ -3679,6 +3702,26 @@
+ 	first_channel = ppp->n_channels == 1;
  	rcu_assign_pointer(pch->ppp, ppp);
  	refcount_inc(&ppp->file.refcnt);
 +
@@ -72,8 +73,8 @@
  	ppp_unlock(ppp);
  	ret = 0;
  
-@@ -3586,6 +3629,14 @@ ppp_connect_channel(struct channel *pch,
- 	spin_unlock(&pch->upl);
+@@ -3691,6 +3734,14 @@
+ 	return ret;
   out:
  	mutex_unlock(&pn->all_ppp_mutex);
 +
@@ -87,21 +88,21 @@
  	return ret;
  }
  
-@@ -3602,6 +3653,13 @@ ppp_disconnect_channel(struct channel *p
+@@ -3708,6 +3759,13 @@
  	ppp = rcu_replace_pointer(pch->ppp, NULL, lockdep_is_held(&pch->upl));
  	spin_unlock(&pch->upl);
  	if (ppp) {
 +		if (ppp->dev) {
 +			dev_hold(ppp->dev);
 +			raw_notifier_call_chain(&ppp_channel_connection_notifier_list,
-+					   PPP_CHANNEL_DISCONNECT, ppp->dev);
++						   PPP_CHANNEL_DISCONNECT, ppp->dev);
 +			dev_put(ppp->dev);
 +		}
 +
- 		/* remove it from the ppp unit's list */
- 		ppp_lock(ppp);
- 		list_del_rcu(&pch->clist);
-@@ -3693,6 +3751,227 @@ static void *unit_find(struct idr *p, in
+ 		/* The channel reference keeps the unit alive while this mutex
+ 		 * orders removal and notification after a racing connect.
+ 		 */
+@@ -3806,6 +3864,227 @@
  	return idr_find(p, n);
  }
  
@@ -329,7 +330,7 @@
  /* Module/initialization stuff */
  
  module_init(ppp_init);
-@@ -3709,6 +3988,7 @@ EXPORT_SYMBOL(ppp_input_error);
+@@ -3822,6 +4101,7 @@
  EXPORT_SYMBOL(ppp_output_wakeup);
  EXPORT_SYMBOL(ppp_register_compressor);
  EXPORT_SYMBOL(ppp_unregister_compressor);
@@ -356,16 +357,16 @@
  
  /* per-net private data for this module */
  static unsigned int pppoe_net_id __read_mostly;
-@@ -701,7 +702,7 @@ static int pppoe_connect(struct socket *
+@@ -703,7 +704,7 @@
  
  		po->chan.mtu = dev->mtu - sizeof(struct pppoe_hdr) - 2;
  		po->chan.private = sk;
 -		po->chan.ops = &pppoe_chan_ops;
 +		po->chan.ops = (struct ppp_channel_ops *)&pppoe_chan_ops;
  		po->chan.direct_xmit = true;
+ 		po->chan.xmit_offload = true;
  
- 		error = ppp_register_net_channel(dev_net(dev), &po->chan);
-@@ -1007,9 +1008,80 @@ static int pppoe_fill_forward_path(struc
+@@ -1009,9 +1010,80 @@
  	return 0;
  }
  
@@ -451,7 +452,7 @@
  static int pppoe_recvmsg(struct socket *sock, struct msghdr *m,
 --- a/include/linux/if_pppox.h
 +++ b/include/linux/if_pppox.h
-@@ -91,4 +91,17 @@ enum {
+@@ -91,4 +91,17 @@
      PPPOX_DEAD		= 16  /* dead, useless, please clean me up!*/
  };
  
@@ -471,18 +472,16 @@
  #endif /* !(__LINUX_IF_PPPOX_H) */
 --- a/include/linux/ppp_channel.h
 +++ b/include/linux/ppp_channel.h
-@@ -19,6 +19,10 @@
+@@ -19,6 +19,8 @@
  #include <linux/skbuff.h>
  #include <linux/poll.h>
  #include <net/net_namespace.h>
 +#include <linux/notifier.h>
 +
-+#define PPP_CHANNEL_DISCONNECT	0
-+#define PPP_CHANNEL_CONNECT	1
  
+ struct net_device;
  struct net_device_path;
- struct net_device_path_ctx;
-@@ -30,6 +34,16 @@ struct ppp_channel_ops {
+@@ -37,6 +41,16 @@
  	int	(*start_xmit)(struct ppp_channel *, struct sk_buff *);
  	/* Handle an ioctl call that has come in via /dev/ppp. */
  	int	(*ioctl)(struct ppp_channel *, unsigned int, unsigned long);
@@ -499,9 +498,9 @@
  	int	(*fill_forward_path)(struct net_device_path_ctx *,
  				     struct net_device_path *,
  				     const struct ppp_channel *);
-@@ -75,6 +89,50 @@ extern int ppp_unit_number(struct ppp_ch
- /* Get the device name associated with a channel, or NULL if none */
- extern char *ppp_dev_name(struct ppp_channel *);
+@@ -90,6 +104,50 @@
+ int ppp_unregister_channel_notifier(struct notifier_block *nb);
+ int ppp_channel_notify(unsigned long event, struct net_device *ppp_dev);
  
 +/* Call this to obtain the underlying protocol of the PPP channel,
 + * e.g. PX_PROTO_OE

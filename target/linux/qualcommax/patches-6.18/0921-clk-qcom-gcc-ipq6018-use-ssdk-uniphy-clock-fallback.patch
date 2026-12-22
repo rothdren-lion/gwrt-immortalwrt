@@ -8,8 +8,7 @@ parent name so CCF can reparent GCC RCG orphans when SSDK registers its clocks.
 
 --- a/drivers/clk/qcom/gcc-ipq6018.c
 +++ b/drivers/clk/qcom/gcc-ipq6018.c
-@@ -533,12 +533,12 @@
- 
+@@ -534,12 +534,12 @@
  static const struct clk_parent_data
  gcc_xo_uniphy0_rx_tx_uniphy1_rx_tx_ubi32_bias[] = {
  	{ .fw_name = "xo" },
@@ -22,11 +21,12 @@ parent name so CCF can reparent GCC RCG orphans when SSDK registers its clocks.
 +	{ .fw_name = "uniphy1_gcc_rx_clk", .name = "uniphy1_gcc_rx_clk" },
 +	{ .fw_name = "uniphy1_gcc_tx_clk", .name = "uniphy1_gcc_tx_clk" },
  	{ .hw = &ubi32_pll.clkr.hw },
- 	{ .fw_name = "bias_pll_cc_clk" },
+-	{ .fw_name = "bias_pll_cc_clk" },
++	{ .fw_name = "bias_pll_cc_clk", .name = "bias_pll_cc_clk" },
  };
  
-@@ -588,12 +588,12 @@
- 
+ static const struct parent_map
+@@ -589,12 +589,12 @@
  static const struct clk_parent_data
  gcc_xo_uniphy0_tx_rx_uniphy1_tx_rx_ubi32_bias[] = {
  	{ .fw_name = "xo" },
@@ -39,11 +39,12 @@ parent name so CCF can reparent GCC RCG orphans when SSDK registers its clocks.
 +	{ .fw_name = "uniphy1_gcc_tx_clk", .name = "uniphy1_gcc_tx_clk" },
 +	{ .fw_name = "uniphy1_gcc_rx_clk", .name = "uniphy1_gcc_rx_clk" },
  	{ .hw = &ubi32_pll.clkr.hw },
- 	{ .fw_name = "bias_pll_cc_clk" },
+-	{ .fw_name = "bias_pll_cc_clk" },
++	{ .fw_name = "bias_pll_cc_clk", .name = "bias_pll_cc_clk" },
  };
  
-@@ -729,10 +729,10 @@
- };
+ static const struct parent_map
+@@ -730,10 +730,10 @@
  
  static const struct clk_parent_data gcc_xo_uniphy0_rx_tx_ubi32_bias[] = {
  	{ .fw_name = "xo" },
@@ -52,11 +53,12 @@ parent name so CCF can reparent GCC RCG orphans when SSDK registers its clocks.
 +	{ .fw_name = "uniphy0_gcc_rx_clk", .name = "uniphy0_gcc_rx_clk" },
 +	{ .fw_name = "uniphy0_gcc_tx_clk", .name = "uniphy0_gcc_tx_clk" },
  	{ .hw = &ubi32_pll.clkr.hw },
- 	{ .fw_name = "bias_pll_cc_clk" },
+-	{ .fw_name = "bias_pll_cc_clk" },
++	{ .fw_name = "bias_pll_cc_clk", .name = "bias_pll_cc_clk" },
  };
  
-@@ -765,10 +765,10 @@
- };
+ static const struct parent_map gcc_xo_uniphy0_rx_tx_ubi32_bias_map[] = {
+@@ -766,10 +766,10 @@
  
  static const struct clk_parent_data gcc_xo_uniphy0_tx_rx_ubi32_bias[] = {
  	{ .fw_name = "xo" },
@@ -65,6 +67,8 @@ parent name so CCF can reparent GCC RCG orphans when SSDK registers its clocks.
 +	{ .fw_name = "uniphy0_gcc_tx_clk", .name = "uniphy0_gcc_tx_clk" },
 +	{ .fw_name = "uniphy0_gcc_rx_clk", .name = "uniphy0_gcc_rx_clk" },
  	{ .hw = &ubi32_pll.clkr.hw },
- 	{ .fw_name = "bias_pll_cc_clk" },
+-	{ .fw_name = "bias_pll_cc_clk" },
++	{ .fw_name = "bias_pll_cc_clk", .name = "bias_pll_cc_clk" },
  };
  
+ static const struct parent_map gcc_xo_uniphy0_tx_rx_ubi32_bias_map[] = {

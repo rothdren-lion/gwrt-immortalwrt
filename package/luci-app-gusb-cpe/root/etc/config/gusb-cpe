@@ -1,0 +1,9 @@
+config gusb_cpe 'main'
+	option enabled '0'
+	option phone_ip ''
+	option port '8088'
+	# 仅兼容旧版 App 的回退 token；新版 App 在 USB 同网段访问 /api/summary 免密
+	option token 'abc123'
+	option interval '5'
+	# APK 不随固件分发；可改为实际 GitHub 项目/Release 地址
+	option apk_url 'https://github.com/rothdren-lion/G-CPE/releases/latest/download/g-cpe.apk'

@@ -11,6 +11,11 @@
 	import { cursor } from 'uci';
 	import { getuid, getspnam } from 'luci.core';
 
+	/* GWRT:PON */
+	import { lsdir } from 'fs';
+	// A dark fiber or an unconfigured WAN still has a physical netdev.
+	const pon_ports = filter(lsdir('/sys/class/net') || [], name => match(name, /^pon[0-9]*$/));
+	/* /GWRT:PON */
 	const boardinfo = ubus.call("system", "board");
 	const hostname = striptags(boardinfo?.hostname ?? '?');
 
@@ -32,7 +37,7 @@
 
 -%}
 <!DOCTYPE html>
-<html lang="{{ dispatcher.lang }}">
+<html lang="{{ dispatcher.lang }}"{# GWRT:PON #} data-pon-ports="{{ join(',', pon_ports) }}"{# /GWRT:PON #}>
 
 <head>
 	<meta charset="utf-8">
@@ -71,6 +76,13 @@
 
 	<!-- Anti-FOUC: set theme before paint -->
 	<script>
+		/* GWRT:PON */
+		window.gwrtPonPorts = document.documentElement.dataset.ponPorts.split(',').filter(Boolean);
+		window.gwrtMenuVisible = function(name) {
+			return window.gwrtPonPorts.length > 0 ||
+				!/^(?:onu|pon|ponwan|pon-info|zte-pon|tyfza1-pon|ontmode|fttr)$/.test(name);
+		};
+		/* /GWRT:PON */
 		(function(){
 			var t;
 			try { t = localStorage.getItem('gwrt-theme'); } catch(e) {}
@@ -80,7 +92,7 @@
 	</script>
 
 	<!-- Main Stylesheet -->
-	<link rel="stylesheet" href="/luci-static/gwrt/css/cascade.css?v=20261120r127">
+	<link rel="stylesheet" href="/luci-static/gwrt/css/cascade.css?v=20261218r153">
 
 	<!-- Stylesheets -->
 	{% if (node?.css): %}
@@ -91,7 +103,7 @@
 		{{ css }}
 	</style>
 	{% endif -%}
-		<script src="/luci-static/gwrt/resources/menu-i18n.js?v=20260903r88"></script>
+		<script src="/luci-static/gwrt/resources/menu-i18n.js?v=20261218r153"></script>
 		<script src="{{ dispatcher.build_url('admin/translations', dispatcher.lang) }}?v={{ version.luciversion }}"></script>
 	<script src="{{ resource }}/cbi.js?v={{ version.luciversion }}-t{{ pkgs_update_time }}"></script>
 	<script src="{{ resource }}/luci.js?v={{ version.luciversion }}-t{{ pkgs_update_time }}"></script>
@@ -128,6 +140,9 @@
 								<span class="gwrt-navbar-monitor-item" id="gwrtNavbarExternal" data-state="loading" title="正在检查对外网络">
 									<span class="gwrt-navbar-monitor-label">外网</span><b id="gwrtNavbarExternalText">检查中</b>
 								</span>
+								<span class="gwrt-navbar-monitor-item gwrt-navbar-ip4" id="gwrtNavbarPublicIp4" data-state="loading" title="正在读取 WAN IPv4">
+									<span class="gwrt-navbar-monitor-label">公网 IP4</span><b id="gwrtNavbarPublicIp4Text">—</b>
+								</span>
 								<span class="gwrt-navbar-monitor-item" id="gwrtNavbarDevices" data-state="loading" title="正在读取真实在线设备数">
 									<span class="gwrt-navbar-monitor-label">在线</span><b id="gwrtNavbarDevicesText">—</b>
 								</span>
@@ -146,6 +161,7 @@
 							<button type="button" class="lang-toggle gwrt-lang-toggle" data-lang="en">EN</button>
 							<button type="button" class="lang-toggle gwrt-reboot-btn" id="gwrtRebootBtn" title="重启路由" aria-label="重启路由">&#8635;</button>
 							<div class="status" id="indicators"></div>
+							<a class="gwrt-logout-btn" id="gwrtLogoutBtn" href="{{ dispatcher.build_url('admin/logout') }}" title="退出登录" aria-label="退出登录"><span class="gwrt-logout-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5H3.7a1.2 1.2 0 0 0-1.2 1.2v8.6a1.2 1.2 0 0 0 1.2 1.2H6"/><path d="M10.4 5.4 13 8l-2.6 2.6"/><path d="M13 8H6.6"/></svg></span></a>
 						</div>
 					</div>
 				</div>

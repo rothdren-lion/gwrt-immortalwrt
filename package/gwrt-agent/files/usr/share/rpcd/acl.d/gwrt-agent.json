@@ -1,0 +1,19 @@
+{
+	"gwrt-agent": {
+		"description": "GWRT cloud binding status and re-registration guidance",
+		"read": {
+			"ubus": {
+				"gwrt-agent": [
+					"status"
+				]
+			}
+		},
+		"write": {
+			"ubus": {
+				"gwrt-agent": [
+					"recheck"
+				]
+			}
+		}
+	}
+}

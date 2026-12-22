@@ -1,0 +1,7 @@
+{
+  "admin/network/gusb-cpe": {
+    "title": "gusb-cpe",
+    "order": 60,
+    "action": { "type": "view", "path": "gusb-cpe" }
+  }
+}

@@ -1,0 +1,19 @@
+From: GWRT build fix <gwrt@localhost>
+Subject: [PATCH] mt76: mt7996: pass wcid to mtk_wed_device_ppe_check on Linux 6.18.67+
+
+The kernel 6.18.67 mtk_wed_device_ppe_check macro takes the station
+wcid as its fifth argument. The mt7996 caller was missed when mt7915 was
+adapted, breaking the mt7996 build on 6.18.67+.
+---
+--- a/mt7996/mac.c
++++ b/mt7996/mac.c
+@@ -408,7 +408,8 @@
+ 
+ 	mtk_wed_device_ppe_check(&dev->mt76.mmio.wed, skb,
+ 				 FIELD_GET(MT_DMA_PPE_CPU_REASON, info),
+-				 FIELD_GET(MT_DMA_PPE_ENTRY, info));
++				 FIELD_GET(MT_DMA_PPE_ENTRY, info),
++				 msta->deflink.wcid.idx);
+ }
+ 
+ static int

@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=GWRT Theme
-LUCI_DEPENDS:=+luci-base +gwrt-wifi-defaults +luci-app-gwrt-hosts
+LUCI_DEPENDS:=+luci-base +gwrt-eqos +gwrt-wifi-defaults +ucode-mod-socket +luci-app-gwrt-hosts
 
 # CSSTidy 1.3 drops modern dashboard rules, including the WAN graph and
 # device counters. Ship the stylesheet unchanged so packaged and live UI agree.
@@ -12,7 +12,7 @@ PKG_VERSION:=1.0
 # Keep this above the last field package (r111).  The theme owns a runtime
 # repair hook; a lower release would make apk/opkg keep the older package and
 # leave a luci-mod-status upgrade able to restore the stock dashboard.
-PKG_RELEASE:=128
+PKG_RELEASE:=153
 PKG_MAINTAINER:=GWRT
 PKG_LICENSE:=Apache-2.0
 
@@ -26,6 +26,11 @@ define Build/Prepare/luci-theme-gwrt
 		echo "ERROR: obsolete GWRT dashboard backup is present" >&2; \
 		exit 1; \
 	}
+	# Source archives can lose executable bits. Set these on the staged files only.
+	chmod 0755 $(PKG_BUILD_DIR)/htdocs/cgi-bin/* \
+		$(PKG_BUILD_DIR)/root/etc/init.d/* $(PKG_BUILD_DIR)/root/etc/uci-defaults/* \
+		$(PKG_BUILD_DIR)/root/usr/libexec/gwrt-* $(PKG_BUILD_DIR)/root/usr/libexec/rpcd/gwrt-* \
+		$(PKG_BUILD_DIR)/root/usr/share/gwrt/clients.sh
 	$(INSTALL_DIR) $(PKG_BUILD_DIR)/root/usr/share/gwrt
 	printf '%s\n' '$(PKG_VERSION)-r$(PKG_RELEASE)' > \
 		$(PKG_BUILD_DIR)/root/usr/share/gwrt/theme-version
@@ -48,6 +53,8 @@ define Package/$(PKG_NAME)/postinst
 	chmod 755 /etc/init.d/gwrt-traffic-daily /usr/libexec/gwrt-traffic-daily 2>/dev/null || true
 	[ -x /etc/init.d/gwrt-traffic-daily ] && /etc/init.d/gwrt-traffic-daily enable >/dev/null 2>&1 || true
 	[ -x /etc/init.d/gwrt-traffic-daily ] && /etc/init.d/gwrt-traffic-daily restart >/dev/null 2>&1 || true
+	chmod 755 /etc/init.d/gwrt-dns-urls /usr/libexec/gwrt-dns-urls 2>/dev/null || true
+	[ -x /etc/init.d/gwrt-dns-urls ] && { /etc/init.d/gwrt-dns-urls disable >/dev/null 2>&1 || true; /etc/init.d/gwrt-dns-urls enable >/dev/null 2>&1 || true; }
 	rm -f /tmp/luci-indexcache /tmp/luci-modulecache/* 2>/dev/null || true
 }
 exit 0

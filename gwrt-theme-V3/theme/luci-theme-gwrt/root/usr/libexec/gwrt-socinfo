@@ -23,7 +23,7 @@ esac
 if [ -z "$soc" ]; then
 	while IFS= read -r compatible; do
 		case "$compatible" in
-			mediatek,mt[0-9]*|qcom,ipq[0-9]*|airoha,an[0-9]*|airoha,en[0-9]*|realtek,rtl[0-9]*)
+			mediatek,mt[0-9]*|qcom,ipq[0-9]*|airoha,an[0-9]*|airoha,en[0-9]*|realtek,rtl[0-9]*|zte,zx[0-9]*)
 				soc=${compatible#*,}
 				break
 				;;

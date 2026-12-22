@@ -42,9 +42,33 @@ def main():
     set_value('TARGET_PREINIT_BROADCAST', '"192.168.3.255"')
     set_value('PACKAGE_luci-app-gwrt-hosts', 'y')
 
+    set_value('PACKAGE_luci-app-gusb-cpe', 'y')
+    set_value('PACKAGE_unzip', 'y')
+    set_value('PACKAGE_usbutils', 'y')
+    set_value('PACKAGE_sgdisk', 'y')
+    set_value('PACKAGE_cfdisk', 'y')
+    set_value('PACKAGE_luci-app-eqos', None)
+    set_value('PACKAGE_luci-i18n-eqos-zh-cn', None)
+
+    # WireGuard 仅编包（=m，含 tools/proto），不安装进固件；EQoS 显式选中。
+    for name in ('kmod-wireguard', 'wireguard-tools', 'luci-proto-wireguard'):
+        set_value('PACKAGE_' + name, 'm')
+    set_value('PACKAGE_gwrt-eqos', 'y')
+
     if args.preset == 'ss01':
-        # 新版 wifiroam v5 覆盖层：装到私有目录，由 97 首启脚本换上
-        set_value('PACKAGE_gwrt-wifiroam-v5', 'y')
+        # SS-01: validated legacy wired NSS/SSDK stack + host ath11k.
+        for name in ('kmod-qca-nss-dp', 'kmod-qca-nss-drv',
+                     'kmod-qca-nss-drv-bridge-mgr', 'kmod-qca-nss-drv-vlan-mgr',
+                     'kmod-qca-nss-ecm', 'kmod-qca-ssdk', 'nss-eip-firmware',
+                     'nss-firmware', 'nss-firmware-ipq60xx'):
+            set_value('PACKAGE_' + name, 'y')
+        for name in ('kmod-qca-ppe', 'kmod-nss-wifi-drv'):
+            set_value('PACKAGE_' + name, None)
+        set_value('PACKAGE_kmod-qca-edma', None)
+        set_value('ATH11K_NSS_WIFI', None)
+        set_value('ATH11K_NSS_SUPPORT', None)
+        set_value('NSS_FIRMWARE_VERSION_11_4', 'y')
+        set_value('NSS_FIRMWARE_VERSION_12_5', None)
         # 应用管控的 DPI 旁路（NFQUEUE）需要内核队列模块
         set_value('PACKAGE_kmod-nfnetlink-queue', 'y')
 
@@ -54,8 +78,8 @@ def main():
         for name in re.findall(r'^CONFIG_PACKAGE_([^=]+)=y$', source, re.M):
             if name.startswith(('kmod-qca-nss', 'kmod-qca-ssdk', 'kmod-nss-', 'nss-firmware', 'nss-eip-firmware')):
                 set_value('PACKAGE_' + name, None)
-        for name in ('kmod-qca-ppe', 'kmod-qca-edma'):
-            set_value('PACKAGE_' + name, 'y')
+        set_value('PACKAGE_kmod-qca-ppe', 'y')
+        set_value('PACKAGE_kmod-qca-edma', None)
         set_value('PACKAGE_ipq-wifi-jdcloud_re-ss-01', None)
 
     if args.preset in ('cs02', 'cs02-gwrt2'):

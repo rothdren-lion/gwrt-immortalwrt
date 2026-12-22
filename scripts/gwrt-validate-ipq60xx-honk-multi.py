@@ -12,6 +12,8 @@ DEVICES = (
     "jdcloud_re-cs-07",
     "link_nn6000-v2",
     "redmi_ax5-jdcloud",
+    "jdcloud_re-cs-02",
+    "jdcloud_re-cs-02-gwrt2",
 )
 
 REQUIRED_PACKAGES = {
@@ -27,9 +29,39 @@ REQUIRED_PACKAGES = {
     "luci-app-ddns",
     "luci-i18n-ddns-zh-cn",
     "gwrt-agent",
+    "luci-app-usbwan",
+    "luci-app-gusb-cpe",
+    "unzip",
+    "usbutils",
+    "sgdisk",
+    "cfdisk",
     "gwrt-device-defaults",
-    "gwrt-mesh-apmode",
-    "gwrt-mesh-led",
+    "gwrt-eqos",
+    "zte-meshd",
+    "luci-app-zte-mesh",
+    "rpcd-mod-ucode",
+    "ucode-mod-fs",
+    "ucode-mod-ubus",
+    "ucode-mod-uci",
+    "ucode-mod-uloop",
+    # ipq60xx has no hardware DPI (unlike ZTE/RTL9617C); keep OAF/appfilter.
+    "appfilter",
+    "kmod-oaf",
+    "luci-app-oaf",
+    # Android/iPhone USB tethering and common USB network adapters.
+    "kmod-usb-net",
+    "kmod-usb-net-rndis",
+    "kmod-usb-net-cdc-ether",
+    "kmod-usb-net-cdc-eem",
+    "kmod-usb-net-cdc-ncm",
+    "kmod-usb-net-cdc-mbim",
+    "kmod-usb-net-ipheth",
+    "kmod-usb-net-rtl8152",
+    "kmod-usb-net-asix",
+    "kmod-usb-net-asix-ax88179",
+    "kmod-usb-net-aqc111",
+    "kmod-usb-net-smsc95xx",
+    "kmod-usb-net-dm9601-ether",
 }
 
 FORBIDDEN_PACKAGES = {
@@ -56,24 +88,64 @@ FORBIDDEN_PACKAGES = {
     "v2ray-core",
     "v2raya",
     "xray-core",
+    # Feed EQoS conflicts with gwrt-eqos (/etc/config/eqos and init.d/eqos).
+    "luci-app-eqos",
+    "luci-i18n-eqos-zh-cn",
+    # Legacy wifiroam mesh is replaced by ZWRT EasyMesh on ipq60xx.
+    "gwrt-mesh-apmode",
+    "gwrt-mesh-led",
+    "gwrt-wifiroam-v5",
+    "gwrt-wifiroam-v5-art",
+    "wifiroam",
+    "luci-app-wifiroam",
+    "luci-i18n-wifiroam-zh-cn",
 }
 
 PER_DEVICE = {
     "jdcloud_re-ss-01": {
-        "present": {"ipq-wifi-jdcloud_re-ss-01", "kmod-qca-nss-dp", "gwrt-wifiroam-v5"},
-        "absent": set(),
+        "present": {"ipq-wifi-jdcloud_re-ss-01",
+                    "kmod-qca-nss-dp", "kmod-qca-nss-drv",
+                    "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
+                    "kmod-qca-nss-ecm", "kmod-qca-ssdk",
+                    "nss-eip-firmware", "nss-firmware", "nss-firmware-ipq60xx"},
+        "absent": {"kmod-qca-ppe", "kmod-nss-wifi-drv"},
     },
     "jdcloud_re-cs-07": {
-        "present": {"kmod-qca-ppe", "kmod-qca-edma"},
-        "absent": {"wpad-openssl", "kmod-ath11k-ahb", "kmod-qca-nss-dp"},
+        "present": {"kmod-qca-ppe"},
+        "absent": {"wpad-openssl", "kmod-ath11k-ahb", "kmod-qca-nss-dp",
+                   "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx"},
     },
     "link_nn6000-v2": {
-        "present": {"ipq-wifi-link_nn6000", "kmod-qca-ppe", "kmod-qca-edma"},
-        "absent": {"kmod-qca-nss-dp"},
+        "present": {"ipq-wifi-link_nn6000", "kmod-qca-ppe"},
+        "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
+                   "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
+                   "kmod-qca-nss-ecm", "kmod-qca-ssdk", "kmod-nss-wifi-drv",
+                   "nss-firmware", "nss-firmware-ipq60xx"},
     },
     "redmi_ax5-jdcloud": {
-        "present": {"ipq-wifi-redmi_ax5-jdcloud", "kmod-qca-nss-dp"},
-        "absent": set(),
+        "present": {"ipq-wifi-redmi_ax5-jdcloud", "kmod-qca-ppe"},
+        "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
+                   "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
+                   "kmod-qca-nss-ecm", "kmod-qca-ssdk", "kmod-nss-wifi-drv",
+                   "nss-firmware", "nss-firmware-ipq60xx"},
+    },
+    "jdcloud_re-cs-02": {
+        "present": {"ipq-wifi-jdcloud_re-cs-02", "kmod-qca-ppe",
+                    "kmod-ath11k-pci", "ath11k-firmware-ipq6018-ddwrt",
+                    "ath11k-firmware-qcn9074-ddwrt", "luci-app-athena-led"},
+        "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
+                   "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
+                   "kmod-qca-nss-ecm", "kmod-qca-ssdk", "kmod-nss-wifi-drv",
+                   "nss-firmware", "nss-firmware-ipq60xx"},
+    },
+    "jdcloud_re-cs-02-gwrt2": {
+        "present": {"ipq-wifi-jdcloud_re-cs-02", "kmod-qca-ppe",
+                    "kmod-ath11k-pci", "ath11k-firmware-ipq6018-ddwrt",
+                    "ath11k-firmware-qcn9074-ddwrt", "luci-app-athena-led"},
+        "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
+                   "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
+                   "kmod-qca-nss-ecm", "kmod-qca-ssdk", "kmod-nss-wifi-drv",
+                   "nss-firmware", "nss-firmware-ipq60xx"},
     },
 }
 
@@ -112,16 +184,24 @@ def validate_config(path: Path) -> None:
         if packages.get(name) == "y":
             fail(f"proxy package must not be enabled: {name}")
 
-    # =m builds PPE/EDMA without installing them on the NSS devices; CS-07 and
-    # NN6000 pull them in through their per-device package lists.
-    for name in ("kmod-qca-ppe", "kmod-qca-edma"):
-        if packages.get(name) not in ("y", "m"):
-            fail(f"PPE/EDMA package is not enabled: {name}")
+    for name in ("kmod-wireguard", "wireguard-tools", "luci-proto-wireguard"):
+        if packages.get(name) != "m":
+            fail(f"WireGuard must be build-only (=m): {name}")
+
+    # =m builds PPE/EDMA without installing it on every rootfs; CS-07, NN6000
+    # and the other native devices pull the combined kmod-qca-ppe package.
+    if packages.get("kmod-qca-ppe") not in ("y", "m"):
+        fail("PPE/EDMA package is not enabled: kmod-qca-ppe")
+    if "CONFIG_ATH11K_NSS_WIFI=y" in config:
+        fail("ATH11K_NSS_WIFI must stay disabled on the stable branch")
+    if packages.get("kmod-nss-wifi-drv") == "y":
+        fail("kmod-nss-wifi-drv must not be enabled on the stable branch")
     for name, value in packages.items():
-        if value == "y" and name.startswith(
-            ("kmod-qca-nss", "kmod-qca-ssdk", "kmod-nss-", "nss-firmware", "nss-eip-firmware")
+        if value == "y" and (
+            name.startswith(("kmod-qca-nss", "kmod-qca-ssdk"))
+            or name in ("nss-eip-firmware",)
         ):
-            fail(f"NSS/SSDK must be device-scoped, but is global: {name}")
+            fail(f"old wired NSS/SSDK package must be device-scoped: {name}")
 
     for device in DEVICES:
         rules = PER_DEVICE[device]
@@ -130,9 +210,14 @@ def validate_config(path: Path) -> None:
         if not match:
             fail(f"missing per-device package list for {device}")
         selected = set(match.group(1).strip().strip('"').split())
+        if not {"sgdisk", "cfdisk"} <= selected:
+            fail(f"{device} is missing eMMC tools: sgdisk/cfdisk")
         missing = rules["present"] - selected
         if missing:
             fail(f"{device} is missing device packages: {sorted(missing)}")
+        unexpected = rules["absent"] & selected
+        if unexpected:
+            fail(f"{device} has forbidden device packages: {sorted(unexpected)}")
 
     print(f"Config OK: {len(DEVICES)} IPQ60xx devices, Honk/EasyTier/DDNS, PPE scoping ({path})")
 

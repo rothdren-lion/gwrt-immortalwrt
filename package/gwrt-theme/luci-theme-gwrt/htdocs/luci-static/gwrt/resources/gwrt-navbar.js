@@ -125,6 +125,7 @@
         setItem('gwrtNavbarHealth', '未知', 'unknown', '路由状态探针暂时不可用');
         setItem('gwrtNavbarDns', '未知', 'unknown', 'DNS 状态暂时不可用');
         setItem('gwrtNavbarExternal', '未知', 'unknown', '对外网络状态暂时不可用');
+        setItem('gwrtNavbarPublicIp4', '—', 'unknown', 'WAN IPv4 暂时不可用');
         setItem('gwrtNavbarProcesses', '—', 'unknown', '进程状态暂时不可用');
         var missing = byId('gwrtNavbarTopProcess');
         if (missing) missing.textContent = '';
@@ -134,10 +135,22 @@
       if (data.uptime !== null && isFinite(Number(data.uptime))) { uptimeBase = { seconds: Number(data.uptime), at: Date.now() }; renderUptime(); }
       var dns = data.dns || {};
       var external = data.external || {};
+      var wanIpv4 = String(data.wan_ipv4 || '').trim();
+      var wanScope = String(data.wan_ipv4_scope || 'unknown');
       var dnsOk = typeof dns.ok === 'boolean' ? dns.ok : null;
       var externalOk = typeof external.ok === 'boolean' ? external.ok : null;
       setItem('gwrtNavbarDns', dnsOk === true ? '正常' : (dnsOk === false ? '故障' : '未知'), dnsOk === true ? 'ok' : (dnsOk === false ? 'bad' : 'unknown'), dnsOk === true ? '本机 DNS 查询正常' : (dnsOk === false ? '本机 DNS 查询失败' : '本机 DNS 状态未知'));
       setItem('gwrtNavbarExternal', externalOk === true ? '通' : (externalOk === false ? '断' : '未知'), externalOk === true ? 'ok' : (externalOk === false ? 'bad' : 'unknown'), externalOk === true ? '对外网络可达（' + String(external.method || '探针') + '）' : (externalOk === false ? '对外网络探测失败' : '对外网络状态未知'));
+      var publicIpv4 = String(data.public_ipv4 || '').trim();
+      if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(publicIpv4)) {
+        setItem('gwrtNavbarPublicIp4', publicIpv4, 'ok', '出口公网 IPv4：' + publicIpv4 + (data.public_ipv4_source === 'external' ? ' · 外网探测' : ' · WAN 地址'));
+      } else if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(wanIpv4)) {
+        var ipState = wanScope === 'reserved' ? 'unknown' : 'warn';
+        var ipLabel = wanScope === 'reserved' ? '保留 IPv4' : '内网 IPv4';
+        setItem('gwrtNavbarPublicIp4', '暂无公网', ipState, ipLabel + '：' + wanIpv4 + '，未获取到公网出口地址');
+      } else {
+        setItem('gwrtNavbarPublicIp4', '未获取', 'unknown', 'WAN 没有可用 IPv4 地址');
+      }
 
       var processes = Number(data.process_count);
       var top = Array.isArray(data.top_processes) && data.top_processes.length ? data.top_processes[0] : null;
@@ -194,6 +207,38 @@
     window.gwrtRenderTrafficPeriods=renderTraffic;
     try{renderTraffic(JSON.parse(localStorage.getItem('gwrt_wan_traffic_v2')||'null'));}catch(e){}
 
+    function renderAgentWarning(data) {
+      var auth = data && data.agent && data.agent.auth;
+      var existing = byId('gwrtAgentAuthBanner');
+      if (auth !== 'rejected') {
+        if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+        return;
+      }
+      var host = document.querySelector('#maincontent .container') || byId('maincontent');
+      if (!host) return;
+      if (!existing) {
+        existing = document.createElement('div');
+        existing.id = 'gwrtAgentAuthBanner';
+        existing.className = 'alert-message warning';
+        existing.style.cssText = 'margin:10px 0;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;';
+        var text = document.createElement('span');
+        text.id = 'gwrtAgentAuthBannerText';
+        var link = document.createElement('a');
+        link.href = '/cgi-bin/luci/admin/system/gwrt-agent';
+        link.textContent = '查看重新绑定引导';
+        existing.appendChild(text);
+        existing.appendChild(link);
+        host.insertBefore(existing, host.firstChild);
+      }
+      var target = byId('gwrtAgentAuthBannerText');
+      if (target) {
+        var retry = Number(data.agent.retry_in) || 0;
+        target.textContent = 'GWRT 云端绑定已失效，需要重新绑定' +
+          (data.agent.reason ? '（' + data.agent.reason + '）' : '') +
+          (retry > 0 ? '；自动重试约 ' + retry + ' 秒后' : '') + '。';
+      }
+    }
+
     function poll() {
       if (stopped || busy || document.hidden) return;
       busy = true;
@@ -208,6 +253,7 @@
       }).catch(function(){return null;});
       Promise.all([statusResult, devicesResult, trafficResult]).then(function (results) {
         renderStatus(results[0]);
+        renderAgentWarning(results[0].ok ? results[0].data : null);
         renderDevices(results[1]);
         renderTraffic(results[2]);
       }).then(function () {

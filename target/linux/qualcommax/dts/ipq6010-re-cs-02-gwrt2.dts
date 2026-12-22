@@ -10,3 +10,14 @@
 	model = "JDCloud RE-CS-02 GWRT2";
 	compatible = "jdcloud,re-cs-02-gwrt2", "jdcloud,re-cs-02", "qcom,ipq6018";
 };
+
+/* GWRT2 swaps the labels of the 2.5G LAN1 and 1G WAN jacks, not the PHY
+ * bindings: switch port 5 keeps the QCA8081 on uniphy1 and port 1 stays on
+ * uniphy0 (GCC cannot parent port 1's RCG to uniphy1). */
+&swport1 {
+	label = "wan";
+};
+
+&swport5 {
+	label = "lan1";
+};

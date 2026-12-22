@@ -4,7 +4,9 @@
 Devices: SS-01, CS-07, Link NN6000 v2 and Redmi AX5 JDCloud.
 The application selection starts from the deployed SS-01 seed, removes every
 other proxy engine and enables the same Honk/EasyTier stack used by the
-dedicated SS-01 build.
+dedicated SS-01 build.  The legacy wifiroam mesh is replaced by ZWRT EasyMesh
+(zte-meshd + luci-app-zte-mesh), matching the AN7581 build; OAF/appfilter are
+kept because ipq60xx has no hardware DPI.
 """
 
 from pathlib import Path
@@ -20,6 +22,8 @@ DEVICES = (
     "jdcloud_re-cs-07",
     "link_nn6000-v2",
     "redmi_ax5-jdcloud",
+    "jdcloud_re-cs-02",
+    "jdcloud_re-cs-02-gwrt2",
 )
 
 PROXY_NAMES = {
@@ -70,13 +74,10 @@ PROXY_NAMES = {
     "xray-plugin",
 }
 
-# NSS owns the switch/EDMA path on SS-01 and AX5. CS-07 and NN6000 use the
-# in-tree IPQ6018 PPE/EDMA DSA path, so the NSS/SSDK modules stay out of their
-# images (the CS-07 image definition also negates the subtarget defaults).
-# kmod-nss-wifi-drv is intentionally absent: this base tree does not carry the
-# canon qca_edma/qca_ppe exports that its nss_core.c needs (that coupled stack
-# lives only on cs02-ppe-only-261202), so SS-01/AX5 run native ath11k here.
-NSS_PACKAGES = (
+# SS-01 keeps the hardware-validated legacy NSS/SSDK wired stack + host
+# ath11k.  The other IPQ60xx models use native PPE/EDMA for wired ports;
+# unvalidated NSS Wi-Fi offload (nss-wifi-drv) stays disabled everywhere.
+LEGACY_NSS_PACKAGES = (
     "kmod-qca-nss-dp",
     "kmod-qca-nss-drv",
     "kmod-qca-nss-drv-bridge-mgr",
@@ -90,32 +91,145 @@ NSS_PACKAGES = (
 
 PER_DEVICE_PACKAGES = {
     "jdcloud_re-ss-01": (
-        *NSS_PACKAGES,
+        *LEGACY_NSS_PACKAGES,
         "ipq-wifi-jdcloud_re-ss-01",
-        "gwrt-wifiroam-v5",
     ),
     "jdcloud_re-cs-07": (
+        "-kmod-qca-nss-dp",
         "-kmod-qca-nss-ecm",
         "-kmod-qca-nss-drv",
         "-kmod-qca-nss-drv-bridge-mgr",
+        "-kmod-qca-nss-drv-vlan-mgr",
+        "-kmod-qca-ssdk",
+        "-kmod-nss-wifi-drv",
+        "-nss-firmware",
+        "-nss-firmware-ipq60xx",
         "kmod-qca-ppe",
-        "kmod-qca-edma",
+    ),
+    "jdcloud_re-cs-02": (
+        "-kmod-qca-nss-dp",
+        "-kmod-qca-nss-ecm",
+        "-kmod-qca-nss-drv",
+        "-kmod-qca-nss-drv-bridge-mgr",
+        "-kmod-qca-nss-drv-vlan-mgr",
+        "-kmod-qca-ssdk",
+        "-gecoosac",
+        "-luci-app-gecoosac",
+        "-luci-i18n-gecoosac-zh-cn",
+        "ipq-wifi-jdcloud_re-cs-02",
+        "ath11k-firmware-ipq6018-ddwrt",
+        "ath11k-firmware-qcn9074-ddwrt",
+        "kmod-ath11k-pci",
+        "luci-app-athena-led",
+        "kmod-qca-ppe",
+    ),
+    "jdcloud_re-cs-02-gwrt2": (
+        "-kmod-qca-nss-dp",
+        "-kmod-qca-nss-ecm",
+        "-kmod-qca-nss-drv",
+        "-kmod-qca-nss-drv-bridge-mgr",
+        "-kmod-qca-nss-drv-vlan-mgr",
+        "-kmod-qca-ssdk",
+        "-gecoosac",
+        "-luci-app-gecoosac",
+        "-luci-i18n-gecoosac-zh-cn",
+        "ipq-wifi-jdcloud_re-cs-02",
+        "ath11k-firmware-ipq6018-ddwrt",
+        "ath11k-firmware-qcn9074-ddwrt",
+        "kmod-ath11k-pci",
+        "luci-app-athena-led",
+        "kmod-qca-ppe",
     ),
     "link_nn6000-v2": (
+        "-kmod-qca-nss-dp",
         "-kmod-qca-nss-ecm",
         "-kmod-qca-nss-drv",
         "-kmod-qca-nss-drv-bridge-mgr",
+        "-kmod-qca-nss-drv-vlan-mgr",
+        "-kmod-qca-ssdk",
         "ipq-wifi-link_nn6000",
         "kmod-fs-f2fs",
         "f2fs-tools",
         "kmod-qca-ppe",
-        "kmod-qca-edma",
     ),
     "redmi_ax5-jdcloud": (
-        *NSS_PACKAGES,
+        "-kmod-qca-nss-dp",
+        "-kmod-qca-nss-ecm",
+        "-kmod-qca-nss-drv",
+        "-kmod-qca-nss-drv-bridge-mgr",
+        "-kmod-qca-nss-drv-vlan-mgr",
+        "-kmod-qca-ssdk",
         "ipq-wifi-redmi_ax5-jdcloud",
+        "kmod-qca-ppe",
     ),
 }
+
+ZTE_MESH_PACKAGES = (
+    "zte-meshd",
+    "luci-app-zte-mesh",
+    "rpcd-mod-ucode",
+    "ucode-mod-fs",
+    "ucode-mod-ubus",
+    "ucode-mod-uci",
+    "ucode-mod-uloop",
+)
+
+# AN7581 uses ZWRT EasyMesh as the only mesh implementation.  The same applies
+# to the ipq6000 series; never ship the old wifiroam stack on these images.
+WIFIROAM_LEGACY_PACKAGES = (
+    "gwrt-mesh-apmode",
+    "gwrt-mesh-led",
+    "gwrt-wifiroam-v5",
+    "gwrt-wifiroam-v5-art",
+    "wifiroam",
+    "luci-app-wifiroam",
+    "luci-i18n-wifiroam-zh-cn",
+)
+
+# The feed luci-app-eqos installs /etc/config/eqos and /etc/init.d/eqos too;
+# it conflicts with GWRT's own gwrt-eqos package (used by the theme panel).
+EQOS_CONFLICT_PACKAGES = (
+    "luci-app-eqos",
+    "luci-i18n-eqos-zh-cn",
+)
+
+USBWAN_PACKAGES = (
+    "luci-app-usbwan",
+    "luci-app-gusb-cpe",
+)
+
+BASE_EXTRA_PACKAGES = (
+    "unzip",
+)
+
+# All IPQ60xx models in this build are eMMC boards; keep partitioning tools
+# explicit in the per-device package lists as well as the seed config.
+EMMC_TOOLS_PACKAGES = (
+    "sgdisk",
+    "cfdisk",
+)
+
+# All selected models expose USB3; lsusb/usb-devices from usbutils are part of
+# the USB tethering diagnostics alongside luci-app-usbwan / luci-app-gusb-cpe.
+USB_TOOL_PACKAGES = (
+    "usbutils",
+)
+
+USB_NET_PACKAGES = (
+    "kmod-usb-net",
+    "kmod-usb-net-rndis",
+    "kmod-usb-net-cdc-ether",
+    "kmod-usb-net-cdc-eem",
+    "kmod-usb-net-cdc-ncm",
+    "kmod-usb-net-cdc-mbim",
+    "kmod-usb-net-ipheth",
+    "kmod-usb-net-rtl8152",
+    "kmod-usb-net-asix",
+    "kmod-usb-net-asix-ax88179",
+    "kmod-usb-net-aqc111",
+    "kmod-usb-net-smsc95xx",
+    "kmod-usb-net-dm9601-ether",
+)
 
 DDNS_PACKAGES = (
     "ddns-scripts",
@@ -224,6 +338,20 @@ def main() -> int:
     ):
         source = set_value(source, name, "y")
 
+    # Android USB tethering (RNDIS) / Apple iPhone (ipheth) and common USB NICs.
+    for name in USB_NET_PACKAGES:
+        source = set_value(source, "PACKAGE_" + name, "y")
+
+    # LuCI USB tethering / USB NIC as an extra WAN (UCI backup + rollback),
+    # gusb-cpe phone status/reference UI, lsusb diagnostics, and unzip for
+    # local decompression.
+    for name in (*USBWAN_PACKAGES, *BASE_EXTRA_PACKAGES, *USB_TOOL_PACKAGES):
+        source = set_value(source, "PACKAGE_" + name, "y")
+
+    # eMMC partitioning tools (all selected models use eMMC rootfs/overlay).
+    for name in EMMC_TOOLS_PACKAGES:
+        source = set_value(source, "PACKAGE_" + name, "y")
+
     if no_btf:
         for name in ("KERNEL_DEBUG_INFO", "KERNEL_DEBUG_INFO_BTF", "KERNEL_DEBUG_INFO_BTF_MODULES"):
             source = set_value(source, name, None)
@@ -231,6 +359,14 @@ def main() -> int:
 
     # DDNS: classic LuCI dynamic DNS with the common Chinese/global providers.
     for name in DDNS_PACKAGES:
+        source = set_value(source, "PACKAGE_" + name, "y")
+
+    # ZWRT EasyMesh replaces wifiroam (AN7581 line).  OAF/appfilter stay enabled.
+    for name in WIFIROAM_LEGACY_PACKAGES:
+        source = set_value(source, "PACKAGE_" + name, None)
+    for name in EQOS_CONFLICT_PACKAGES:
+        source = set_value(source, "PACKAGE_" + name, None)
+    for name in ZTE_MESH_PACKAGES:
         source = set_value(source, "PACKAGE_" + name, "y")
 
     # Multi-profile build: one rootfs per device, four device images.
@@ -252,23 +388,34 @@ def main() -> int:
     # Drop the SS-01-only default board file from the global selection; each
     # wireless device gets its own ipq-wifi package through DEVICE_PACKAGES.
     # =m builds the package without installing it into every rootfs.
-    source = set_value(source, "PACKAGE_ipq-wifi-jdcloud_re-ss-01", "m")
-    source = set_value(source, "PACKAGE_gwrt-wifiroam-v5", "m")
-
-    # NSS/SSDK modules are selected per device; CS-07 and NN6000 use PPE/EDMA.
-    for name in re.findall(r"^CONFIG_PACKAGE_([^=]+)=y$", source, re.M):
-        if name == "kmod-nss-wifi-drv":
-            # Needs canon qca_edma/qca_ppe exports that this base tree lacks.
-            source = set_value(source, "PACKAGE_" + name, None)
-        elif name.startswith(
-            ("kmod-qca-nss", "kmod-qca-ssdk", "kmod-nss-", "nss-firmware", "nss-eip-firmware")
-        ):
+    for wifi_board in ("ipq-wifi-jdcloud_re-ss-01", "ipq-wifi-link_nn6000",
+                       "ipq-wifi-redmi_ax5-jdcloud", "ipq-wifi-jdcloud_re-cs-02",
+                       "ath11k-firmware-ipq6018-ddwrt", "ath11k-firmware-qcn9074-ddwrt",
+                       "kmod-ath11k-pci", "athena-led", "luci-app-athena-led"):
+        source = set_value(source, "PACKAGE_" + wifi_board, "m")
+    if "jdcloud_re-ss-01" not in devices:
+        for name in ("gecoosac", "luci-app-gecoosac", "luci-i18n-gecoosac-zh-cn"):
             source = set_value(source, "PACKAGE_" + name, "m")
-    for name in ("kmod-qca-ppe", "kmod-qca-edma"):
+
+    # SS-01 keeps the hardware-validated legacy wired NSS/SSDK stack with host
+    # ath11k.  Other devices keep the native PPE/EDMA wired driver; NSS Wi-Fi
+    # offload stays disabled until it is validated on hardware.
+    for name in LEGACY_NSS_PACKAGES:
         source = set_value(source, "PACKAGE_" + name, "m")
+    source = set_value(source, "PACKAGE_kmod-qca-ppe", "m")
+    source = set_value(source, "PACKAGE_kmod-nss-wifi-drv", None)
+    source = drop_value(source, "PACKAGE_kmod-qca-edma")
+    source = set_value(source, "ATH11K_NSS_WIFI", None)
+    source = set_value(source, "ATH11K_NSS_SUPPORT", None)
+    source = set_value(source, "ATH11K_NSS_MESH_SUPPORT", None)
+    source = set_value(source, "NSS_FIRMWARE_VERSION_11_4", "y")
+    for name in ("NSS_FIRMWARE_VERSION_12_5", "NSS_FIRMWARE_VERSION_12_2",
+                 "NSS_FIRMWARE_VERSION_12_1"):
+        source = set_value(source, name, None)
+    source = set_value(source, "NSS_WIFI_DEBUG", None)
 
     for device, packages in PER_DEVICE_PACKAGES.items():
-        value = " ".join(packages)
+        value = " ".join((*EMMC_TOOLS_PACKAGES, *packages))
         source = set_value(
             source,
             f"TARGET_DEVICE_PACKAGES_qualcommax_ipq60xx_DEVICE_{device}",
@@ -281,6 +428,12 @@ def main() -> int:
     source = set_value(source, "TARGET_PREINIT_BROADCAST", '"192.168.3.255"')
     source = set_value(source, "OVERRIDE_PKGS", '""')
     source = set_value(source, "CS02_KERNEL_SIZE", '"12288k"')
+
+    # WireGuard 只编包不入固件（=m，含 tools/proto），不装进默认 rootfs。
+    for name in ("kmod-wireguard", "wireguard-tools", "luci-proto-wireguard"):
+        source = set_value(source, "PACKAGE_" + name, "m")
+    # EQoS 按设备限速/连接数限制后端（主题依赖，显式选中便于校验）。
+    source = set_value(source, "PACKAGE_gwrt-eqos", "y")
 
     (ROOT / ".config").write_text(source)
     print(
