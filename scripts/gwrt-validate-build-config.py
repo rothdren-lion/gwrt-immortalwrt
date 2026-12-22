@@ -51,7 +51,8 @@ def requirements(device):
         required |= ss01_apps | {'daed', 'sgdisk'}
         forbidden |= {'luci-app-homeproxy', 'luci-i18n-homeproxy-zh-cn'}
         if args.preset != 'ss01':
-            required |= {'kmod-qca-edma', 'kmod-qca-ppe'}
+            # qca_edma.ko is shipped by kmod-qca-ppe; there is no separate EDMA package.
+            required |= {'kmod-qca-ppe'}
             forbidden |= {'kmod-qca-nss-dp', 'kmod-qca-nss-drv', 'kmod-qca-nss-ecm',
                           'kmod-qca-nss-drv-bridge-mgr', 'kmod-qca-ssdk'}
     if values.get('EMMC_SUPPORT') == 'y' and 'gwrt-device-defaults' in packages:
