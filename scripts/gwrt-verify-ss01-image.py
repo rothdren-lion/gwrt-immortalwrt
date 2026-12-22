@@ -144,45 +144,62 @@ def main():
         manifests = list(args.target.glob('*.manifest'))
         require(re.search(r'/qca-nss-dp\.ko(?:\s|$|\.)', listing), 'missing dataplane module')
         require(re.search(r'/qca-ssdk\.ko(?:\s|$|\.)', listing), 'missing SSDK module')
-        # SS-01 must keep the GWRT mesh stack; the NSS-only seed regression shipped
-        # only gwrt-agent and silently dropped pairing / AP mode / first-boot defaults.
+        # IPQ60xx uses ZWRT EasyMesh instead of the legacy wifiroam overlay.
+        # Check the files installed by zte-meshd and luci-app-zte-mesh, including
+        # the ath11k backend used by SS-01; offline wifiroam APKs must stay absent.
         mesh_files = {
             'etc/uci-defaults/95_gwrt-wifi-defaults': 'first-boot wireless defaults',
-            'etc/uci-defaults/96_gwrt-preset-apk': 'offline mesh installer',
-            'etc/uci-defaults/97_gwrt-wifiroam-defaults': 'wifiroam defaults',
             'usr/libexec/gwrt-ss01-firstboot': 'SS-01 deferred first-boot worker',
-            'etc/init.d/gwrt-wifiroam-autopair': 'wifiroam autopair service',
-            'usr/libexec/gwrt-wifiroam-autopair': 'wifiroam autopair daemon',
-            'usr/share/gwrt/wifiroam/wifiroamd.uc': 'wifiroam daemon',
-            'usr/libexec/gwrt-mesh-apmode': 'mesh AP-mode helper',
-            'usr/libexec/gwrt-mesh-led': 'mesh LED helper',
-            'usr/libexec/gwrt-mesh-pair': 'mesh pairing helper',
+            'etc/config/zte_mesh': 'EasyMesh configuration',
+            'etc/uci-defaults/96_zte-mesh-defaults': 'EasyMesh migration defaults',
+            'etc/uci-defaults/99-zte-meshd-sync': 'EasyMesh synchronization defaults',
+            'etc/init.d/zte-meshd': 'EasyMesh service',
+            'usr/sbin/zte-meshd': 'EasyMesh daemon',
+            'usr/libexec/zte-mesh/zte-mesh-survey.uc': 'EasyMesh survey helper',
+            'usr/libexec/zte-mesh/zte-mesh-transport': 'EasyMesh transport',
+            'usr/libexec/zte-mesh/zte-mesh-upgrade': 'EasyMesh upgrade helper',
+            'usr/share/zte-mesh/backends/ath11k.uc': 'EasyMesh ath11k backend',
+            'usr/share/zte-mesh/protocols/registry.uc': 'EasyMesh protocol registry',
+            'usr/share/zte-mesh/protocols/l2_generic.uc': 'EasyMesh L2 protocol',
+            'etc/hotplug.d/button/10-zte-mesh-wps': 'EasyMesh WPS button hook',
+            'etc/rc.wps/10-zte-mesh': 'EasyMesh WPS dispatcher',
+            'usr/share/rpcd/ucode/luci.zte_mesh': 'EasyMesh LuCI RPC backend',
+            'usr/share/luci/menu.d/luci-app-zte-mesh.json': 'EasyMesh LuCI menu',
+            'usr/share/rpcd/acl.d/luci-app-zte-mesh.json': 'EasyMesh LuCI ACL',
+            'www/luci-static/resources/view/zte-mesh/overview.js': 'EasyMesh LuCI page',
         }
         for installed, label in mesh_files.items():
             require(re.search(r'/' + re.escape(installed) + r'\s*$', listing, re.M),
                     'missing ' + label + ': ' + installed)
-        for prefix in ('wifiroam-', 'luci-app-wifiroam-', 'luci-i18n-wifiroam-'):
-            require(re.search(r'/usr/share/gwrt/apk/' + prefix + r'[^/\s]*\.apk\s*$', listing, re.M),
-                    'missing offline mesh APK: ' + prefix)
+        for installed in ('etc/uci-defaults/96_gwrt-preset-apk',
+                          'etc/uci-defaults/97_gwrt-wifiroam-defaults',
+                          'usr/libexec/gwrt-wifiroam-autopair',
+                          'usr/share/gwrt/wifiroam/wifiroamd.uc',
+                          'usr/libexec/gwrt-mesh-apmode',
+                          'usr/libexec/gwrt-mesh-led'):
+            require(not re.search(r'/' + re.escape(installed) + r'\s*$', listing, re.M),
+                    'legacy wifiroam/mesh file is still packaged: ' + installed)
         # Assert the packaged scripts match the sources tested before the build.
         firstboot_sources = {
             'etc/uci-defaults/95_gwrt-wifi-defaults': 'package/gwrt-device-defaults/files/95_gwrt-wifi-defaults',
-            'etc/uci-defaults/96_gwrt-preset-apk': 'package/gwrt-device-defaults/files/96_gwrt-preset-apk',
-            'etc/uci-defaults/97_gwrt-wifiroam-defaults': 'package/gwrt-device-defaults/files/97_gwrt-wifiroam-defaults',
             'usr/libexec/gwrt-ssid-name': 'package/gwrt-device-defaults/files/gwrt-ssid-name',
             'usr/libexec/gwrt-ss01-firstboot': 'package/gwrt-device-defaults/files/gwrt-ss01-firstboot',
-            'usr/libexec/gwrt-wifiroam-autopair': 'package/gwrt-device-defaults/files/gwrt-wifiroam-autopair',
             'etc/hotplug.d/ieee80211/10-wifi-detect': 'package/network/config/wifi-scripts/files/etc/hotplug.d/ieee80211/10-wifi-detect',
             'etc/hotplug.d/ieee80211/30-gwrt-ssid-name': 'gwrt-theme-V3/theme/luci-theme-gwrt/root/etc/hotplug.d/ieee80211/30-gwrt-ssid-name',
             'etc/init.d/gwrt-caldata': 'target/linux/qualcommax/ipq60xx/base-files/etc/init.d/gwrt-caldata',
-            'usr/share/gwrt/wifiroam/wifiroamd.uc': 'package/gwrt-device-defaults/files/wifiroam/wifiroamd.uc',
+            'etc/uci-defaults/96_zte-mesh-defaults': 'package/zte-meshd/files/96_zte-mesh-defaults',
+            'etc/uci-defaults/99-zte-meshd-sync': 'package/zte-meshd/files/99-zte-meshd-sync',
+            'etc/init.d/zte-meshd': 'package/zte-meshd/files/zte-meshd.init',
+            'usr/sbin/zte-meshd': 'package/zte-meshd/files/zte-meshd.uc',
+            'usr/libexec/zte-mesh/zte-mesh-survey.uc': 'package/zte-meshd/files/zte-mesh-survey.uc',
+            'usr/share/zte-mesh/backends/ath11k.uc': 'package/zte-meshd/files/backends/ath11k.uc',
+            'usr/share/zte-mesh/protocols/registry.uc': 'package/zte-meshd/files/protocols/registry.uc',
+            'usr/share/zte-mesh/protocols/l2_generic.uc': 'package/zte-meshd/files/protocols/l2_generic.uc',
+            'usr/share/rpcd/ucode/luci.zte_mesh': 'package/luci-app-zte-mesh/root/usr/share/rpcd/ucode/luci.zte_mesh',
         }
         for installed, source in firstboot_sources.items():
             require(read_file(installed) == (ROOT / source).read_bytes(),
                     'packaged first-boot script differs: ' + installed)
-        for section in ('gwrt-mesh-apmode', 'gwrt-mesh-led'):
-            require(re.search(r'/etc/init\.d/' + section + r'\s*$', listing, re.M),
-                    'missing mesh init: ' + section)
         manifest_text = '\n'.join(p.read_text() for p in manifests)
         runtime_version = b'daed-4d6a433_wing-dc50308_core-5db27a0-gwrt-runtime1'
         require(read_file('usr/share/daed/gwrt-runtime-version').strip() == runtime_version,
@@ -200,13 +217,18 @@ def main():
                 'HomeProxy must be replaced by daed')
         require(not re.search(r'/etc/init\.d/homeproxy\s*$', listing, re.M), 'HomeProxy init script is still packaged')
         print('PASS SS-01 daed runtime1, HomeProxy replacement and sgdisk')
-        for package in ('gwrt-agent', 'gwrt-device-defaults', 'gwrt-mesh-apmode', 'gwrt-mesh-led'):
+        for package in ('gwrt-agent', 'gwrt-device-defaults', 'zte-meshd', 'luci-app-zte-mesh'):
             require(re.search(r'^' + package + r'\s+-\s+', manifest_text, re.M),
-                    'missing mesh package in manifest: ' + package)
-        print('PASS SS-01 packaged mesh stack and first-boot defaults')
-        require(any(re.search(r'^luci-theme-gwrt\s+-\s+1\.0-r117\s*$', p.read_text(), re.M)
-                    for p in manifests), 'wrong theme package release')
-        print('PASS SS-01 packaged theme r117 and Ethernet modules')
+                    'missing EasyMesh package in manifest: ' + package)
+        print('PASS SS-01 packaged ZWRT EasyMesh stack and first-boot defaults')
+        theme_makefile = (ROOT / 'package/gwrt-theme/luci-theme-gwrt/Makefile').read_text()
+        theme_version = re.search(r'^PKG_VERSION:=(.+)$', theme_makefile, re.M).group(1).strip()
+        theme_release = re.search(r'^PKG_RELEASE:=(.+)$', theme_makefile, re.M).group(1).strip()
+        expected_theme = theme_version + '-r' + theme_release
+        require(any(re.search(r'^luci-theme-gwrt\s+-\s+' + re.escape(expected_theme) + r'\s*$',
+                              p.read_text(), re.M) for p in manifests),
+                'wrong theme package release; expected ' + expected_theme)
+        print('PASS SS-01 packaged theme ' + expected_theme + ' and Ethernet modules')
 
 
 if __name__ == '__main__':

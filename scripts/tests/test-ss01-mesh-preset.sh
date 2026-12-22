@@ -1,7 +1,6 @@
 #!/bin/sh
-# SS-01 must ship the GWRT mesh stack. The 261112-01 NSS seed silently dropped
-# gwrt-device-defaults / gwrt-mesh-apmode / gwrt-mesh-led, leaving gwrt-agent
-# pointing at wifiroam and AP-mode helpers that were not in the image.
+# SS-01 must ship ZWRT EasyMesh. The legacy wifiroam/GWRT mesh helpers were
+# replaced on IPQ60xx, so the seed must select the new daemon and LuCI app.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -16,9 +15,13 @@ fail() {
 
 [ -f "$seed" ] || fail "missing SS-01 CI seed: $seed"
 
-for package in gwrt-device-defaults gwrt-mesh-apmode gwrt-mesh-led gwrt-agent; do
+for package in gwrt-device-defaults gwrt-agent zte-meshd luci-app-zte-mesh; do
 	grep -qx "CONFIG_PACKAGE_${package}=y" "$seed" ||
 		fail "SS-01 seed must enable $package"
+done
+for package in gwrt-mesh-apmode gwrt-mesh-led; do
+	grep -qx "# CONFIG_PACKAGE_${package} is not set" "$seed" ||
+		fail "SS-01 seed must disable legacy $package"
 done
 
 # uci-defaults.sh provides no ucidef_set_wireless_channel; calling it aborts

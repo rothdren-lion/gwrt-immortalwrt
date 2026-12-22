@@ -50,6 +50,15 @@ def main():
     set_value('PACKAGE_luci-app-eqos', None)
     set_value('PACKAGE_luci-i18n-eqos-zh-cn', None)
 
+    # ZWRT EasyMesh replaces wifiroam and the legacy GWRT mesh helpers.
+    for name in ('zte-meshd', 'luci-app-zte-mesh', 'rpcd-mod-ucode',
+                 'ucode-mod-fs', 'ucode-mod-ubus', 'ucode-mod-uci', 'ucode-mod-uloop'):
+        set_value('PACKAGE_' + name, 'y')
+    for name in ('gwrt-mesh-apmode', 'gwrt-mesh-led', 'gwrt-wifiroam-v5',
+                 'gwrt-wifiroam-v5-art', 'wifiroam', 'luci-app-wifiroam',
+                 'luci-i18n-wifiroam-zh-cn'):
+        set_value('PACKAGE_' + name, None)
+
     # WireGuard 仅编包（=m，含 tools/proto），不安装进固件；EQoS 显式选中。
     for name in ('kmod-wireguard', 'wireguard-tools', 'luci-proto-wireguard'):
         set_value('PACKAGE_' + name, 'm')

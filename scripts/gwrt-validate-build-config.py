@@ -48,8 +48,11 @@ ss01_apps = {name for name in re.findall(r'^CONFIG_PACKAGE_([^=]+)=y$', baseline
 def requirements(device):
     required, forbidden = set(), set()
     if args.preset in jdc_presets:
-        required |= ss01_apps | {'daed', 'sgdisk'}
-        forbidden |= {'luci-app-homeproxy', 'luci-i18n-homeproxy-zh-cn'}
+        required |= ss01_apps | {'daed', 'sgdisk', 'zte-meshd', 'luci-app-zte-mesh'}
+        forbidden |= {'luci-app-homeproxy', 'luci-i18n-homeproxy-zh-cn',
+                      'gwrt-mesh-apmode', 'gwrt-mesh-led', 'gwrt-wifiroam-v5',
+                      'gwrt-wifiroam-v5-art', 'wifiroam', 'luci-app-wifiroam',
+                      'luci-i18n-wifiroam-zh-cn'}
         if args.preset != 'ss01':
             # qca_edma.ko is shipped by kmod-qca-ppe; there is no separate EDMA package.
             required |= {'kmod-qca-ppe'}
@@ -67,8 +70,8 @@ def requirements(device):
     elif device == 'jdcloud_re-ss-01':
         required |= ahb | {'ath11k-firmware-ipq6018-ddwrt', 'ipq-wifi-jdcloud_re-ss-01',
                            'kmod-qca-nss-dp', 'kmod-qca-ssdk',
-                           'gwrt-device-defaults', 'gwrt-mesh-apmode', 'gwrt-mesh-led',
-                           'gwrt-agent', 'daed', 'luci-app-daed', 'luci-i18n-daed-zh-cn'}
+                           'gwrt-device-defaults', 'gwrt-agent', 'daed',
+                           'luci-app-daed', 'luci-i18n-daed-zh-cn'}
         forbidden |= pci | {'ipq-wifi-jdcloud_re-cs-02', 'luci-app-athena-led',
                             'luci-app-homeproxy', 'luci-i18n-homeproxy-zh-cn'}
     elif device in ('jdcloud_re-cs-06', 'xiaomi_be6500'):
