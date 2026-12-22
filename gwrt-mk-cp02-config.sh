@@ -67,17 +67,17 @@ CONFIG_PACKAGE_luci-app-wol=y
 CONFIG_PACKAGE_luci-i18n-wol-zh-cn=y
 # --- EQoS（自家 gwrt-eqos + tc-full；feeds 的 luci-app-eqos 要 tc，两者互斥不共存）---
 CONFIG_PACKAGE_gwrt-eqos=y
-# --- Windows/Office 激活（KMS）---
-CONFIG_PACKAGE_vlmcsd=y
-CONFIG_PACKAGE_luci-app-vlmcsd=y
-CONFIG_PACKAGE_luci-i18n-vlmcsd-zh-cn=y
+# --- 16M 镜像不携带 KMS 激活服务与 LuCI 页面 ---
+# CONFIG_PACKAGE_vlmcsd is not set
+# CONFIG_PACKAGE_luci-app-vlmcsd is not set
+# CONFIG_PACKAGE_luci-i18n-vlmcsd-zh-cn is not set
 # --- 常用工具 ---
 CONFIG_PACKAGE_htop=y
 CONFIG_PACKAGE_nano=y
 CONFIG_PACKAGE_usbutils=y
 CONFIG_PACKAGE_lsblk=y
 CONFIG_PACKAGE_blkid=y
-CONFIG_PACKAGE_fdisk=y
+CONFIG_PACKAGE_fdisk=m
 # --- easytier：只留界面，核心自理 ---
 CONFIG_PACKAGE_luci-app-easytier=y
 CONFIG_PACKAGE_luci-i18n-easytier-zh-cn=y
