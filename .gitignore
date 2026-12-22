@@ -41,3 +41,6 @@ git-src
 .config.bak-*
 scripts/__pycache__/
 **/__pycache__/
+
+# 服务端目录不得进入公开固件仓库
+/gwrt-control/
