@@ -281,6 +281,9 @@ jobs:
             python3 scripts/gwrt-select-models.py .config "$GWRT_MODELS"
           fi
           make defconfig
+          case "${{ inputs.device }}" in
+            an758x|an7583) sh scripts/gwrt-an758x-postdefconfig.sh .config ;;
+          esac
           # 一个预设只允许一个 SoC 序列（多 board = make world 串台）
           sh gwrt-check-target.sh .config "${{ inputs.device }}"
           python3 scripts/gwrt-validate-build-config.py .config "${{ inputs.device }}" --models "$GWRT_MODELS"

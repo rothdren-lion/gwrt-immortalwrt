@@ -1,6 +1,6 @@
 --- a/drivers/net/ethernet/airoha/airoha_eth.h
 +++ b/drivers/net/ethernet/airoha/airoha_eth.h
-@@ -729,6 +729,7 @@ struct airoha_ppe {
+@@ -739,6 +739,7 @@
  	dma_addr_t foe_stats_dma;
  
  	struct dentry *debugfs_dir;
@@ -10,7 +10,7 @@
  struct airoha_eth_soc_data {
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -39,12 +39,17 @@ static const struct rhashtable_params ai
+@@ -167,12 +167,17 @@
  	.automatic_shrinking = true,
  };
  
@@ -29,7 +29,7 @@
  		return -EOPNOTSUPP;
  
  	return PPE_STATS_NUM_ENTRIES;
-@@ -931,6 +936,9 @@ static int airoha_ppe_foe_commit_entry(s
+@@ -1111,6 +1116,9 @@
  	struct airoha_npu *npu;
  	int err = 0;
  
@@ -39,7 +39,7 @@
  	memcpy(&hwe->d, &e->d, sizeof(*hwe) - sizeof(hwe->ib1));
  	wmb();
  
-@@ -941,17 +949,12 @@ static int airoha_ppe_foe_commit_entry(s
+@@ -1121,17 +1129,12 @@
  	rcu_read_lock();
  
  	npu = rcu_dereference(eth->npu);
@@ -59,7 +59,7 @@
  	rcu_read_unlock();
  
  	return err;
-@@ -1629,6 +1630,248 @@ static int airoha_ppe_flush_sram_entries
+@@ -1821,6 +1824,248 @@
  	return 0;
  }
  
@@ -308,7 +308,7 @@
  static struct airoha_npu *airoha_ppe_npu_get(struct airoha_eth *eth)
  {
  	struct airoha_npu *npu = airoha_npu_get(eth->dev);
-@@ -1666,10 +1909,20 @@ static int airoha_ppe_wait_for_npu_init(
+@@ -1858,10 +2103,20 @@
  
  static int airoha_ppe_offload_setup(struct airoha_eth *eth)
  {
@@ -330,7 +330,7 @@
  	if (IS_ERR(npu))
  		return PTR_ERR(npu);
  
-@@ -1693,6 +1946,7 @@ static int airoha_ppe_offload_setup(stru
+@@ -1885,6 +2140,7 @@
  	airoha_ppe_hw_init(ppe);
  	airoha_ppe_foe_flow_stats_reset(ppe, npu);
  
@@ -338,7 +338,7 @@
  	rcu_assign_pointer(eth->npu, npu);
  	synchronize_rcu();
  
-@@ -1719,7 +1973,7 @@ int airoha_ppe_setup_tc_block_cb(struct
+@@ -1911,7 +2167,7 @@
  
  	mutex_lock(&flow_offload_mutex);
  
@@ -347,7 +347,7 @@
  		err = airoha_ppe_offload_setup(eth);
  	if (!err)
  		err = airoha_ppe_flow_offload_cmd(eth, type_data);
-@@ -1954,16 +2208,27 @@ error_flow_table_destroy:
+@@ -2146,16 +2402,27 @@
  
  void airoha_ppe_deinit(struct airoha_eth *eth)
  {
@@ -356,19 +356,19 @@
 +	bool was_initialized;
  
  	mutex_lock(&flow_offload_mutex);
- 
++
 +	spin_lock_bh(&ppe_lock);
 +	was_initialized = ppe->hw_initialized;
 +	WRITE_ONCE(ppe->hw_initialized, false);
 +	spin_unlock_bh(&ppe_lock);
-+
+ 
  	npu = rcu_replace_pointer(eth->npu, NULL,
  				  lockdep_is_held(&flow_offload_mutex));
--	if (npu) {
 +	if (was_initialized || npu)
- 		synchronize_rcu();
++		synchronize_rcu();
 +
-+	if (npu) {
+ 	if (npu) {
+-		synchronize_rcu();
  		npu->ops.ppe_deinit(npu);
  		airoha_npu_put(npu);
 +	} else if (was_initialized && airoha_ppe_use_cpu_init(eth)) {
@@ -378,18 +378,18 @@
  	mutex_unlock(&flow_offload_mutex);
 --- a/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
-@@ -197,6 +197,8 @@ static int airoha_ppe_debugfs_config_sho
+@@ -216,6 +216,8 @@
  	 */
  	seq_printf(m, "npu_attached: %u\n",
  		   !!rcu_access_pointer(eth->npu));
 +	seq_printf(m, "ppe_initialized: %u\n",
 +		   READ_ONCE(ppe->hw_initialized));
- 	seq_printf(m, "gdm2_fwd_cfg: %08x\n",
- 		   airoha_fe_rr(eth, REG_GDM_FWD_CFG(AIROHA_GDM2_IDX)));
- 	seq_printf(m, "fe_wan_port: %08x\n",
+ 	seq_printf(m, "flow_stats_enabled: %u\n",
+ 		   IS_ENABLED(CONFIG_NET_AIROHA_FLOW_STATS) &&
+ 		   !airoha_is_7581(eth) && !airoha_is_7583(eth) &&
 --- a/drivers/net/ethernet/airoha/airoha_regs.h
 +++ b/drivers/net/ethernet/airoha/airoha_regs.h
-@@ -257,15 +257,21 @@
+@@ -260,15 +260,21 @@
  
  #define REG_PPE_GLO_CFG(_n)			(((_n) ? PPE2_BASE : PPE1_BASE) + 0x200)
  #define PPE_GLO_CFG_BUSY_MASK			BIT(31)
@@ -411,7 +411,7 @@
  #define PPE_FLOW_CFG_IP6_HASH_GRE_KEY_MASK	BIT(20)
  #define PPE_FLOW_CFG_IP4_HASH_GRE_KEY_MASK	BIT(19)
  #define PPE_FLOW_CFG_IP4_HASH_FLOW_LABEL_MASK	BIT(18)
-@@ -283,8 +289,15 @@
+@@ -286,8 +292,15 @@
  #define REG_PPE_IP_PROTO_CHK(_n)		(((_n) ? PPE2_BASE : PPE1_BASE) + 0x208)
  #define PPE_IP_PROTO_CHK_IPV4_MASK		GENMASK(31, 16)
  #define PPE_IP_PROTO_CHK_IPV6_MASK		GENMASK(15, 0)
@@ -427,7 +427,7 @@
  #define PPE_SRAM_TB_NUM_ENTRY_MASK		GENMASK(26, 24)
  #define PPE_TB_CFG_KEEPALIVE_MASK		GENMASK(13, 12)
  #define PPE_TB_CFG_AGE_TCP_FIN_MASK		BIT(11)
-@@ -292,6 +305,12 @@
+@@ -295,6 +308,12 @@
  #define PPE_TB_CFG_AGE_TCP_MASK			BIT(9)
  #define PPE_TB_CFG_AGE_UNBIND_MASK		BIT(8)
  #define PPE_TB_CFG_AGE_NON_L4_MASK		BIT(7)
@@ -440,24 +440,24 @@
  #define PPE_TB_CFG_AGE_PREBIND_MASK		BIT(6)
  #define PPE_TB_CFG_SEARCH_MISS_MASK		GENMASK(5, 4)
  #define PPE_TB_ENTRY_SIZE_MASK			BIT(3)
-@@ -311,6 +330,8 @@
+@@ -313,6 +332,8 @@
+ #define REG_PPE_BIND_LIMIT1(_n)			(((_n) ? PPE2_BASE : PPE1_BASE) + 0x230)
  #define PPE_BIND_LIMIT1_NON_L4_MASK		GENMASK(23, 16)
  #define PPE_BIND_LIMIT1_FULL_MASK		GENMASK(13, 0)
- 
-+#define REG_PPE_KEEPALIVE(_n)			(((_n) ? PPE2_BASE : PPE1_BASE) + 0x234)
 +
++#define REG_PPE_KEEPALIVE(_n)			(((_n) ? PPE2_BASE : PPE1_BASE) + 0x234)
+ 
  #define REG_PPE_BND_AGE0(_n)			(((_n) ? PPE2_BASE : PPE1_BASE) + 0x23c)
  #define PPE_BIND_AGE0_DELTA_NON_L4		GENMASK(30, 16)
- #define PPE_BIND_AGE0_DELTA_UDP			GENMASK(14, 0)
-@@ -340,6 +361,11 @@
+@@ -342,6 +363,11 @@
+ #define PPE_SRAM_HASH1_EN_MASK			BIT(8)
  #define PPE_SRAM_HASH0_MODE_MASK		GENMASK(7, 4)
  #define PPE_SRAM_TABLE_EN_MASK			BIT(0)
- 
++
 +#define REG_PPE_TPID_CFG(_n)			(((_n) ? PPE2_BASE : PPE1_BASE) + 0x288)
 +#define PPE_TPID_CFG_DEFAULT			0x001d077f
 +#define REG_PPE_TPID_EN(_n)			(((_n) ? PPE2_BASE : PPE1_BASE) + 0x28c)
 +#define REG_PPE_TPID_VAL(_n, _m)		(((_n) ? PPE2_BASE : PPE1_BASE) + 0x2d0 + ((_m) << 2))
-+
+ 
  #define REG_PPE_MTU_BASE(_n)			(((_n) ? PPE2_BASE : PPE1_BASE) + 0x304)
  #define REG_PPE_MTU(_m, _n)			(REG_PPE_MTU_BASE(_m) + (((_n) / 2) << 2))
- #define FP_EGRESS_MTU_MASK(_n)			GENMASK(13 + (((_n) % 2) << 4), ((_n) % 2) << 4)

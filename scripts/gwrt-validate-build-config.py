@@ -36,6 +36,15 @@ if args.preset in {'an758x', 'an7583', 'mt7981', 'mt7986', 'tyfza1'} \
 def fail(message):
     errors.append(message)
 
+# Frame Engine / PLL monitoring needs /dev/mem + busybox devmem. The hidden
+# BUSYBOX_DEFAULT symbol (and sometimes KERNEL_DEVMEM) is reset by the final
+# `make defconfig`; gwrt-an758x-postdefconfig.sh re-applies them right after it.
+if args.preset in ('an758x', 'an7583'):
+    for option in ('KERNEL_DEVMEM', 'BUSYBOX_DEFAULT_DEVMEM'):
+        if values.get(option) != 'y':
+            fail('CONFIG_' + option + '=y is required for ' + args.preset
+                 + ' (run scripts/gwrt-an758x-postdefconfig.sh after make defconfig)')
+
 def check_packages(packages, required, forbidden, label):
     missing = set(required) - packages
     extra = set(forbidden) & packages

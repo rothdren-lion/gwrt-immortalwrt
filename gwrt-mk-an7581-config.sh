@@ -384,14 +384,9 @@ done
 
 # devmem 是 NPU/PPE Frame Engine 监控的数据源；fragment 合入后可能被 defconfig
 # 重置，落盘前再确认一次，确保下次构建带 busybox devmem + /dev/mem。
-for sym in CONFIG_KERNEL_DEVMEM CONFIG_BUSYBOX_DEFAULT_DEVMEM; do
-	if ! grep -q "^${sym}=y$" "$TOP/.config"; then
-		sed -i "s|^# ${sym} is not set$|${sym}=y|" "$TOP/.config"
-		grep -q "^${sym}=y$" "$TOP/.config" || echo "${sym}=y" >>"$TOP/.config"
-	fi
-done
-grep -q '^CONFIG_KERNEL_DEVMEM=y$' "$TOP/.config" || { echo 'missing CONFIG_KERNEL_DEVMEM' >&2; exit 1; }
-grep -q '^CONFIG_BUSYBOX_DEFAULT_DEVMEM=y$' "$TOP/.config" || { echo 'missing CONFIG_BUSYBOX_DEFAULT_DEVMEM' >&2; exit 1; }
+# 注意 workflow 在脚本之后还会再跑一次 make defconfig（select-models 后），
+# 因此 .github/workflows/gwrt-build.yml 也会在最终 defconfig 后调用同一脚本。
+sh "$TOP/scripts/gwrt-an758x-postdefconfig.sh" "$TOP/.config"
 
 if [ "$OUT" != ".config" ] && [ "$OUT" != "$TOP/.config" ]; then
 	cp "$TOP/.config" "$OUT"

@@ -1,0 +1,22 @@
+From: FTTR maintainers
+Subject: [PATCH] net: airoha: expose effective PPE flow stats capability in debugfs
+
+The FOE table exports zero-valued packet and byte fields even when
+flow statistics are disabled, and the CPU-direct AN7581 path (and
+unsupported AN7583) never uses NPU counters even if the Kconfig option
+is enabled. Report the effective capability so userspace can distinguish
+those placeholders from measured zeroes.
+
+--- a/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
+@@ -216,6 +216,10 @@
+ 	 */
+ 	seq_printf(m, "npu_attached: %u\n",
+ 		   !!rcu_access_pointer(eth->npu));
++	seq_printf(m, "flow_stats_enabled: %u\n",
++		   IS_ENABLED(CONFIG_NET_AIROHA_FLOW_STATS) &&
++		   !airoha_is_7581(eth) && !airoha_is_7583(eth) &&
++		   !!rcu_access_pointer(eth->npu));
+ 	seq_printf(m, "gdm2_fwd_cfg: %08x\n",
+ 		   airoha_fe_rr(eth, REG_GDM_FWD_CFG(AIROHA_GDM2_IDX)));
+ 	seq_printf(m, "fe_wan_port: %08x\n",

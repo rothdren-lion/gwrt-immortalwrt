@@ -15,9 +15,10 @@ theme_v3="$top/gwrt-theme-V3/theme/luci-theme-gwrt/root/usr/libexec/gwrt-accelin
 theme_pkg="$top/package/gwrt-theme/luci-theme-gwrt/root/usr/libexec/gwrt-accelinfo"
 rpcd="$top/package/luci-app-airoha-npu/root/usr/libexec/rpcd/luci.airoha_npu"
 mkcfg="$top/gwrt-mk-an7581-config.sh"
-seedcfg="$top/config.an7581-261022-01"
+seedcfg="$top/configs/config.an7581-261022-01"
+postcfg="$top/scripts/gwrt-an758x-postdefconfig.sh"
 
-for f in "$theme_v3" "$theme_pkg" "$rpcd" "$mkcfg" "$seedcfg"; do
+for f in "$theme_v3" "$theme_pkg" "$rpcd" "$mkcfg" "$postcfg" "$seedcfg"; do
 	[ -f "$f" ] || fail "missing $f"
 done
 
@@ -67,8 +68,10 @@ grep -q 'airoha/an7583_npu_rv32.bin' "$rpcd" || fail "rpcd missing an7583 firmwa
 # 4. devmem 数据源已固化（mk 脚本 + 种子 config）
 grep -q '^CONFIG_KERNEL_DEVMEM=y$' "$seedcfg" || fail "seed config missing CONFIG_KERNEL_DEVMEM=y"
 grep -q '^CONFIG_BUSYBOX_DEFAULT_DEVMEM=y$' "$seedcfg" || fail "seed config missing CONFIG_BUSYBOX_DEFAULT_DEVMEM=y"
-grep -q 'CONFIG_KERNEL_DEVMEM=y' "$mkcfg" || fail "mk-config script missing devmem fixup"
-grep -q 'CONFIG_BUSYBOX_DEFAULT_DEVMEM=y' "$mkcfg" || fail "mk-config script missing busybox devmem fixup"
+grep -q 'gwrt-an758x-postdefconfig.sh' "$mkcfg" || fail "mk-config script does not call postdefconfig helper"
+grep -q 'CONFIG_BUSYBOX_DEFAULT_DEVMEM' "$postcfg" || fail "postdefconfig helper missing busybox devmem fixup"
+grep -q 'gwrt-an758x-postdefconfig.sh' "$top/.github/workflows/gwrt-build.yml" || fail "workflow does not re-apply postdefconfig after final defconfig"
+sh -n "$postcfg" || fail "postdefconfig helper shell syntax"
 
 # 5. bandix-plus 已加入固件（流量监控取样唯一源），且不再出现在 unset 清单
 grep -q '^	luci-i18n-bandix-plus-zh-cn \\$' "$mkcfg" || fail "mk-config missing bandix i18n in add list"
