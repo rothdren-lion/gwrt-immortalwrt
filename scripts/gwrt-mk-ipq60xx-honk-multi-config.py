@@ -92,6 +92,7 @@ LEGACY_NSS_PACKAGES = (
 PER_DEVICE_PACKAGES = {
     "jdcloud_re-ss-01": (
         *LEGACY_NSS_PACKAGES,
+        "ath11k-firmware-ipq6018",
         "ipq-wifi-jdcloud_re-ss-01",
     ),
     "jdcloud_re-cs-07": (
@@ -116,6 +117,7 @@ PER_DEVICE_PACKAGES = {
         "-gecoosac",
         "-luci-app-gecoosac",
         "-luci-i18n-gecoosac-zh-cn",
+        "-ath11k-firmware-ipq6018",
         "ipq-wifi-jdcloud_re-cs-02",
         "ath11k-firmware-ipq6018-ddwrt",
         "ath11k-firmware-qcn9074-ddwrt",
@@ -133,6 +135,7 @@ PER_DEVICE_PACKAGES = {
         "-gecoosac",
         "-luci-app-gecoosac",
         "-luci-i18n-gecoosac-zh-cn",
+        "-ath11k-firmware-ipq6018",
         "ipq-wifi-jdcloud_re-cs-02",
         "ath11k-firmware-ipq6018-ddwrt",
         "ath11k-firmware-qcn9074-ddwrt",
@@ -147,6 +150,7 @@ PER_DEVICE_PACKAGES = {
         "-kmod-qca-nss-drv-bridge-mgr",
         "-kmod-qca-nss-drv-vlan-mgr",
         "-kmod-qca-ssdk",
+        "ath11k-firmware-ipq6018",
         "ipq-wifi-link_nn6000",
         "kmod-fs-f2fs",
         "f2fs-tools",
@@ -159,6 +163,7 @@ PER_DEVICE_PACKAGES = {
         "-kmod-qca-nss-drv-bridge-mgr",
         "-kmod-qca-nss-drv-vlan-mgr",
         "-kmod-qca-ssdk",
+        "ath11k-firmware-ipq6018",
         "ipq-wifi-redmi_ax5-jdcloud",
         "kmod-qca-ppe",
     ),
@@ -390,7 +395,8 @@ def main() -> int:
     # =m builds the package without installing it into every rootfs.
     for wifi_board in ("ipq-wifi-jdcloud_re-ss-01", "ipq-wifi-link_nn6000",
                        "ipq-wifi-redmi_ax5-jdcloud", "ipq-wifi-jdcloud_re-cs-02",
-                       "ath11k-firmware-ipq6018-ddwrt", "ath11k-firmware-qcn9074-ddwrt",
+                       "ath11k-firmware-ipq6018", "ath11k-firmware-ipq6018-ddwrt",
+                       "ath11k-firmware-qcn9074-ddwrt",
                        "kmod-ath11k-pci", "athena-led", "luci-app-athena-led"):
         source = set_value(source, "PACKAGE_" + wifi_board, "m")
     if "jdcloud_re-ss-01" not in devices:

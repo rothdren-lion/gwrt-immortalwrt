@@ -103,7 +103,7 @@ FORBIDDEN_PACKAGES = {
 
 PER_DEVICE = {
     "jdcloud_re-ss-01": {
-        "present": {"ipq-wifi-jdcloud_re-ss-01",
+        "present": {"ipq-wifi-jdcloud_re-ss-01", "ath11k-firmware-ipq6018",
                     "kmod-qca-nss-dp", "kmod-qca-nss-drv",
                     "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
                     "kmod-qca-nss-ecm", "kmod-qca-ssdk",
@@ -116,14 +116,16 @@ PER_DEVICE = {
                    "kmod-nss-wifi-drv", "nss-firmware", "nss-firmware-ipq60xx"},
     },
     "link_nn6000-v2": {
-        "present": {"ipq-wifi-link_nn6000", "kmod-qca-ppe"},
+        "present": {"ipq-wifi-link_nn6000", "kmod-qca-ppe",
+                    "ath11k-firmware-ipq6018"},
         "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
                    "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
                    "kmod-qca-nss-ecm", "kmod-qca-ssdk", "kmod-nss-wifi-drv",
                    "nss-firmware", "nss-firmware-ipq60xx"},
     },
     "redmi_ax5-jdcloud": {
-        "present": {"ipq-wifi-redmi_ax5-jdcloud", "kmod-qca-ppe"},
+        "present": {"ipq-wifi-redmi_ax5-jdcloud", "kmod-qca-ppe",
+                    "ath11k-firmware-ipq6018"},
         "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
                    "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
                    "kmod-qca-nss-ecm", "kmod-qca-ssdk", "kmod-nss-wifi-drv",
@@ -136,7 +138,8 @@ PER_DEVICE = {
         "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
                    "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
                    "kmod-qca-nss-ecm", "kmod-qca-ssdk", "kmod-nss-wifi-drv",
-                   "nss-firmware", "nss-firmware-ipq60xx"},
+                   "nss-firmware", "nss-firmware-ipq60xx",
+                   "ath11k-firmware-ipq6018"},
     },
     "jdcloud_re-cs-02-gwrt2": {
         "present": {"ipq-wifi-jdcloud_re-cs-02", "kmod-qca-ppe",
@@ -145,7 +148,8 @@ PER_DEVICE = {
         "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
                    "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
                    "kmod-qca-nss-ecm", "kmod-qca-ssdk", "kmod-nss-wifi-drv",
-                   "nss-firmware", "nss-firmware-ipq60xx"},
+                   "nss-firmware", "nss-firmware-ipq60xx",
+                   "ath11k-firmware-ipq6018"},
     },
 }
 
