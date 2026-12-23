@@ -161,6 +161,15 @@ start_service() {
 
 	load_ecm
 
+	# SS-01: legacy NSS/ECM acceleration blackholes routed flows on 261223 builds
+	# (NSS accepts create requests but never forwards; ECM flushes after seconds).
+	# Keep ECM hooks but stop IPv4/IPv6 acceleration until the NSS data plane is fixed.
+	if grep -q 'jdcloud,re-ss-01' /sys/firmware/devicetree/base/compatible 2>/dev/null; then
+		write_if_writable /sys/kernel/debug/ecm/front_end_ipv4_stop 1
+		write_if_writable /sys/kernel/debug/ecm/front_end_ipv6_stop 1
+		write_if_writable /sys/kernel/debug/ecm/ecm_db/defunct_all 1
+	fi
+
 	disable_packet_steering
 
 	disable_bridge_filtering
