@@ -92,7 +92,8 @@ LEGACY_NSS_PACKAGES = (
 PER_DEVICE_PACKAGES = {
     "jdcloud_re-ss-01": (
         *LEGACY_NSS_PACKAGES,
-        "ath11k-firmware-ipq6018",
+        "-ath11k-firmware-ipq6018",
+        "ath11k-firmware-ipq6018-ddwrt",
         "ipq-wifi-jdcloud_re-ss-01",
     ),
     "jdcloud_re-cs-07": (
@@ -150,7 +151,8 @@ PER_DEVICE_PACKAGES = {
         "-kmod-qca-nss-drv-bridge-mgr",
         "-kmod-qca-nss-drv-vlan-mgr",
         "-kmod-qca-ssdk",
-        "ath11k-firmware-ipq6018",
+        "-ath11k-firmware-ipq6018",
+        "ath11k-firmware-ipq6018-ddwrt",
         "ipq-wifi-link_nn6000",
         "kmod-fs-f2fs",
         "f2fs-tools",
@@ -163,7 +165,8 @@ PER_DEVICE_PACKAGES = {
         "-kmod-qca-nss-drv-bridge-mgr",
         "-kmod-qca-nss-drv-vlan-mgr",
         "-kmod-qca-ssdk",
-        "ath11k-firmware-ipq6018",
+        "-ath11k-firmware-ipq6018",
+        "ath11k-firmware-ipq6018-ddwrt",
         "ipq-wifi-redmi_ax5-jdcloud",
         "kmod-qca-ppe",
     ),

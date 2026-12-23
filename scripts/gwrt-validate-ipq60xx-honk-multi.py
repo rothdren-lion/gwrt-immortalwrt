@@ -103,12 +103,12 @@ FORBIDDEN_PACKAGES = {
 
 PER_DEVICE = {
     "jdcloud_re-ss-01": {
-        "present": {"ipq-wifi-jdcloud_re-ss-01", "ath11k-firmware-ipq6018",
+        "present": {"ipq-wifi-jdcloud_re-ss-01", "ath11k-firmware-ipq6018-ddwrt",
                     "kmod-qca-nss-dp", "kmod-qca-nss-drv",
                     "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
                     "kmod-qca-nss-ecm", "kmod-qca-ssdk",
                     "nss-eip-firmware", "nss-firmware", "nss-firmware-ipq60xx"},
-        "absent": {"kmod-qca-ppe", "kmod-nss-wifi-drv"},
+        "absent": {"kmod-qca-ppe", "kmod-nss-wifi-drv", "ath11k-firmware-ipq6018"},
     },
     "jdcloud_re-cs-07": {
         "present": {"kmod-qca-ppe"},
@@ -117,19 +117,21 @@ PER_DEVICE = {
     },
     "link_nn6000-v2": {
         "present": {"ipq-wifi-link_nn6000", "kmod-qca-ppe",
-                    "ath11k-firmware-ipq6018"},
+                    "ath11k-firmware-ipq6018-ddwrt"},
         "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
                    "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
                    "kmod-qca-nss-ecm", "kmod-qca-ssdk", "kmod-nss-wifi-drv",
-                   "nss-firmware", "nss-firmware-ipq60xx"},
+                   "nss-firmware", "nss-firmware-ipq60xx",
+                   "ath11k-firmware-ipq6018"},
     },
     "redmi_ax5-jdcloud": {
         "present": {"ipq-wifi-redmi_ax5-jdcloud", "kmod-qca-ppe",
-                    "ath11k-firmware-ipq6018"},
+                    "ath11k-firmware-ipq6018-ddwrt"},
         "absent": {"kmod-qca-nss-dp", "kmod-qca-nss-drv",
                    "kmod-qca-nss-drv-bridge-mgr", "kmod-qca-nss-drv-vlan-mgr",
                    "kmod-qca-nss-ecm", "kmod-qca-ssdk", "kmod-nss-wifi-drv",
-                   "nss-firmware", "nss-firmware-ipq60xx"},
+                   "nss-firmware", "nss-firmware-ipq60xx",
+                   "ath11k-firmware-ipq6018"},
     },
     "jdcloud_re-cs-02": {
         "present": {"ipq-wifi-jdcloud_re-cs-02", "kmod-qca-ppe",
