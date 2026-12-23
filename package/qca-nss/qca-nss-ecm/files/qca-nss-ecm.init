@@ -71,19 +71,24 @@ disable_bridge_filtering() {
 
 set_front_end() {
 	local get_front_end_mode=${1:-0}
+	local register_br_post_routing=${2:-0}
 	local module_conf=/etc/modules.conf
 	[ ! -r "$module_conf" ] && touch "$module_conf"
-	# If "options ecm" exists, modify or append front_end_selection
+	# If "options ecm" exists, modify or append front_end_selection / register_br_post_routing
 	if grep -q "^options ecm" "$module_conf"; then
 		if grep -q "front_end_selection=" "$module_conf"; then
 			sed -i -E "s/(options ecm.*)front_end_selection=[0-9]+/\1front_end_selection=$get_front_end_mode/" "$module_conf"
 		else
-			# Append front_end_selection if missing
 			sed -i -E "s/^(options ecm.*)/\1 front_end_selection=$get_front_end_mode/" "$module_conf"
+		fi
+		if grep -q "register_br_post_routing=" "$module_conf"; then
+			sed -i -E "s/(options ecm.*)register_br_post_routing=[0-9]+/\1register_br_post_routing=$register_br_post_routing/" "$module_conf"
+		else
+			sed -i -E "s/^(options ecm.*)/\1 register_br_post_routing=$register_br_post_routing/" "$module_conf"
 		fi
 	else
 		# Add new "options ecm" line
-		echo "options ecm front_end_selection=$get_front_end_mode" >> "$module_conf"
+		echo "options ecm front_end_selection=$get_front_end_mode register_br_post_routing=$register_br_post_routing" >> "$module_conf"
 	fi
 }
 
@@ -144,6 +149,16 @@ unload_ecm() {
 }
 
 start_service() {
+	# NSS ECM conflicts with kernel flow offload (steals flows / breaks PPE path).
+	local _fo
+	_fo=$(uci -q get firewall.@defaults[0].flow_offloading)
+	if [ "$_fo" != "0" ] || [ "$(uci -q get firewall.@defaults[0].flow_offloading_hw)" != "0" ]; then
+		uci -q set firewall.@defaults[0].flow_offloading=0
+		uci -q set firewall.@defaults[0].flow_offloading_hw=0
+		uci -q commit firewall
+		[ -n "$_fo" ] && fw4 -q reload 2>/dev/null
+	fi
+
 	load_ecm
 
 	disable_packet_steering
