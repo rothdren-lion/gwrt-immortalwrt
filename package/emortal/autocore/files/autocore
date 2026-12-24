@@ -1,0 +1,39 @@
+#!/bin/sh /etc/rc.common
+# Copyright (C) 2017 lean <coolsnowwolf@gmail.com>
+
+START=99
+
+start() {
+	local dev iface flows threads queue driver
+
+	flows="$(uci -q get network.@globals[0].steering_flows)"
+	case "$flows" in
+		''|*[!0-9]*) flows=4096 ;;
+	esac
+	[ "$(uci -q get network.@globals[0].packet_steering)" != 0 ] || flows=0
+	while [ "${flows#0}" != "$flows" ]; do flows="${flows#0}"; done
+	flows="${flows:-0}"
+	threads="$(grep -c '^processor' /proc/cpuinfo)"
+	[ "$threads" -gt 0 ] || return 0
+	# The kernel caps the global RFS table at 2^29 entries.
+	[ "$flows" -le "$(((1 << 29) / threads))" ] || return 1
+	sysctl -w net.core.rps_sock_flow_entries="$((flows * threads))" || return 1
+
+	for dev in /sys/class/net/eth[0-9]*; do
+		[ -d "$dev/device" ] || continue
+		iface="${dev##*/}"
+		for queue in "$dev"/queues/rx-*/rps_flow_cnt; do
+			[ -w "$queue" ] && echo "$flows" > "$queue"
+		done
+
+		ethtool -K "$iface" rx on tx on sg on gso on tso on
+		driver="$(readlink "$dev/device/driver")" || continue
+		[ "${driver##*/}" = igc ] || continue
+		ethtool -g "$iface" | awk '
+			/^RX:/ && !rx { rx = $2 }
+			/^TX:/ && rx && $2 > 0 { print rx, $2; exit }
+		' | while read -r rx tx; do
+			ethtool -G "$iface" rx "$rx" tx "$tx"
+		done
+	done
+} >/dev/null 2>&1

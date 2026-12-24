@@ -1,0 +1,65 @@
+#
+# Copyright (c) 2015 The Linux Foundation. All rights reserved.
+# Copyright (c) 2011-2015 OpenWrt.org
+#
+
+. /lib/functions/uci-defaults.sh
+. /lib/functions/system.sh
+
+ipq53xx_setup_interfaces()
+{
+	local board="$1"
+
+	case "$board" in
+	ubnt,u7-pro-xgs)
+		ucidef_set_interface_lan "lan"
+		;;
+	gl.inet,gl-be6500)
+		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "wan"
+		;;
+	jdcloud,re-cs-08)
+		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 sfp" "wan"
+		;;
+	xiaomi,be3600-pro-wired-p5)
+		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "wan"
+		;;
+	xiaomi,be3600-pro-wired-p8)
+		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4 lan5 lan6 lan7" "wan"
+		;;
+	jdcloud,re-cs-06|\
+	xiaomi,be6500)
+		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3" "wan"
+		;;
+	*)
+		echo "Unsupported hardware. Network interfaces not initialized"
+		;;
+	esac
+}
+
+DEV_PATH_AHB=platform/soc@0/c000000.wifi
+DEV_PATH_PCIE1=soc@0/18000000.pcie/pci0001:00/0001:00:00.0/0001:01:00.0
+DEV_PATH_PCIE2=soc@0/10000000.pcie/pci0002:00/0002:00:00.0/0002:01:00.0
+
+ipq53xx_setup_wlan()
+{
+	local ucidef_wlan_path_only=1
+
+	case "$1" in
+	gl.inet,gl-be6500|\
+	jdcloud,re-cs-06|\
+	xiaomi,be6500)
+		ucidef_add_wlan "$DEV_PATH_AHB" "$DEV_PATH_PCIE1" mlo:int=1
+		;;
+	ubnt,u7-pro-xgs)
+		ucidef_add_wlan "$DEV_PATH_PCIE1" "$DEV_PATH_PCIE2" mlo:int=1
+		;;
+	esac
+}
+
+board_config_update
+board=$(board_name)
+ipq53xx_setup_interfaces $board
+ipq53xx_setup_wlan $board
+board_config_flush
+
+exit 0
