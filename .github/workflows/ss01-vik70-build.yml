@@ -1,4 +1,4 @@
-name: SS-01 vik-owrt 6.18.70 validation
+name: SS-01 vik-owrt 6.18.70 build
 
 on:
   workflow_dispatch:
@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   build:
-    name: SS-01 (VIKINGYFY owrt PPE+NSS+HQoS, Linux 6.18.70)
+    name: SS-01 (VIKINGYFY owrt PPE+NSS, Linux 6.18.70, Honk)
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -58,10 +58,69 @@ jobs:
           done
           command -v llvm-strip
 
+      - name: Fetch locked Honk source and resolve toolchains
+        id: honk_source
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/honk-source"
+          git clone --depth 1 --branch v0.1.0-beta.6 \
+            https://github.com/daeuniverse/honk.git "$RUNNER_TEMP/honk-source"
+          source="$RUNNER_TEMP/honk-source"
+          stable="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)"/\1/p' "$source/rust-toolchain.toml")"
+          ebpf="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)"/\1/p' "$source/crates/honk-ebpf/rust-toolchain.toml")"
+          linker_version="$(sed -n 's/^BPF_LINKER_VERSION=//p' "$source/.github/ci/pins.env")"
+          linker_sha="$(sed -n 's/^BPF_LINKER_SHA256=//p' "$source/.github/ci/pins.env")"
+          test -n "$stable" -a -n "$ebpf" -a -n "$linker_version" -a -n "$linker_sha"
+          {
+            echo "stable=$stable"
+            echo "ebpf=$ebpf"
+            echo "linker_version=$linker_version"
+            echo "linker_sha=$linker_sha"
+            echo "source_commit=$(git -C "$source" rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust stable target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ steps.honk_source.outputs.stable }}
+          target: aarch64-unknown-linux-musl
+
+      - name: Install Rust nightly for Honk eBPF
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ steps.honk_source.outputs.ebpf }}
+          components: rust-src, llvm-tools
+
+      - name: Cache Rust dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: honk-cargo-${{ steps.honk_source.outputs.source_commit }}-aarch64
+          restore-keys: |
+            honk-cargo-
+
+      - name: Install pinned bpf-linker
+        run: |
+          set -euo pipefail
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}/bin"
+          archive="$RUNNER_TEMP/bpf-linker.tar.zst"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/aya-rs/bpf-linker/releases/download/v${{ steps.honk_source.outputs.linker_version }}/bpf-linker-x86_64-unknown-linux-musl.tar.zst"
+          echo "${{ steps.honk_source.outputs.linker_sha }}  $archive" | sha256sum -c -
+          zstd -dc "$archive" | tar -xf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+          bpf-linker --version
+
       - name: Update and install feeds
         run: |
           set -euo pipefail
+          cp feeds.conf.default feeds.conf
           ./scripts/feeds update -a
+          test -f feeds/daeuniverse/honk/Makefile
+          rsync -a --delete --exclude=.git "$RUNNER_TEMP/honk-source/" feeds/daeuniverse/honk/src/
+          mkdir -p feeds/daeuniverse/honk/files
+          cp -a gwrt-overlays/feeds/daeuniverse/honk/files/. feeds/daeuniverse/honk/files/
           ./scripts/feeds install -a
 
       - name: Generate SS-01 config
@@ -75,9 +134,33 @@ jobs:
           CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_jdcloud_re-ss-01=y
           CONFIG_VERSION_DIST="GWRT"
           CONFIG_VERSION_NUMBER="$VERSION"
+          # Remove third-party user-space plugins; keep needed kernel modules.
+          # CONFIG_PACKAGE_luci-app-router-tool is not set
+          # CONFIG_PACKAGE_luci-app-fullconenat-sonic is not set
+          # CONFIG_PACKAGE_fullconenat-sonic is not set
+          # CONFIG_PACKAGE_luci-app-qca-ppe-qos is not set
+          # CONFIG_PACKAGE_qca-ppe-qos is not set
+          # Honk kernel/BPF prerequisites.
+          CONFIG_KERNEL_DEBUG_INFO=y
+          CONFIG_KERNEL_DEBUG_INFO_BTF=y
+          CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES=y
+          # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
+          CONFIG_KERNEL_CGROUP_BPF=y
+          CONFIG_PACKAGE_kmod-sched-core=y
+          CONFIG_PACKAGE_kmod-sched-bpf=y
+          CONFIG_PACKAGE_kmod-veth=y
+          CONFIG_PACKAGE_kmod-nft-core=y
+          CONFIG_PACKAGE_kmod-nft-queue=y
+          CONFIG_PACKAGE_kmod-nfnetlink-queue=y
+          CONFIG_PACKAGE_kmod-nf-conntrack=y
+          # Honk.
+          CONFIG_PACKAGE_honk=y
+          CONFIG_PACKAGE_luci-app-honk=y
+          CONFIG_PACKAGE_luci-lib-daeuniverse=y
+          CONFIG_PACKAGE_vmlinux-btf-builtin=y
           CFG
           make defconfig
-          grep -E '^CONFIG_TARGET_qualcommax|^CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_|^CONFIG_PACKAGE_(kmod-nss-wifi-drv|qca-ppe-qos|luci-app-qca-ppe-qos|ath11k-firmware-ipq6018-ddwrt)=|^CONFIG_KERNEL_QCOM_(EDMA|80211AX_PPE)=' .config || true
+          grep -E '^CONFIG_TARGET_qualcommax|^CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_|^CONFIG_PACKAGE_(kmod-nss-wifi-drv|qca-ppe-qos|luci-app-qca-ppe-qos|luci-app-router-tool|luci-app-fullconenat-sonic|honk|luci-app-honk|vmlinux-btf-builtin|librt|ath11k-firmware-ipq6018-ddwrt)=|^CONFIG_PACKAGE_(luci-app-router-tool|luci-app-fullconenat-sonic|luci-app-qca-ppe-qos|qca-ppe-qos) is not set|^CONFIG_KERNEL_(DEBUG_INFO|DEBUG_INFO_BTF|CGROUP_BPF)=' .config || true
 
       - name: Build firmware
         env:
@@ -99,7 +182,11 @@ jobs:
           target=bin/targets/qualcommax/ipq60xx
           ls -la "$target" | sed -n '1,60p'
           for s in "$target"/sha256sums; do (cd "$target" && sha256sum -c "$(basename "$s")"); done
-          grep -E '^kmod-nss-wifi-drv |^qca-ppe-qos |^luci-app-qca-ppe-qos |^kmod-qca-nss-' "$target"/*.manifest | head -40 || true
+          man=$(ls "$target"/*.manifest | head -1)
+          echo "== manifest checks =="
+          grep -E '^(honk|luci-app-honk|kmod-nss-wifi-drv|ath11k-firmware-ipq6018-ddwrt|qca-ppe-qos|luci-app-qca-ppe-qos|luci-app-router-tool|luci-app-fullconenat-sonic|fullconenat-sonic) ' "$man" || true
+          grep -q '^honk ' "$man"
+          ! grep -Eq '^(qca-ppe-qos|luci-app-qca-ppe-qos|luci-app-router-tool|luci-app-fullconenat-sonic|fullconenat-sonic) ' "$man"
 
       - name: Upload firmware artifact
         if: always()
