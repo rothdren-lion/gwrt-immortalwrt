@@ -91,6 +91,12 @@ jobs:
           toolchain: ${{ steps.honk_source.outputs.ebpf }}
           components: rust-src, llvm-tools
 
+      - name: Ensure Honk Rust target is installed
+        run: |
+          set -euo pipefail
+          rustup target add --toolchain "${{ steps.honk_source.outputs.stable }}" aarch64-unknown-linux-musl
+          rustup target list --installed --toolchain "${{ steps.honk_source.outputs.stable }}"
+
       - name: Cache Rust dependencies
         uses: actions/cache@v4
         with:
@@ -121,6 +127,11 @@ jobs:
           rsync -a --delete --exclude=.git "$RUNNER_TEMP/honk-source/" feeds/daeuniverse/honk/src/
           mkdir -p feeds/daeuniverse/honk/files
           cp -a gwrt-overlays/feeds/daeuniverse/honk/files/. feeds/daeuniverse/honk/files/
+          # V佬 tree's host Rust in staging_dir/host/bin shadows rustup inside
+          # OpenWrt package builds; Honk needs the rustup toolchain with the
+          # aarch64-unknown-linux-musl target. Put rustup's shims first.
+          sed -i '/^set -eu$/a PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"; export PATH' feeds/daeuniverse/honk/build.sh
+          grep -n '^PATH=' feeds/daeuniverse/honk/build.sh
           ./scripts/feeds install -a
 
       - name: Generate SS-01 config
