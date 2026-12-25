@@ -229,8 +229,8 @@ jobs:
           for p in luci-theme-gwrt gwrt-eqos gwrt-wifi-defaults luci-app-gwrt-hosts \
                    gwrt-device-defaults gwrt-emmc-storage \
                    qca-ppe-qos luci-app-qca-ppe-qos fullconenat-sonic luci-app-fullconenat-sonic \
-                   luci-app-router-tool relayd luci-proto-relay libnetfilter-queue \
-                   libnfnetlink libmnl kmod-nfnetlink-queue; do
+                   luci-app-router-tool relayd luci-proto-relay libnetfilter-queue1 \
+                   libnfnetlink0 libmnl0 kmod-nfnetlink-queue iperf3; do
             grep -q "^$p " "$man" || { echo "missing package in manifest: $p"; exit 1; }
           done
           if [ "$NO_BTF" = "true" ]; then
