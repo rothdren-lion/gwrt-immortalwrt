@@ -1,4 +1,4 @@
-name: SS-01 vik-owrt 6.18.70 build
+name: GWRT IPQ60xx vik-owrt 6.18.70 build
 
 on:
   workflow_dispatch:
@@ -6,7 +6,16 @@ on:
       version:
         description: 'Version (YYMMDD-NN)'
         required: false
-        default: '261224-01'
+        default: '261225-01'
+      devices:
+        description: 'Comma-separated ipq60xx devices'
+        required: false
+        default: 'jdcloud_re-ss-01,jdcloud_re-cs-07,link_nn6000-v2'
+      no_btf:
+        description: 'Build without Honk/kernel BTF (6 MiB kernel slot, e.g. AX5)'
+        required: false
+        default: false
+        type: boolean
       release:
         description: 'Publish images to a GitHub Release'
         required: false
@@ -17,12 +26,12 @@ permissions:
   contents: write
 
 concurrency:
-  group: ss01-vik70-${{ inputs.version }}
+  group: ipq60xx-vik70-${{ inputs.version }}-${{ inputs.no_btf }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: SS-01 (VIKINGYFY owrt PPE+NSS, Linux 6.18.70, Honk)
+    name: IPQ60xx (VIKINGYFY owrt PPE+NSS, Linux 6.18.70, Honk, GWRT theme)
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -36,7 +45,7 @@ jobs:
           sudo apt-get clean
           sudo swapoff -a || true
           sudo rm -f /swapfile
-          sudo fallocate -l 4G /swapfile
+          sudo fallocate -l 6G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
           sudo swapon /swapfile
@@ -134,44 +143,55 @@ jobs:
           grep -n '^PATH=' feeds/daeuniverse/honk/build.sh
           ./scripts/feeds install -a
 
-      - name: Generate SS-01 config
+      - name: Generate config
         env:
           VERSION: ${{ inputs.version }}
+          DEVICES: ${{ inputs.devices }}
+          NO_BTF: ${{ inputs.no_btf }}
         run: |
           set -euo pipefail
           cat > .config <<CFG
           CONFIG_TARGET_qualcommax=y
           CONFIG_TARGET_qualcommax_ipq60xx=y
-          CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_jdcloud_re-ss-01=y
-          CONFIG_VERSION_DIST="GWRT"
-          CONFIG_VERSION_NUMBER="$VERSION"
-          # Remove third-party user-space plugins; keep needed kernel modules.
-          # CONFIG_PACKAGE_luci-app-router-tool is not set
-          # CONFIG_PACKAGE_luci-app-fullconenat-sonic is not set
-          # CONFIG_PACKAGE_fullconenat-sonic is not set
-          # CONFIG_PACKAGE_luci-app-qca-ppe-qos is not set
-          # CONFIG_PACKAGE_qca-ppe-qos is not set
-          # Honk kernel/BPF prerequisites.
-          CONFIG_KERNEL_DEBUG_INFO=y
-          CONFIG_KERNEL_DEBUG_INFO_BTF=y
-          CONFIG_KERNEL_DEBUG_INFO_BTF_MODULES=y
-          # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
-          CONFIG_KERNEL_CGROUP_BPF=y
-          CONFIG_PACKAGE_kmod-sched-core=y
-          CONFIG_PACKAGE_kmod-sched-bpf=y
-          CONFIG_PACKAGE_kmod-veth=y
-          CONFIG_PACKAGE_kmod-nft-core=y
-          CONFIG_PACKAGE_kmod-nft-queue=y
-          CONFIG_PACKAGE_kmod-nfnetlink-queue=y
-          CONFIG_PACKAGE_kmod-nf-conntrack=y
-          # Honk.
-          CONFIG_PACKAGE_honk=y
-          CONFIG_PACKAGE_luci-app-honk=y
-          CONFIG_PACKAGE_luci-lib-daeuniverse=y
-          CONFIG_PACKAGE_vmlinux-btf-builtin=y
           CFG
           make defconfig
-          grep -E '^CONFIG_TARGET_qualcommax|^CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_|^CONFIG_PACKAGE_(kmod-nss-wifi-drv|qca-ppe-qos|luci-app-qca-ppe-qos|luci-app-router-tool|luci-app-fullconenat-sonic|honk|luci-app-honk|vmlinux-btf-builtin|librt|ath11k-firmware-ipq6018-ddwrt)=|^CONFIG_PACKAGE_(luci-app-router-tool|luci-app-fullconenat-sonic|luci-app-qca-ppe-qos|qca-ppe-qos) is not set|^CONFIG_KERNEL_(DEBUG_INFO|DEBUG_INFO_BTF|CGROUP_BPF)=' .config || true
+          args=("$VERSION" --devices "$DEVICES")
+          if [ "$NO_BTF" = "true" ]; then args+=(--no-btf); fi
+          python3 scripts/gwrt-mk-ipq60xx-vik-config.py "${args[@]}"
+          make defconfig
+          python3 - <<'PY'
+          import os, re, sys
+          cfg = open('.config').read()
+          devices = [d.strip() for d in os.environ['DEVICES'].split(',') if d.strip()]
+          no_btf = os.environ['NO_BTF'] == 'true'
+          def must(name, value='y'):
+              line = f'CONFIG_{name}={value}'
+              assert re.search('^' + re.escape(line) + '$', cfg, re.M), line
+          def must_unset(name):
+              assert re.search(r'^# CONFIG_' + re.escape(name) + r' is not set$', cfg, re.M), name
+          must('TARGET_MULTI_PROFILE'); must('TARGET_PER_DEVICE_ROOTFS')
+          must_unset('TARGET_ROOTFS_INITRAMFS')
+          for d in devices:
+              must(f'TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_{d}')
+          for p in ('luci-theme-gwrt','gwrt-eqos','gwrt-wifi-defaults','luci-app-gwrt-hosts',
+                    'qca-ppe-qos','luci-app-qca-ppe-qos','luci-i18n-qca-ppe-qos-zh-cn',
+                    'fullconenat-sonic','luci-app-fullconenat-sonic','luci-app-router-tool'):
+              must('PACKAGE_' + p)
+          if no_btf:
+              for p in ('honk','luci-app-honk','luci-lib-daeuniverse','vmlinux-btf-builtin'):
+                  must_unset('PACKAGE_' + p)
+              for k in ('KERNEL_DEBUG_INFO','KERNEL_DEBUG_INFO_BTF','KERNEL_DEBUG_INFO_BTF_MODULES','KERNEL_CGROUP_BPF'):
+                  must_unset(k)
+          else:
+              for p in ('honk','luci-app-honk','luci-lib-daeuniverse','vmlinux-btf-builtin',
+                        'kmod-sched-core','kmod-sched-bpf','kmod-veth','kmod-nft-core',
+                        'kmod-nft-queue','kmod-nfnetlink-queue','kmod-nf-conntrack'):
+                  must('PACKAGE_' + p)
+              for k in ('KERNEL_DEBUG_INFO','KERNEL_DEBUG_INFO_BTF','KERNEL_DEBUG_INFO_BTF_MODULES','KERNEL_CGROUP_BPF'):
+                  must(k)
+          print('config checks passed for', ','.join(devices), 'no_btf=', no_btf)
+          PY
+          grep -E '^CONFIG_TARGET_(MULTI_PROFILE|PER_DEVICE_ROOTFS)|^CONFIG_TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_.*=y|^CONFIG_VERSION_(DIST|NUMBER)|^CONFIG_PACKAGE_(honk|luci-app-honk|luci-theme-gwrt|gwrt-eqos|gwrt-wifi-defaults|luci-app-gwrt-hosts|qca-ppe-qos|luci-app-qca-ppe-qos|luci-app-router-tool|luci-app-fullconenat-sonic|fullconenat-sonic)=' .config
 
       - name: Build firmware
         env:
@@ -179,37 +199,54 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p logs
-          make -j6 download REVISION="$(git rev-parse --short HEAD)" 2>&1 | tee logs/download.log
-          make -j6 REVISION="$(git rev-parse --short HEAD)" \
+          taskset -c 0-5 make -j6 download REVISION="$(git rev-parse --short HEAD)" 2>&1 | tee logs/download.log
+          taskset -c 0-5 make -j6 REVISION="$(git rev-parse --short HEAD)" \
             CONFIG_VERSION_DIST=GWRT \
             CONFIG_VERSION_NUMBER="$VERSION" 2>&1 | tee logs/build.log \
-            || make -j1 V=s REVISION="$(git rev-parse --short HEAD)" \
+            || taskset -c 0-5 make -j1 V=s REVISION="$(git rev-parse --short HEAD)" \
             CONFIG_VERSION_DIST=GWRT \
             CONFIG_VERSION_NUMBER="$VERSION" 2>&1 | tee -a logs/build.log
 
       - name: Verify images
+        env:
+          DEVICES: ${{ inputs.devices }}
+          NO_BTF: ${{ inputs.no_btf }}
         run: |
           set -euo pipefail
           target=bin/targets/qualcommax/ipq60xx
-          ls -la "$target" | sed -n '1,60p'
+          ls -la "$target" | sed -n '1,80p'
           for s in "$target"/sha256sums; do (cd "$target" && sha256sum -c "$(basename "$s")"); done
+          for d in ${DEVICES//,/ }; do
+            for kind in factory sysupgrade; do
+              ls "$target"/*-"$d"-squashfs-"$kind".bin >/dev/null
+            done
+          done
           man=$(ls "$target"/*.manifest | head -1)
-          echo "== manifest checks =="
-          grep -E '^(honk|luci-app-honk|kmod-nss-wifi-drv|ath11k-firmware-ipq6018-ddwrt|qca-ppe-qos|luci-app-qca-ppe-qos|luci-app-router-tool|luci-app-fullconenat-sonic|fullconenat-sonic) ' "$man" || true
-          grep -q '^honk ' "$man"
-          ! grep -Eq '^(qca-ppe-qos|luci-app-qca-ppe-qos|luci-app-router-tool|luci-app-fullconenat-sonic|fullconenat-sonic) ' "$man"
+          echo "== manifest: $man =="
+          for p in luci-theme-gwrt gwrt-eqos gwrt-wifi-defaults luci-app-gwrt-hosts \
+                   qca-ppe-qos luci-app-qca-ppe-qos fullconenat-sonic luci-app-fullconenat-sonic \
+                   luci-app-router-tool; do
+            grep -q "^$p " "$man" || { echo "missing package in manifest: $p"; exit 1; }
+          done
+          if [ "$NO_BTF" = "true" ]; then
+            ! grep -q '^honk ' "$man"
+          else
+            grep -q '^honk ' "$man" || { echo "missing package in manifest: honk"; exit 1; }
+            grep -q '^luci-app-honk ' "$man" || { echo "missing package in manifest: luci-app-honk"; exit 1; }
+          fi
 
       - name: Upload firmware artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ss01-vik70-${{ inputs.version }}
+          name: ipq60xx-vik70-${{ inputs.version }}
           path: |
             bin/targets/qualcommax/ipq60xx/*factory*.bin
             bin/targets/qualcommax/ipq60xx/*sysupgrade*.bin
             bin/targets/qualcommax/ipq60xx/*.manifest
             bin/targets/qualcommax/ipq60xx/sha256sums
             bin/targets/qualcommax/ipq60xx/profiles.json
+            bin/targets/qualcommax/ipq60xx/config.buildinfo
             logs/*
           if-no-files-found: warn
           compression-level: 0
