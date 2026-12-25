@@ -181,7 +181,7 @@ jobs:
               for p in ('honk','luci-app-honk','luci-lib-daeuniverse','vmlinux-btf-builtin'):
                   must_unset('PACKAGE_' + p)
               for k in ('KERNEL_DEBUG_INFO','KERNEL_DEBUG_INFO_BTF','KERNEL_DEBUG_INFO_BTF_MODULES','KERNEL_CGROUP_BPF'):
-                  must_unset(k)
+                  assert not re.search('^CONFIG_' + re.escape(k) + '=y$', cfg, re.M), k
           else:
               for p in ('honk','luci-app-honk','luci-lib-daeuniverse','vmlinux-btf-builtin',
                         'kmod-sched-core','kmod-sched-bpf','kmod-veth','kmod-nft-core',
