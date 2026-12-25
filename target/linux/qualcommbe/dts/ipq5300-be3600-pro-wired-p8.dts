@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
+
+/dts-v1/;
+
+#include "ipq5300-be3600-pro-wired-common.dtsi"
+
+/ {
+	model = "Xiaomi BE3600 Pro Wired (8-Ports)";
+	compatible = "xiaomi,be3600-pro-wired-p8", "qcom,ipq5332";
+};
+
+&mdio {
+	status = "okay";
+
+	rtl837x0: switch@0 {
+		compatible = "realtek,rtl8372n";
+		reg = <0>;
+		realtek,quarantine-before-conduit;
+		dsa,member = <0 0>;
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@8 {
+				reg = <8>;
+				label = "cpu";
+				ethernet = <&ppe_switch0>;
+				phy-mode = "usxgmii";
+
+				fixed-link {
+					speed = <10000>;
+					full-duplex;
+				};
+			};
+
+			port@7 {
+				reg = <7>;
+				label = "lan1";
+				phy-mode = "internal";
+				phy-handle = <&rtl837x0_phy7>;
+
+				leds {
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					led@0 {
+						reg = <0>;
+						led-pin = <21>;
+						color = <LED_COLOR_ID_GREEN>;
+						function = LED_FUNCTION_LAN;
+						function-enumerator = <1>;
+						active-low;
+						linux,default-trigger = "netdev";
+					};
+				};
+			};
+
+			port@6 {
+				reg = <6>;
+				label = "lan2";
+				phy-mode = "internal";
+				phy-handle = <&rtl837x0_phy6>;
+
+				leds {
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					led@0 {
+						reg = <0>;
+						led-pin = <10>;
+						color = <LED_COLOR_ID_GREEN>;
+						function = LED_FUNCTION_LAN;
+						function-enumerator = <2>;
+						active-low;
+						linux,default-trigger = "netdev";
+					};
+				};
+			};
+
+			port@5 {
+				reg = <5>;
+				label = "lan3";
+				phy-mode = "internal";
+				phy-handle = <&rtl837x0_phy5>;
+
+				leds {
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					led@0 {
+						reg = <0>;
+						led-pin = <8>;
+						color = <LED_COLOR_ID_GREEN>;
+						function = LED_FUNCTION_LAN;
+						function-enumerator = <3>;
+						active-low;
+						linux,default-trigger = "netdev";
+					};
+				};
+			};
+
+			port@4 {
+				reg = <4>;
+				label = "lan4";
+				phy-mode = "internal";
+				phy-handle = <&rtl837x0_phy4>;
+
+				leds {
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					led@0 {
+						reg = <0>;
+						led-pin = <4>;
+						color = <LED_COLOR_ID_GREEN>;
+						function = LED_FUNCTION_LAN;
+						function-enumerator = <4>;
+						active-low;
+						linux,default-trigger = "netdev";
+					};
+				};
+			};
+		};
+
+		mdio {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			rtl837x0_phy4: ethernet-phy@4 {
+				compatible = "ethernet-phy-ieee802.3-c45";
+				reg = <4>;
+			};
+
+			rtl837x0_phy5: ethernet-phy@5 {
+				compatible = "ethernet-phy-ieee802.3-c45";
+				reg = <5>;
+			};
+
+			rtl837x0_phy6: ethernet-phy@6 {
+				compatible = "ethernet-phy-ieee802.3-c45";
+				reg = <6>;
+			};
+
+			rtl837x0_phy7: ethernet-phy@7 {
+				compatible = "ethernet-phy-ieee802.3-c45";
+				reg = <7>;
+			};
+		};
+	};
+
+	switch@1d {
+		compatible = "realtek,rtl8372n";
+		reg = <0x1d>;
+		realtek,quarantine-before-conduit;
+		realtek,init-after = <&rtl837x0>;
+		dsa,member = <1 0>;
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@8 {
+				reg = <8>;
+				label = "cpu";
+				ethernet = <&ppe_switch1>;
+				phy-mode = "usxgmii";
+
+				fixed-link {
+					speed = <10000>;
+					full-duplex;
+					pause;
+				};
+			};
+
+			port@7 {
+				reg = <7>;
+				label = "lan5";
+				phy-mode = "internal";
+				phy-handle = <&rtl837x1_phy7>;
+
+				leds {
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					led@0 {
+						reg = <0>;
+						led-pin = <21>;
+						color = <LED_COLOR_ID_GREEN>;
+						function = LED_FUNCTION_LAN;
+						function-enumerator = <5>;
+						active-low;
+						linux,default-trigger = "netdev";
+					};
+				};
+			};
+
+			port@6 {
+				reg = <6>;
+				label = "lan6";
+				phy-mode = "internal";
+				phy-handle = <&rtl837x1_phy6>;
+
+				leds {
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					led@0 {
+						reg = <0>;
+						led-pin = <10>;
+						color = <LED_COLOR_ID_GREEN>;
+						function = LED_FUNCTION_LAN;
+						function-enumerator = <6>;
+						active-low;
+						linux,default-trigger = "netdev";
+					};
+				};
+			};
+
+			port@5 {
+				reg = <5>;
+				label = "lan7";
+				phy-mode = "internal";
+				phy-handle = <&rtl837x1_phy5>;
+
+				leds {
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					led@0 {
+						reg = <0>;
+						led-pin = <8>;
+						color = <LED_COLOR_ID_GREEN>;
+						function = LED_FUNCTION_LAN;
+						function-enumerator = <7>;
+						active-low;
+						linux,default-trigger = "netdev";
+					};
+				};
+			};
+
+			port@4 {
+				reg = <4>;
+				label = "wan";
+				phy-mode = "internal";
+				phy-handle = <&rtl837x1_phy4>;
+
+				leds {
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					led@0 {
+						reg = <0>;
+						led-pin = <4>;
+						color = <LED_COLOR_ID_GREEN>;
+						function = LED_FUNCTION_WAN;
+						function-enumerator = <1>;
+						active-low;
+						linux,default-trigger = "netdev";
+					};
+				};
+			};
+		};
+
+		mdio {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			rtl837x1_phy4: ethernet-phy@4 {
+				compatible = "ethernet-phy-ieee802.3-c45";
+				reg = <4>;
+			};
+
+			rtl837x1_phy5: ethernet-phy@5 {
+				compatible = "ethernet-phy-ieee802.3-c45";
+				reg = <5>;
+			};
+
+			rtl837x1_phy6: ethernet-phy@6 {
+				compatible = "ethernet-phy-ieee802.3-c45";
+				reg = <6>;
+			};
+
+			rtl837x1_phy7: ethernet-phy@7 {
+				compatible = "ethernet-phy-ieee802.3-c45";
+				reg = <7>;
+			};
+		};
+	};
+};
+
+&qcom_ppe {
+	ethernet-ports {
+		ppe_switch0: port@1 {
+			fixed-link {
+				speed = <10000>;
+				full-duplex;
+			};
+		};
+
+		ppe_switch1: port@2 {
+			fixed-link {
+				speed = <10000>;
+				full-duplex;
+				pause;
+			};
+		};
+	};
+};

@@ -1,0 +1,14 @@
+{
+	"admin/services/gwrt_hosts": {
+		"title": "GitHub Hosts",
+		"order": 13,
+		"action": {
+			"type": "view",
+			"path": "gwrt_hosts/main"
+		},
+		"depends": {
+			"acl": [ "luci-app-gwrt-hosts" ],
+			"uci": { "gwrt_hosts": true }
+		}
+	}
+}

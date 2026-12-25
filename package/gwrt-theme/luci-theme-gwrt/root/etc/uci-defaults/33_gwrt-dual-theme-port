@@ -1,0 +1,45 @@
+#!/bin/sh
+# Dual-theme setup: GWRT theme on port 80 (global default), native LuCI
+# theme on ports 81/444. The theme-per-port lookup is done by the patched
+# luci-base runtime via gwrt.theme.port_<port> in /etc/config/gwrt.
+# All listeners are bound to the LAN address (and loopback), never 0.0.0.0.
+
+uci -q get uhttpd.main >/dev/null || exit 0
+
+# Bootstrap remains available only through the dedicated native ports. Do not
+# register it as a selectable global LuCI theme: that could flip port 80 away
+# from GWRT and make the dashboard hard to reach again.
+uci -q delete luci.themes.Bootstrap
+uci -q get gwrt.theme >/dev/null || uci -q set gwrt.theme='theme'
+uci -q set gwrt.theme.port_81='/luci-static/bootstrap'
+uci -q set gwrt.theme.port_444='/luci-static/bootstrap'
+uci -q commit luci
+uci -q commit gwrt
+
+has_listen() {
+	local section="$1" value="$2" entry
+	for entry in $(uci -q get "$section" 2>/dev/null); do
+		[ "$entry" = "$value" ] && return 0
+	done
+	return 1
+}
+
+lan_ip=$(uci -q get network.lan.ipaddr 2>/dev/null | head -n 1)
+lan_ip=${lan_ip%%/*}
+case "$lan_ip" in
+	''|*[!0-9.]*|.*|*.) lan_ip=192.168.1.1 ;;
+esac
+
+for addr in "$lan_ip" "127.0.0.1"; do
+	has_listen 'uhttpd.main.listen_http' "$addr:81" || uci -q add_list uhttpd.main.listen_http="$addr:81"
+	has_listen 'uhttpd.main.listen_https' "$addr:443" || uci -q add_list uhttpd.main.listen_https="$addr:443"
+	has_listen 'uhttpd.main.listen_https' "$addr:444" || uci -q add_list uhttpd.main.listen_https="$addr:444"
+done
+
+uci -q commit uhttpd
+
+# Normalize any pre-existing wildcard/default listeners to LAN + loopback while
+# preserving configured ports.
+[ -x /usr/libexec/gwrt-uhttpd-listen ] && /usr/libexec/gwrt-uhttpd-listen --quiet || true
+
+exit 0

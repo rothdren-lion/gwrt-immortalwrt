@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR BSD-3-Clause)
+
+/* Keep the fixed UserPD host-DDR address at 0x4b500000 as a view into
+ * Q6. M3, CALDB and the group's shared MLO pool are allocated on demand.
+ */
+
+/ {
+	reserved-memory {
+		/* The Q6 WLAN_SRAM window ends at 0x80000000. */
+		wlan_dma: wlan-dma-pool {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x0 0x08000000>;
+			alloc-ranges = <0x0 0x4b240000 0x0 0x34dc0000>;
+		};
+	};
+};
+
+&pcie1 {
+	status = "okay";
+
+	pinctrl-0 = <&pcie1_pins>;
+	pinctrl-names = "default";
+
+	perst-gpios = <&tlmm 47 GPIO_ACTIVE_LOW>;
+	wake-gpios = <&tlmm 48 GPIO_ACTIVE_LOW>;
+
+	pcie@0 {
+		wifi1: wifi@0 {
+			compatible = "pci17cb,1109";
+			reg = <0x00000000 0 0 0 0>;
+			memory-region = <&wlan_dma>;
+			memory-region-names = "wlan-dma";
+			qcom,num-radios = <1>;
+			qcom,ath12k-fw-memory-mode = <1>;
+			qcom,rx-skb-slab;
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+
+					wifi1_wsi_tx: endpoint {
+						remote-endpoint = <&wifi0_wsi_rx>;
+					};
+				};
+
+				port@1 {
+					reg = <1>;
+
+					wifi1_wsi_rx: endpoint {
+						remote-endpoint = <&wifi0_wsi_tx>;
+					};
+				};
+			};
+		};
+	};
+};
+
+&pcie1_phy {
+	status = "okay";
+};
+
+&q6v5_wcss {
+	status = "okay";
+
+	firmware-name = "ath12k/IPQ5332/hw1.0/q6_fw0.mdt";
+	qcom,bootargs_smem = <507>;
+	qcom,bootargs_version = <2>;
+	upd-firmware-names = "ath12k/IPQ5332/hw1.0/q6_fw1.mdt";
+};
+
+&wifi0 {
+	status = "okay";
+
+	firmware-name = "ath12k/IPQ5332/hw1.0/q6_fw1.mdt", "ath12k/IPQ5332/hw1.0/iu_fw.mdt";
+	memory-region = <&q6_region>, <&q6_region>, <&wlan_dma>;
+	memory-region-names = "q6-region", "host-ddr-mem", "wlan-dma";
+	qcom,host-ddr-offset = <0x00c00000>;
+	qcom,rproc = <&q6v5_wcss>;
+	qcom,wsi-controller;
+	qcom,rx-skb-slab;
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+
+			wifi0_wsi_tx: endpoint {
+				remote-endpoint = <&wifi1_wsi_rx>;
+			};
+		};
+
+		port@1 {
+			reg = <1>;
+
+			wifi0_wsi_rx: endpoint {
+				remote-endpoint = <&wifi1_wsi_tx>;
+			};
+		};
+	};
+};
