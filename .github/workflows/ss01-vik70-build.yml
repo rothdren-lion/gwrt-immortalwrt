@@ -178,7 +178,7 @@ jobs:
                     'qca-ppe-qos','luci-app-qca-ppe-qos','luci-i18n-qca-ppe-qos-zh-cn',
                     'fullconenat-sonic','luci-app-fullconenat-sonic','luci-app-router-tool',
                     'relayd','luci-proto-relay','libnetfilter-queue','libnfnetlink',
-                    'libmnl','kmod-nfnetlink-queue'):
+                    'libmnl','kmod-nfnetlink-queue','iperf3'):
               must('PACKAGE_' + p)
           if no_btf:
               for p in ('honk','luci-app-honk','luci-lib-daeuniverse','vmlinux-btf-builtin'):
