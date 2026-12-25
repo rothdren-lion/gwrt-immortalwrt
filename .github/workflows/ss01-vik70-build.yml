@@ -10,7 +10,7 @@ on:
       devices:
         description: 'Comma-separated ipq60xx devices'
         required: false
-        default: 'jdcloud_re-ss-01,jdcloud_re-cs-07,link_nn6000-v2'
+        default: 'jdcloud_re-ss-01,jdcloud_re-cs-07,jdcloud_re-cs-02,jdcloud_re-cs-02-gwrt2,link_nn6000-v2,redmi_ax5-jdcloud'
       no_btf:
         description: 'Build without Honk/kernel BTF (6 MiB kernel slot, e.g. AX5)'
         required: false
@@ -72,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf "$RUNNER_TEMP/honk-source"
-          git clone --depth 1 --branch v0.1.0-beta.6 \
+          git clone --depth 1 --branch v0.1.0-beta.8 \
             https://github.com/daeuniverse/honk.git "$RUNNER_TEMP/honk-source"
           source="$RUNNER_TEMP/honk-source"
           stable="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\([^"]*\)"/\1/p' "$source/rust-toolchain.toml")"
@@ -174,6 +174,7 @@ jobs:
           for d in devices:
               must(f'TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_{d}')
           for p in ('luci-theme-gwrt','gwrt-eqos','gwrt-wifi-defaults','luci-app-gwrt-hosts',
+                    'gwrt-device-defaults','gwrt-emmc-storage',
                     'qca-ppe-qos','luci-app-qca-ppe-qos','luci-i18n-qca-ppe-qos-zh-cn',
                     'fullconenat-sonic','luci-app-fullconenat-sonic','luci-app-router-tool'):
               must('PACKAGE_' + p)
@@ -224,6 +225,7 @@ jobs:
           man=$(ls "$target"/*.manifest | head -1)
           echo "== manifest: $man =="
           for p in luci-theme-gwrt gwrt-eqos gwrt-wifi-defaults luci-app-gwrt-hosts \
+                   gwrt-device-defaults gwrt-emmc-storage \
                    qca-ppe-qos luci-app-qca-ppe-qos fullconenat-sonic luci-app-fullconenat-sonic \
                    luci-app-router-tool; do
             grep -q "^$p " "$man" || { echo "missing package in manifest: $p"; exit 1; }
@@ -232,6 +234,7 @@ jobs:
             ! grep -q '^honk ' "$man"
           else
             grep -q '^honk ' "$man" || { echo "missing package in manifest: honk"; exit 1; }
+            grep -q '^honk - 0\.1\.0_beta8' "$man" || { echo "honk is not beta8"; exit 1; }
             grep -q '^luci-app-honk ' "$man" || { echo "missing package in manifest: luci-app-honk"; exit 1; }
           fi
 
