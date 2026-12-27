@@ -12,7 +12,7 @@ REQUIRED = {
     # radio (ipq5018-jdcloud-ax3000 DTS device)
     'kmod-ath11k', 'ath11k-firmware-ipq5018-qcn6122', 'jdcloud-ax3000-wifi-board',
     # GWRT theme + its hard dependencies
-    'luci-theme-gwrt', 'gwrt-wifi-defaults',
+    'luci-theme-gwrt', 'gwrt-wifi-defaults', 'gwrt-eqos', 'luci-app-gwrt-hosts',
     # requested plugins
     'kmod-tun', 'luci-app-route-tool', 'luci-app-easytier',
     'luci-app-oaf',
@@ -20,7 +20,7 @@ REQUIRED = {
     'appfilter', 'kmod-oaf',
 }
 ALLOWED_LUCI_APPS = {
-    'luci-app-route-tool', 'luci-app-easytier', 'luci-app-oaf',
+    'luci-app-route-tool', 'luci-app-easytier', 'luci-app-oaf', 'luci-app-gwrt-hosts',
     'luci-app-firewall', 'luci-app-package-manager',
 }
 FORBIDDEN_PKGS = {
@@ -28,7 +28,7 @@ FORBIDDEN_PKGS = {
     'gwrt-agent', 'gwrt-device-defaults', 'gwrt-mesh-apmode', 'gwrt-mesh-led',
     'gwrt-tv-adblock', 'luci-app-gwrt-tvadblock', 'gwrt-ssr-plus-luci',
     'gwrt-emmc-storage', 'gwrt-bandix-plus', 'luci-app-bandix-plus',
-    'gwrt-eqos', 'gwrt-athena-led', 'luci-app-athena-led',
+    'gwrt-athena-led', 'luci-app-athena-led',
     'gwrt-wifiroam-v5', 'gwrt-wifiroam-v5-art', 'wifiroam', 'honk', 'luci-app-honk',
     # proxy stacks
     'daed', 'luci-app-daed', 'luci-app-homeproxy', 'luci-i18n-homeproxy-zh-cn',
