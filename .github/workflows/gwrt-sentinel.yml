@@ -7,7 +7,7 @@ on:
     - cron: '0 18 * * *'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   sentinel:
