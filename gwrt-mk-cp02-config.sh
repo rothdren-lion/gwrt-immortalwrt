@@ -8,8 +8,8 @@
 # 目标：ramips/mt7621 DEVICE_jdcloud_re-cp-02（MT7621A + MT7915, 16M SPI NOR
 #       装系统 + 32G eMMC 做数据盘，真上限是 mtd3 firmware 分区 16187392 字节）
 #
-# 定位：GWRT mesh 子 AP（核心需求），小插件顺带。
-#   进镜像(=y)：mesh 全套（含 wifiroam 预置包，开箱即有漫游）+ LuCI中文 +
+# 定位：ZWRT EasyMesh 子 AP（核心需求），小插件顺带。
+#   进镜像(=y)：zte-meshd + LuCI（开箱即有 EasyMesh）+ LuCI中文 +
 #              GWRT 精简主题 + UPnP + IPTV + 常用工具 + easytier 界面
 #   编apk手动装(=m)：fdisk（eMMC 分区用，overlay 空间装）
 #   不编：代理全套（xray/sing-box/geo/chinadns/ssr-UI/homeproxy，16M 放不下
@@ -34,17 +34,28 @@ CONFIG_TARGET_ramips_mt7621=y
 CONFIG_TARGET_ramips_mt7621_DEVICE_jdcloud_re-cp-02=y
 CONFIG_VERSION_NUMBER="$VER"
 CONFIG_VERSION_DIST="GWRT"
-# --- mesh 全套（漫游守护+LuCI 预置包，开箱即用）---
+# --- ZWRT EasyMesh（替代 wifiroam 与旧 GWRT mesh helper）---
 CONFIG_PACKAGE_gwrt-agent=y
 CONFIG_PACKAGE_gwrt-device-defaults=y
-CONFIG_PACKAGE_gwrt-mesh-apmode=y
-CONFIG_PACKAGE_gwrt-mesh-led=y
 CONFIG_PACKAGE_gwrt-tv-adblock=y
-# 新版 wifiroam v5 覆盖层（私有目录，首启由 97 换上）+ DPI 旁路的内核队列模块
-CONFIG_PACKAGE_gwrt-wifiroam-v5=y
-CONFIG_PACKAGE_kmod-nfnetlink-queue=y
-CONFIG_PACKAGE_luci-app-gwrt-tvadblock=y
+CONFIG_PACKAGE_zte-meshd=y
+CONFIG_PACKAGE_luci-app-zte-mesh=y
+CONFIG_PACKAGE_rpcd-mod-ucode=y
+CONFIG_PACKAGE_ucode-mod-fs=y
+CONFIG_PACKAGE_ucode-mod-ubus=y
+CONFIG_PACKAGE_ucode-mod-uci=y
+CONFIG_PACKAGE_ucode-mod-uloop=y
+# 精简主题仍使用 socket；旧 wifiroam 的 NFQUEUE 不再随镜像安装。
 CONFIG_PACKAGE_ucode-mod-socket=y
+# CONFIG_PACKAGE_gwrt-mesh-apmode is not set
+# CONFIG_PACKAGE_gwrt-mesh-led is not set
+# CONFIG_PACKAGE_gwrt-wifiroam-v5 is not set
+# CONFIG_PACKAGE_gwrt-wifiroam-v5-art is not set
+# CONFIG_PACKAGE_wifiroam is not set
+# CONFIG_PACKAGE_luci-app-wifiroam is not set
+# CONFIG_PACKAGE_luci-i18n-wifiroam-zh-cn is not set
+# CONFIG_PACKAGE_kmod-nfnetlink-queue is not set
+CONFIG_PACKAGE_luci-app-gwrt-tvadblock=y
 CONFIG_PACKAGE_uhttpd=y
 CONFIG_PACKAGE_luci=y
 CONFIG_PACKAGE_luci-compat=y

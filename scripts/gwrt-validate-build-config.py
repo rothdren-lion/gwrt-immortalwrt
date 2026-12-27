@@ -47,6 +47,12 @@ ss01_apps = {name for name in re.findall(r'^CONFIG_PACKAGE_([^=]+)=y$', baseline
 
 def requirements(device):
     required, forbidden = set(), set()
+    if args.preset == 'cp02':
+        required |= {'zte-meshd', 'luci-app-zte-mesh', 'rpcd-mod-ucode',
+                     'ucode-mod-fs', 'ucode-mod-ubus', 'ucode-mod-uci', 'ucode-mod-uloop'}
+        forbidden |= {'gwrt-mesh-apmode', 'gwrt-mesh-led', 'gwrt-wifiroam-v5',
+                      'gwrt-wifiroam-v5-art', 'wifiroam', 'luci-app-wifiroam',
+                      'luci-i18n-wifiroam-zh-cn', 'kmod-nfnetlink-queue'}
     if args.preset in jdc_presets:
         required |= ss01_apps | {'daed', 'sgdisk', 'zte-meshd', 'luci-app-zte-mesh'}
         forbidden |= {'luci-app-homeproxy', 'luci-i18n-homeproxy-zh-cn',
