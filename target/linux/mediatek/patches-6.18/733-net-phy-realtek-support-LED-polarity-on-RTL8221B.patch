@@ -15,12 +15,12 @@ under PHY hardware control.
 
 Signed-off-by: Tianling Shen <cnsztl@immortalwrt.org>
 ---
- drivers/net/phy/realtek/realtek_main.c | 48 +++++++++-----------------
- 1 file changed, 16 insertions(+), 32 deletions(-)
+ drivers/net/phy/realtek/realtek_main.c | 50 +++++++++++++++++---------------------------------
+ 1 file changed, 17 insertions(+), 33 deletions(-)
 
 --- a/drivers/net/phy/realtek/realtek_main.c
 +++ b/drivers/net/phy/realtek/realtek_main.c
-@@ -2372,34 +2372,24 @@ static int rtl822xb_c45_read_status(stru
+@@ -2341,34 +2341,24 @@
  	return 0;
  }
  
@@ -65,8 +65,8 @@ Signed-off-by: Tianling Shen <cnsztl@immortalwrt.org>
 +	}
  }
  
- static int rtl822xb_led_hw_is_supported(struct phy_device *phydev, u8 index,
-@@ -2506,15 +2496,9 @@ static int rtl822xb_led_hw_control_set(s
+ static int rtl8261x_led_hw_is_supported(struct phy_device *phydev, u8 index,
+@@ -2684,15 +2674,9 @@
  	act = test_bit(TRIGGER_NETDEV_RX, &rules) ||
  	      test_bit(TRIGGER_NETDEV_TX, &rules);
  
@@ -85,7 +85,19 @@ Signed-off-by: Tianling Shen <cnsztl@immortalwrt.org>
  }
  
  static int rtl8224_cable_test_start(struct phy_device *phydev)
-@@ -3882,10 +3866,10 @@ static struct phy_driver realtek_drvs[]
+@@ -4096,10 +4080,10 @@
+ 		.write_page	= rtl821x_write_page,
+ 		.read_mmd	= rtl822xb_read_mmd,
+ 		.write_mmd	= rtl822xb_write_mmd,
+-		.led_brightness_set = rtl822xb_led_brightness_set,
+ 		.led_hw_is_supported = rtl822xb_led_hw_is_supported,
+ 		.led_hw_control_get = rtl822xb_led_hw_control_get,
+ 		.led_hw_control_set = rtl822xb_led_hw_control_set,
++		.led_polarity_set = rtl822xb_led_polarity_set,
+ 	}, {
+ 		.match_phy_device = rtl8221b_vb_cg_match_phy_device,
+ 		.name		= "RTL8221B-VB-CG 2.5Gbps PHY",
+@@ -4120,10 +4104,10 @@
  		.write_page	= rtl821x_write_page,
  		.read_mmd	= rtl822xb_read_mmd,
  		.write_mmd	= rtl822xb_write_mmd,
@@ -97,7 +109,7 @@ Signed-off-by: Tianling Shen <cnsztl@immortalwrt.org>
  	}, {
  		.match_phy_device = rtl8221b_vm_cg_match_phy_device,
  		.name		= "RTL8221B-VM-CG 2.5Gbps PHY",
-@@ -3906,10 +3890,10 @@ static struct phy_driver realtek_drvs[]
+@@ -4144,10 +4128,10 @@
  		.write_page	= rtl821x_write_page,
  		.read_mmd	= rtl822xb_read_mmd,
  		.write_mmd	= rtl822xb_write_mmd,
@@ -107,5 +119,5 @@ Signed-off-by: Tianling Shen <cnsztl@immortalwrt.org>
  		.led_hw_control_set = rtl822xb_led_hw_control_set,
 +		.led_polarity_set = rtl822xb_led_polarity_set,
  	}, {
- 		.match_phy_device = rtl8251b_c45_match_phy_device,
- 		.name		= "RTL8251B 5Gbps PHY",
+ 		.match_phy_device = rtl8251be_c45_match_phy_device,
+ 		.name		= "RTL8251BE 5Gbps PHY",
