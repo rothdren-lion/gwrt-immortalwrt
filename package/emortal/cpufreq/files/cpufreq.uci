@@ -1,0 +1,23 @@
+#!/bin/sh
+
+# Seed each new policy from its own kernel limits. Saved LuCI and manual
+# settings take precedence, including policies with only a governor set.
+[ "$(uci -q get cpufreq.global.set)" = 1 ] && exit 0
+
+for policy in /sys/devices/system/cpu/cpufreq/policy[0-9]*; do
+	read -r freqs 2>/dev/null < "$policy/scaling_available_frequencies" || continue
+	[ -n "$freqs" ] || continue
+	index="${policy##*policy}"
+	uci -q get "cpufreq.cpufreq.governor$index" >/dev/null && continue
+	read -r governor < "$policy/scaling_governor" || continue
+	read -r min < "$policy/cpuinfo_min_freq" || continue
+	read -r max < "$policy/cpuinfo_max_freq" || continue
+	case " $freqs " in *" $min "*) ;; *) continue ;; esac
+	case " $freqs " in *" $max "*) ;; *) continue ;; esac
+	uci -q set "cpufreq.cpufreq.governor$index=$governor" || exit 1
+	uci -q get "cpufreq.cpufreq.minfreq$index" >/dev/null ||
+		uci -q set "cpufreq.cpufreq.minfreq$index=$min" || exit 1
+	uci -q get "cpufreq.cpufreq.maxfreq$index" >/dev/null ||
+		uci -q set "cpufreq.cpufreq.maxfreq$index=$max" || exit 1
+done
+exit 0

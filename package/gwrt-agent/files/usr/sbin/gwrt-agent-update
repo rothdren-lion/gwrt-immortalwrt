@@ -1,0 +1,47 @@
+#!/bin/sh
+set -eu
+umask 077
+base=${1%/}/updates/agent
+case "$base" in https://*) ;; *) exit 1;; esac
+key=/etc/gwrt-agent/build.pem
+arch=aarch64_cortex-a53
+[ "$(uname -m)" = aarch64 ] || exit 1
+if command -v apk >/dev/null; then
+    fmt=apk
+    [ "$(apk --print-arch)" = "$arch" ] || exit 1
+else
+    fmt=ipk
+    opkg print-architecture | grep -q "^arch $arch " || exit 1
+fi
+lock=/tmp/gwrt-agent-update.lock
+mkdir "$lock" || exit 1
+trap 'rm -rf "$lock"' EXIT
+trap 'exit 1' HUP INT TERM
+fetch() {
+    curl -fsS --proto '=https' --noproxy '*' --connect-timeout 5 -m 60 \
+        --max-filesize 2097152 -o "$lock/$1" "$base/$1"
+}
+signed() {
+    fetch "$1"
+    fetch "$1.sig"
+    openssl dgst -sha256 -verify "$key" -signature "$lock/$1.sig" "$lock/$1"
+}
+signed manifest.json
+get() { jsonfilter -i "$lock/manifest.json" -e "@$1"; }
+v=$(get .manual.version)
+cur=$(/usr/sbin/gwrt-agent version)
+cur=${cur#gwrt-agent }
+printf '%s\n' "$v" | grep -Eq '^[0-9]{1,6}-r[0-9]{1,5}$' || exit 1
+if [ "${v%-r*}" -eq "${cur%-r*}" ]; then
+    [ "${v##*-r}" -gt "${cur##*-r}" ] || exit 0
+elif [ "${v%-r*}" -lt "${cur%-r*}" ]; then exit 0; fi
+pkg=gwrt-agent-$v-$arch.$fmt
+[ "$(get .packages.$fmt.url)" = "/updates/agent/$pkg" ] || exit 1
+signed "$pkg"
+sum=$(sha256sum "$lock/$pkg")
+[ "${sum%% *}" = "$(get .packages.$fmt.sha256)" ] || exit 1
+if [ "$fmt" = apk ]; then
+    apk add "$lock/$pkg"
+else
+    opkg install "$lock/$pkg"
+fi

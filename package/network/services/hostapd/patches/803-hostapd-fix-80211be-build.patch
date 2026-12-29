@@ -1,0 +1,61 @@
+From: ViKing <viking.yfy@qq.com>
+Date: Wed, 11 Nov 2026 12:20:29 +0800
+Subject: [PATCH] hostapd: keep MLD helpers available without IEEE 802.11be
+
+Retain the existing OpenWrt package adaptation when rebasing onto
+hostap commit 6d3d778451a9329085eab5777386db0b78d56987.
+
+Signed-off-by: ViKing <viking.yfy@qq.com>
+
+--- a/src/ap/sta_info.c
++++ b/src/ap/sta_info.c
+@@ -2368,3 +2368,21 @@
+ 	auth_data->ml_kem_ciphertext = NULL;
+ #endif /* CONFIG_PQC */
+ }
++bool ap_sta_is_mld(struct hostapd_data *hapd,
++		   struct sta_info *sta)
++{
++#ifdef CONFIG_IEEE80211BE
++	return hapd->conf->mld_ap && sta && sta->mld_info.mld_sta;
++#else /* CONFIG_IEEE80211BE */
++	return false;
++#endif /* CONFIG_IEEE80211BE */
++}
++
++void ap_sta_set_mld(struct sta_info *sta, bool mld)
++{
++#ifdef CONFIG_IEEE80211BE
++	if (sta)
++		sta->mld_info.mld_sta = mld;
++#endif /* CONFIG_IEEE80211BE */
++}
++
+--- a/src/ap/sta_info.h
++++ b/src/ap/sta_info.h
+@@ -477,23 +477,8 @@
+ 
+ void ap_free_sta_pasn(struct hostapd_data *hapd, struct sta_info *sta);
+ 
+-static inline bool ap_sta_is_mld(struct hostapd_data *hapd,
+-				 struct sta_info *sta)
+-{
+-#ifdef CONFIG_IEEE80211BE
+-	return hapd->conf->mld_ap && sta && sta->mld_info.mld_sta;
+-#else /* CONFIG_IEEE80211BE */
+-	return false;
+-#endif /* CONFIG_IEEE80211BE */
+-}
+-
+-static inline void ap_sta_set_mld(struct sta_info *sta, bool mld)
+-{
+-#ifdef CONFIG_IEEE80211BE
+-	if (sta)
+-		sta->mld_info.mld_sta = mld;
+-#endif /* CONFIG_IEEE80211BE */
+-}
++bool ap_sta_is_mld(struct hostapd_data *hapd, struct sta_info *sta);
++void ap_sta_set_mld(struct sta_info *sta, bool mld);
+ 
+ void ap_sta_free_sta_profile(struct mld_info *info);
+ void ap_sta_free_ml_kem_data(struct eap_over_auth_data *auth_data);

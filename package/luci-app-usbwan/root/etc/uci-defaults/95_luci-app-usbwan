@@ -1,0 +1,15 @@
+#!/bin/sh
+# Idempotent first-boot defaults: never overwrite existing user settings.
+if ! uci -q get usbwan.global >/dev/null 2>&1; then
+	uci -q batch <<'UCI' >/dev/null 2>&1 || true
+	set usbwan.global=usbwan
+	set usbwan.global.enabled='0'
+	set usbwan.global.iface='usbwan'
+	set usbwan.global.ifname='usb0'
+	set usbwan.global.metric=''
+	commit usbwan
+UCI
+fi
+# Refresh LuCI caches after installation; bounded, no config content touched.
+rm -rf /tmp/luci-indexcache /tmp/luci-indexcache.* /tmp/luci-modulecache 2>/dev/null || true
+exit 0

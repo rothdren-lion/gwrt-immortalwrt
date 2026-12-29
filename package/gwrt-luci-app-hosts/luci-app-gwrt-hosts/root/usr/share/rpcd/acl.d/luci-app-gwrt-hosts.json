@@ -1,0 +1,17 @@
+{
+	"luci-app-gwrt-hosts": {
+		"description": "Grant access to GitHub Hosts weekly sync",
+		"read": {
+			"uci": [ "gwrt_hosts" ],
+			"ubus": {
+				"luci.gwrt_hosts": [ "status" ]
+			}
+		},
+		"write": {
+			"uci": [ "gwrt_hosts" ],
+			"ubus": {
+				"luci.gwrt_hosts": [ "status", "sync", "apply" ]
+			}
+		}
+	}
+}

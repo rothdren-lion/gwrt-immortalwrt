@@ -1,0 +1,16 @@
+#!/bin/sh /etc/rc.common
+# GWRT GitHub Hosts weekly sync service
+START=96
+STOP=10
+
+start() {
+	( [ -x /usr/libexec/gwrt-hosts ] && /usr/libexec/gwrt-hosts apply >/dev/null 2>&1 ) &
+}
+
+reload() {
+	start
+}
+
+stop() {
+	:
+}

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Add the DNS query-log settings section to existing installations.
+# Default off: /tmp is RAM, and unbounded dnsmasq query logging can exhaust it.
+if [ -x /sbin/uci ] || command -v uci >/dev/null 2>&1; then
+	if ! uci -q get gwrt.dns_log >/dev/null 2>&1; then
+		uci -q set gwrt.dns_log='gwrt'
+		uci -q set gwrt.dns_log.enabled='0'
+		uci -q set gwrt.dns_log.max_bytes='1048576'
+		uci -q set gwrt.dns_log.max_lines='5000'
+		uci -q commit gwrt
+	fi
+fi
+exit 0

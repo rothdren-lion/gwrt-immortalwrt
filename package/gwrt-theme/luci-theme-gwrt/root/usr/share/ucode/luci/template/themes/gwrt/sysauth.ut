@@ -1,0 +1,155 @@
+﻿{#
+	GWRT is a modern dark-first LuCI theme inspired by gwrt.uk
+
+	luci-theme-gwrt
+	Copyright 2025 GWRT Contributors
+
+	Licensed to the public under the Apache License 2.0
+-#}
+
+{% include("themes/" + theme + "/out_header_login") %}
+{%
+	const boardinfo = ubus.call("system", "board");
+	const hostname = striptags(boardinfo?.hostname ?? 'GWRT');
+	const login_user = (duser != null && duser != '') ? duser : 'root';
+-%}
+
+<!-- Login Page -->
+<div class="gwrt-auth-page" data-theme-page="light">
+	<div class="gwrt-auth-bg" aria-hidden="true">
+		<span class="gwrt-auth-orb orb-a"></span>
+		<span class="gwrt-auth-orb orb-b"></span>
+		<span class="gwrt-auth-orb orb-c"></span>
+	</div>
+
+	<div class="gwrt-auth-art" aria-hidden="true">
+		<b>GWRT</b>
+		<h1>Network<br>Management<br>Center</h1>
+		<svg viewBox="0 0 420 240" fill="none" stroke="currentColor" stroke-width="2">
+			<path stroke-dasharray="5 6" d="M20 80h80l80 46h135l80-46M20 190h60l85-48m90 0 85 48h60"/>
+			<g fill="var(--auth-card,#fff)"><path d="M110 125v26l98 55 100-55v-26"/><path d="M110 125l98-55 100 55-100 56Z"/></g>
+			<path stroke-width="6" stroke-linecap="round" d="M133 124V41m151 83V41m-100 70q24-23 48 0m-37 10q13-12 26 0m-13 10v1m23 48 4-2m8-5 4-2"/>
+			<circle cx="20" cy="80" r="6"/><circle cx="395" cy="80" r="6"/><circle cx="20" cy="190" r="6"/><circle cx="400" cy="190" r="6"/>
+		</svg>
+	</div>
+
+	<div class="gwrt-auth-card" role="main">
+		<div class="gwrt-auth-brand">
+			<span class="brand-mark">G</span>
+			<span><strong>GWRT</strong><small>op.gwrt.uk · {{ hostname }}</small></span>
+		</div>
+
+		<div class="gwrt-auth-heading">
+			<h2>欢迎回来</h2>
+			<p>登录后进入你的设备工作台。</p>
+		</div>
+
+		<form id="gwrtLoginForm" method="post" action="{{ http.getenv('REQUEST_URI') }}">
+			{%- if (fuser): %}
+			<div class="gwrt-auth-error" role="alert">{{ _('Invalid username and/or password! Please try again.') }}</div>
+			{% endif -%}
+
+			<label class="gwrt-auth-field">
+				<span>账号</span>
+				<input class="cbi-input-user" id="cbi-input-user" type="text" name="luci_username"
+					autocomplete="username" required placeholder="用户名"
+					value="{{ entityencode(login_user, true) }}" />
+			</label>
+
+			<label class="gwrt-auth-field">
+				<span>密码</span>
+				<input class="cbi-input-password" id="cbi-input-password" type="password" name="luci_password"
+					autocomplete="current-password" required placeholder="密码" />
+			</label>
+
+			<div class="gwrt-login-actions">
+				<button type="submit" class="gwrt-login-choice gwrt-login-choice-primary" data-login-target="gwrt">GWRT 登录</button>
+				<button type="submit" class="gwrt-login-choice gwrt-login-choice-native" data-login-target="native">原生</button>
+			</div>
+		</form>
+
+		<p class="gwrt-auth-foot">GWRT 路由器管理 · 登录后可在原生界面与 GWRT 界面间切换</p>
+	</div>
+</div>
+
+<button type="button" class="gwrt-color-wheel" id="gwrtColorWheel" data-active="gray" aria-label="切换主题颜色" title="切换主题颜色">
+	<svg viewBox="0 0 36 36" aria-hidden="true">
+		<defs>
+			<linearGradient id="gwrtWheelGray" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f6f9"/><stop offset=".55" stop-color="#b8c3d0"/><stop offset="1" stop-color="#5c7086"/></linearGradient>
+			<linearGradient id="gwrtWheelGlass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfeef3"/></linearGradient>
+			<linearGradient id="gwrtWheelCyan" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#67e8f9"/><stop offset="1" stop-color="#0891b2"/></linearGradient>
+			<linearGradient id="gwrtWheelBlue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#2563eb"/></linearGradient>
+		</defs>
+		<g class="wheel-petal" data-t="gray"><path d="M 18 18 L 31.59 18.62 A 13.6 13.6 0 0 1 18.62 31.59 Z" fill="url(#gwrtWheelGray)"/></g>
+		<g class="wheel-petal" data-t="glass"><path d="M 18 18 L 17.38 31.59 A 13.6 13.6 0 0 1 4.41 18.62 Z" fill="url(#gwrtWheelGlass)"/></g>
+		<g class="wheel-petal" data-t="cyan"><path d="M 18 18 L 4.41 17.38 A 13.6 13.6 0 0 1 17.38 4.41 Z" fill="url(#gwrtWheelCyan)"/></g>
+		<g class="wheel-petal" data-t="blue"><path d="M 18 18 L 18.62 4.41 A 13.6 13.6 0 0 1 31.59 17.38 Z" fill="url(#gwrtWheelBlue)"/></g>
+		<circle cx="18" cy="18" r="3.2" fill="rgba(255,255,255,.92)" stroke="rgba(255,255,255,.55)" stroke-width=".5"/>
+	</svg>
+</button>
+
+<script type="text/javascript">//<![CDATA[
+	var input = document.getElementsByName('luci_password')[0];
+	if (input) input.focus();
+
+	var form = document.getElementById('gwrtLoginForm');
+	if (form) {
+		var gwrtAction = form.getAttribute('action') || window.location.href;
+		form.addEventListener('submit', function(event) {
+			var target = new URL(gwrtAction, window.location.href);
+			if (event.submitter && event.submitter.getAttribute('data-login-target') === 'native') {
+				var secure = window.location.protocol === 'https:' || window.location.port === '443' || window.location.port === '444';
+				target.protocol = secure ? 'https:' : 'http:';
+				target.port = secure ? '444' : '81';
+			}
+			form.setAttribute('action', target.href);
+		});
+	}
+//]]></script>
+
+<script>
+	(function () {
+		var THEMES = ['gray', 'glass', 'cyan', 'blue'];
+		function readTheme() {
+			try {
+				var m = String(document.cookie || '').match(/(?:^|;\s*)gwrt-dash-theme=(gray|login|glass|cyan|blue)/);
+				if (m) {
+					var v = m[1] === 'login' ? 'gray' : m[1];
+					if (THEMES.indexOf(v) >= 0) return v;
+				}
+			} catch (e) {}
+			return 'gray';
+		}
+		function writeTheme(t) {
+			try { document.cookie = 'gwrt-dash-theme=' + t + '; path=/; max-age=31536000; SameSite=Lax'; } catch (e) {}
+			try { localStorage.setItem('gwrt-dash-theme', t); } catch (e) {}
+		}
+		function applyTheme(t) {
+			if (t === 'login') t = 'gray';
+			if (THEMES.indexOf(t) < 0) t = 'gray';
+			document.documentElement.setAttribute('data-gwrt-theme', t);
+			document.documentElement.setAttribute('data-theme', 'light');
+			var btn = document.getElementById('gwrtColorWheel');
+			if (btn) btn.setAttribute('data-active', t);
+		}
+		applyTheme(readTheme());
+		// gwrt.js defaults localStorage theme to dark; keep login light and consistent after it loads.
+		if (document.readyState === 'loading') {
+			document.addEventListener('DOMContentLoaded', function () {
+				document.documentElement.setAttribute('data-theme', 'light');
+			});
+		} else {
+			document.documentElement.setAttribute('data-theme', 'light');
+		}
+		var btn = document.getElementById('gwrtColorWheel');
+		if (btn) btn.addEventListener('click', function () {
+			var cur = document.documentElement.getAttribute('data-gwrt-theme') || 'gray';
+			var idx = THEMES.indexOf(cur);
+			var next = THEMES[(idx < 0 ? 0 : idx + 1) % THEMES.length];
+			writeTheme(next);
+			applyTheme(next);
+		});
+	})();
+</script>
+
+{% include("themes/" + theme + "/footer_login") %}

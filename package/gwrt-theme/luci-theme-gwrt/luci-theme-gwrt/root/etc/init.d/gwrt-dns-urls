@@ -1,0 +1,86 @@
+#!/bin/sh /etc/rc.common
+# Query logging is opt-in (default off) because /tmp is RAM-backed and
+# dnsmasq appends every query line to /tmp/dnsq.log.  When enabled, the
+# ucode daemon truncates the log at the configured max_bytes/max_lines
+# thresholds so it can never grow without bound.
+START=17
+STOP=12
+USE_PROCD=1
+
+CFG=gwrt
+SEC=dns_log
+
+log() { logger -t gwrt-dns-urls "$@" 2>/dev/null || true; }
+
+cfg_get() { uci -q get "$CFG.$SEC.$1" 2>/dev/null; }
+
+is_enabled() {
+	case "$(cfg_get enabled)" in
+	1|on|true|yes|enabled) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+clamp_int() {
+	local val="$1" def="$2" lo="$3" hi="$4"
+	case "$val" in ''|*[!0-9]*) val="$def" ;; esac
+	[ "$val" -lt "$lo" ] && val="$lo"
+	[ "$val" -gt "$hi" ] && val="$hi"
+	printf '%s' "$val"
+}
+
+apply_dns_settings() {
+	local changed=0 cur want
+	DNS_UCI_CHANGED=0
+	uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1 || return 0
+	if is_enabled; then
+		cur=$(uci -q get dhcp.@dnsmasq[0].logqueries 2>/dev/null)
+		[ "$cur" = "1" ] || { uci -q set dhcp.@dnsmasq[0].logqueries='1'; changed=1; }
+		cur=$(uci -q get dhcp.@dnsmasq[0].logfacility 2>/dev/null)
+		[ "$cur" = "/tmp/dnsq.log" ] || { uci -q set dhcp.@dnsmasq[0].logfacility='/tmp/dnsq.log'; changed=1; }
+	else
+		# Default: no query logging into tmpfs.  Remove only the facility
+		# previously managed by this service; keep unrelated user values.
+		cur=$(uci -q get dhcp.@dnsmasq[0].logqueries 2>/dev/null)
+		[ -z "$cur" ] || [ "$cur" = "0" ] || { uci -q set dhcp.@dnsmasq[0].logqueries='0'; changed=1; }
+		cur=$(uci -q get dhcp.@dnsmasq[0].logfacility 2>/dev/null)
+		[ "$cur" = "/tmp/dnsq.log" ] && { uci -q delete dhcp.@dnsmasq[0].logfacility; changed=1; }
+		rm -f /tmp/dnsq.log 2>/dev/null || true
+	fi
+	if [ "$changed" = 1 ]; then
+		if uci -q commit dhcp; then
+			DNS_UCI_CHANGED=1
+		else
+			log "failed to commit dnsmasq logging settings"
+		fi
+	fi
+	return 0
+}
+
+restart_dnsmasq_if_running() {
+	[ "$DNS_UCI_CHANGED" = 1 ] || return 0
+	pgrep dnsmasq >/dev/null 2>&1 || return 0
+	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+}
+
+start_service() {
+	apply_dns_settings
+	restart_dnsmasq_if_running
+	if ! is_enabled; then
+		log "query logging disabled (gwrt.${SEC}.enabled=0)"
+		return 0
+	fi
+	local max_bytes max_lines
+	max_bytes=$(clamp_int "$(cfg_get max_bytes)" 1048576 4096 16777216)
+	max_lines=$(clamp_int "$(cfg_get max_lines)" 5000 100 100000)
+	log "query logging enabled (max_bytes=$max_bytes max_lines=$max_lines)"
+	procd_open_instance
+	procd_set_param command /usr/libexec/gwrt-dns-urls daemon "$max_bytes" "$max_lines"
+	procd_set_param respawn 3600 5 5
+	procd_set_param term_timeout 10
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger gwrt
+}

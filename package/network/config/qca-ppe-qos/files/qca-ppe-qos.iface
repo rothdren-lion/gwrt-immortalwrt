@@ -1,0 +1,8 @@
+#!/bin/sh
+case "$ACTION" in ifup|ifupdate) ;; *) exit 0 ;; esac
+/etc/init.d/qca-ppe-qos enabled || exit 0
+if [ -d /sys/bus/platform/drivers/qcom_ppe ]; then
+	/etc/init.d/qca-ppe-qos reload
+elif [ -d /sys/module/nss_wifi_drv ]; then
+	/etc/init.d/qca-ppe-qos links
+fi

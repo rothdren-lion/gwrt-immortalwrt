@@ -1,0 +1,232 @@
+#!/bin/sh
+# GWRT 广告拦截命令行
+#   /usr/libexec/gwrt-tv-adblock status              状态/库版本/分类计数/实测
+#   /usr/libexec/gwrt-tv-adblock on|off <分类>       分类开关 (tv|tv-ext|cn|360|sec)
+#   /usr/libexec/gwrt-tv-adblock core|extended|off   旧三档 (兼容映射)
+#   /usr/libexec/gwrt-tv-adblock update [noreload]   从库地址下载并替换规则库
+#   /usr/libexec/gwrt-tv-adblock migrate             旧 mode 配置迁移为分类开关
+
+INIT=/etc/init.d/gwrt-tv-adblock
+CFG=gwrt-tv-adblock
+LIB_ETC=/etc/gwrt-tv-adblock/ads-library.txt
+LIB_SHARE=/usr/share/gwrt-tv-adblock/ads-library.txt
+
+lib() {
+	if [ -s "$LIB_ETC" ]; then echo "$LIB_ETC"
+	elif [ -s "$LIB_SHARE" ]; then echo "$LIB_SHARE"
+	fi
+}
+
+# 分别检查 A/AAAA；查询结果由共享解析器区分 NXDOMAIN、无该类型记录和错误。
+query_state() {
+	case "$(/usr/libexec/gwrt-tv-adblock-query "$1" "$2")" in
+		blocked) echo "已拦截" ;;
+		unblocked) echo "未拦截" ;;
+		no-record) echo "未拦截（无此类型记录）" ;;
+		dns-error) echo "DNS异常" ;;
+		*) echo "结果不明" ;;
+	esac
+}
+
+cat_count() {
+	awk -v c="$2" '
+	/^#/ { next }
+	/^\[/ { cat = $0; gsub(/^\[/, "", cat); gsub(/\].*$/, "", cat); next }
+	cat == c && $1 ~ /^[a-z0-9._-]+$/ { n++ }
+	END { print n + 0 }
+	' "$1"
+}
+
+lib_version() {
+	local v
+	v=$(grep -m1 "^# 版本:" "$1" 2>/dev/null | sed "s/^# 版本:[[:space:]]*//")
+	v="${v%% *}"
+	[ -n "$v" ] && echo "$v" || echo 未知
+}
+
+cat_state() {
+	local v; v="$(uci -q get ${CFG}.config.$1 2>/dev/null)"
+	case "$1" in
+		cat_tv|cat_360) [ "$v" != 0 ] && echo on || echo off ;;
+		*) [ "$v" = 1 ] && echo on || echo off ;;
+	esac
+}
+
+do_status() {
+	local lib; lib="$(lib)"
+	if [ -z "$lib" ]; then
+		echo "规则库缺失! (模板: $LIB_SHARE)"
+		return 1
+	fi
+	local en; en="$(uci -q get ${CFG}.config.enabled 2>/dev/null)"; [ -z "$en" ] && en=1
+	echo "library: $lib"
+	echo "version: $(lib_version "$lib")"
+	echo "counts: tv=$(cat_count "$lib" tv) tv-ext=$(cat_count "$lib" tv-ext) cn=$(cat_count "$lib" cn) 360=$(cat_count "$lib" 360) sec=$(cat_count "$lib" sec) kill=$(cat_count "$lib" kill)"
+	echo "enabled: $en  tv: $(cat_state cat_tv)  tv-ext: $(cat_state cat_tv_ext)  cn: $(cat_state cat_cn)  360: $(cat_state cat_360)  sec: $(cat_state cat_sec)"
+	local cb ca
+	cb=$(uci -q get ${CFG}.config.custom_block 2>/dev/null)
+	ca=$(uci -q get ${CFG}.config.custom_allow 2>/dev/null)
+	echo "custom: $(echo $cb | wc -w) block / $(echo $ca | wc -w) allow"
+	# 保留其它档位的 IPv4 样本，并分开测 360 的 A/AAAA。
+	local d
+	for d in api.ad.xiaomi.com ads.huan.tv hm.baidu.com hao123.com; do
+		echo "test: $d A $(query_state "$d" A)"
+	done
+	for d in www.360.cn s.360.cn www.360safe.com; do
+		echo "test: $d A $(query_state "$d" A) / AAAA $(query_state "$d" AAAA)"
+	done
+}
+
+norm_cat() {
+	case "$1" in
+		tv|cat_tv) echo cat_tv ;;
+		tv-ext|tv_ext|cat_tv_ext) echo cat_tv_ext ;;
+		cn|cat_cn) echo cat_cn ;;
+		360|qh360|cat_360) echo cat_360 ;;
+		sec|cat_sec) echo cat_sec ;;
+		*) echo "" ;;
+	esac
+}
+
+set_cat() {
+	local opt; opt="$(norm_cat "$2")"
+	[ -n "$opt" ] || { echo "未知分类: $2 (tv|tv-ext|cn|360|sec)"; exit 2; }
+	uci set ${CFG}.config.$opt="$([ "$1" = on ] && echo 1 || echo 0)"
+	uci commit ${CFG}
+	"$INIT" reload
+}
+
+# 旧三档 → 分类映射 (cn 不受旧命令影响, 保持原状)
+set_mode() {
+	uci -q get ${CFG}.config >/dev/null 2>&1 || {
+		touch /etc/config/${CFG}
+		uci set ${CFG}.config=${CFG}
+	}
+	case "$1" in
+		core)
+			uci set ${CFG}.config.enabled=1
+			uci set ${CFG}.config.cat_tv=1
+			uci set ${CFG}.config.cat_tv_ext=0
+			;;
+		extended)
+			uci set ${CFG}.config.enabled=1
+			uci set ${CFG}.config.cat_tv=1
+			uci set ${CFG}.config.cat_tv_ext=1
+			;;
+		off)
+			uci set ${CFG}.config.enabled=0
+			;;
+	esac
+	uci commit ${CFG}
+	"$INIT" reload
+}
+
+do_migrate() {
+	local m; m="$(uci -q get ${CFG}.config.mode 2>/dev/null)"
+	if [ -z "$m" ]; then
+		echo "no legacy mode found"
+		return 0
+	fi
+	case "$m" in
+		extended)
+			uci set ${CFG}.config.enabled=1
+			uci set ${CFG}.config.cat_tv=1
+			uci set ${CFG}.config.cat_tv_ext=1
+			;;
+		off)
+			uci set ${CFG}.config.enabled=0
+			;;
+		*)
+			uci set ${CFG}.config.enabled=1
+			uci set ${CFG}.config.cat_tv=1
+			;;
+	esac
+	uci -q delete ${CFG}.config.mode
+	uci commit ${CFG}
+	echo "migrated mode=$m → 分类开关"
+}
+
+do_update() {
+	local url; url="$(uci -q get ${CFG}.config.library_url 2>/dev/null)"
+	if [ -z "$url" ]; then
+		echo "未配置库地址: LuCI 页面填写, 或"
+		echo "  uci set ${CFG}.config.library_url='https://.../ads-library.txt'"
+		exit 1
+	fi
+	local tmp="/tmp/ads-library.new.$$"
+	if ! wget -q -O "$tmp" "$url"; then
+		echo "下载失败: $url"
+		rm -f "$tmp"
+		exit 1
+	fi
+	# 先把库编译成规则再校验: 计数落在真正会生效的 address 上,
+	# 否则一堆无效行也能通过行数检查, 换上去等于静默放行
+	local nsec nrules
+	nsec=$(grep -c "^\[" "$tmp" 2>/dev/null)
+	awk "
+		/^#/ { next }
+		/^\[/ { next }
+		{
+			d = tolower(\$1)
+			if (d ~ /^[a-z0-9_.-]+\$/ && d !~ /^[.-]/ && d !~ /[.-]\$/ && d !~ /\.\./)
+				print \"address=/\" d \"/\"
+		}
+	" "$tmp" > "${tmp}.rules"
+	nrules=$(grep -c . "${tmp}.rules" 2>/dev/null)
+	if [ "${nsec:-0}" -lt 1 ] || [ "${nrules:-0}" -lt 10 ]; then
+		echo "内容校验失败 (分类=$nsec 有效域名=$nrules), 保留原库"
+		rm -f "$tmp" "${tmp}.rules"
+		exit 1
+	fi
+	if ! awk '
+		BEGIN { n = split("360.cn 360safe.com 360safe.cn qhupdate.com mayi360.cn ads360.cn 360os.com", roots, " ") }
+		$0 == "[360]" { in360 = 1; next }
+		/^\[/ { in360 = 0 }
+		in360 && $1 !~ /^#/ { for (i = 1; i <= n; i++) if ($1 == roots[i]) found[roots[i]] = 1 }
+		END { for (i = 1; i <= n; i++) if (!found[roots[i]]) exit 1 }
+	' "$tmp"; then
+		echo "内容校验失败 (360分类需包含7个根域), 保留原库"
+		rm -f "$tmp" "${tmp}.rules"
+		exit 1
+	fi
+	if command -v dnsmasq >/dev/null 2>&1 && \
+	   ! dnsmasq --test -C "${tmp}.rules" >/dev/null 2>&1; then
+		echo "dnsmasq 语法校验失败, 保留原库"
+		rm -f "$tmp" "${tmp}.rules"
+		exit 1
+	fi
+	rm -f "${tmp}.rules"
+	mkdir -p "$(dirname "$LIB_ETC")"
+	[ -s "$LIB_ETC" ] && cp "$LIB_ETC" "$LIB_ETC.bak"
+	# 同目录内 rename 替换: /tmp 与 /etc 可能不同文件系统, mv 跨盘不是原子的
+	if ! { cp "$tmp" "$LIB_ETC.new.$$" && mv "$LIB_ETC.new.$$" "$LIB_ETC"; }; then
+		echo "写入失败: $LIB_ETC"
+		rm -f "$tmp" "$LIB_ETC.new.$$"
+		exit 1
+	fi
+	rm -f "$tmp"
+	if [ "$2" != noreload ]; then
+		"$INIT" reload
+	fi
+	echo "updated: $(lib_version "$LIB_ETC")"
+}
+
+case "$1" in
+	status)    do_status ;;
+	core)      set_mode core ;;
+	extended)  set_mode extended ;;
+	update)    do_update "$2" ;;
+	migrate)   do_migrate ;;
+	on)
+		[ -n "$2" ] || { echo "usage: $0 on <tv|tv-ext|cn|360|sec>"; exit 2; }
+		set_cat on "$2" ;;
+	off)
+		# 带分类参数: 关该分类; 不带: 旧总关
+		if [ -n "$2" ]; then
+			set_cat off "$2"
+		else
+			set_mode off
+		fi
+		;;
+	*) echo "usage: $0 status|on <cat>|off [cat]|core|extended|update|migrate (cat: tv|tv-ext|cn|360|sec)" >&2; exit 2 ;;
+esac

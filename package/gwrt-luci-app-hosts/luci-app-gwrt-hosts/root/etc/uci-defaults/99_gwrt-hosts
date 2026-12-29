@@ -1,0 +1,4 @@
+#!/bin/sh
+[ -x /etc/init.d/gwrt-hosts ] && /etc/init.d/gwrt-hosts enable >/dev/null 2>&1
+[ -x /etc/init.d/gwrt-hosts ] && /etc/init.d/gwrt-hosts start >/dev/null 2>&1 &
+exit 0

@@ -1,0 +1,110 @@
+From: ViKing <viking.yfy@qq.com>
+Date: Sat, 19 Dec 2026 11:56:20 +0800
+Subject: [PATCH] wifi: ath11k: expose physical radio indices for board configuration
+
+Give the integrated radios the first indices in firmware pdev order.
+Include the single IPQ9574 AHB radio on mixed boards. Use the complete
+device tree path for QCN9074 chips, since separate controllers often
+have the same wifi@0,0 leaf name. Skip disabled hosts and reserve slots
+for chips whose drivers have yet to register.
+
+Publish device_index before the hotplug event so that board MAC offsets
+and initial radio sections follow the same hardware across reloads.
+Leave firmware pdev IDs and global wiphy indices alone.
+
+Signed-off-by: ViKing <viking.yfy@qq.com>
+
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -9,6 +9,7 @@
+ #include <linux/etherdevice.h>
+ #include <linux/bitfield.h>
+ #include <linux/inetdevice.h>
++#include <linux/soc/qcom/ipq-wifi.h>
+ #include <net/if_inet6.h>
+ #include <net/ipv6.h>
+ 
+@@ -10725,6 +10726,73 @@ void ath11k_mac_unregister(struct ath11k
+ 	ath11k_peer_rhash_tbl_destroy(ab);
+ }
+ 
++/* Only topologies with a known radio count expose a physical index. */
++static unsigned int ath11k_mac_node_radios(struct device_node *node)
++{
++	if (of_device_is_compatible(node, "qcom,ipq8074-wifi") ||
++	    of_device_is_compatible(node, "qcom,ipq6018-wifi"))
++		return 2;
++	if (of_device_is_compatible(node, "qcom,ipq9574-wifi") ||
++	    of_device_is_compatible(node, "qcom,ipq5018-wifi") ||
++	    of_device_is_compatible(node, "qcom,qcn6122-wifi") ||
++	    of_device_is_compatible(node, "pci17cb,1104"))
++		return 1;
++
++	return 0;
++}
++
++static int ath11k_mac_device_index(struct ath11k *ar)
++{
++	struct device_node *node = ar->ab->dev->of_node;
++	struct device_node *other;
++	unsigned int count;
++	bool pci, other_pci;
++	int slot;
++	int index = ar->pdev_idx;
++
++	if (!ath11k_mac_node_radios(node))
++		return -ENODATA;
++
++	/* Keep integrated radios first, followed by external chips in physical
++	 * DT path order. This is independent of asynchronous probe completion
++	 * and of cfg80211's monotonically increasing wiphy counter.
++	 */
++	pci = of_device_is_compatible(node, "pci17cb,1104");
++	if (pci) {
++		slot = ipq_wifi_pci_index(node, "pci17cb,1104");
++		if (slot < 0)
++			return slot;
++		index += slot;
++	}
++	for_each_node_with_property(other, "compatible") {
++		count = ath11k_mac_node_radios(other);
++		if (!count || !ipq_wifi_node_available(other))
++			continue;
++		other_pci = of_device_is_compatible(other, "pci17cb,1104");
++		if (other_pci < pci ||
++		    (!pci && !other_pci && strcmp(other->full_name, node->full_name) < 0))
++			index += count;
++	}
++
++	return index;
++}
++
++static ssize_t device_index_show(struct device *dev,
++				 struct device_attribute *attr, char *buf)
++{
++	struct wiphy *wiphy = container_of(dev, struct wiphy, dev);
++	struct ath11k *ar = wiphy_to_ieee80211_hw(wiphy)->priv;
++
++	return sysfs_emit(buf, "%d\n", ath11k_mac_device_index(ar));
++}
++static DEVICE_ATTR_RO(device_index);
++
++static struct attribute *ath11k_mac_attrs[] = {
++	&dev_attr_device_index.attr,
++	NULL,
++};
++ATTRIBUTE_GROUPS(ath11k_mac);
++
+ static int __ath11k_mac_register(struct ath11k *ar)
+ {
+ 	struct ath11k_base *ab = ar->ab;
+@@ -10743,6 +10811,9 @@ static int __ath11k_mac_register(struct
+ 	int ret;
+ 	u32 ht_cap = 0;
+ 
++	if (ath11k_mac_device_index(ar) >= 0)
++		ar->hw->wiphy->dev.groups = ath11k_mac_groups;
++
+ 	ath11k_pdev_caps_update(ar);
+ 
+ 	SET_IEEE80211_PERM_ADDR(ar->hw, ar->mac_addr);

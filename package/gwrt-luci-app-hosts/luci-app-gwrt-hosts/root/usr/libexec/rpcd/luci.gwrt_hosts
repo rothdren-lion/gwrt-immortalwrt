@@ -1,0 +1,16 @@
+#!/bin/sh
+case "${1:-}" in
+	list)
+		echo '{"status":{},"sync":{},"apply":{}}'
+		;;
+	call)
+		case "${2:-}" in
+			status|sync|apply)
+				exec /usr/libexec/gwrt-hosts "$2"
+				;;
+			*)
+				echo '{"ok":0,"error":"unknown"}'
+				;;
+		esac
+		;;
+esac

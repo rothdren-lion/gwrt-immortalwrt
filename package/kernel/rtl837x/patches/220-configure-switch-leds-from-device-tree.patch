@@ -1,0 +1,524 @@
+From: ViKing <viking.yfy@qq.com>
+Date: Thu, 24 Dec 2026 17:27:50 +0800
+Subject: [PATCH] rtl837x: configure per-port hardware LED triggers from DT
+
+Register LEDs on the DSA user ports, initialize netdev hardware triggers
+before registration and serialize access to the shared LED sets. Bind
+each color to a separate class device. Release triggers before the
+corresponding network devices disappear.
+
+Split from:
+  100-wire-board-and-native-policy-interfaces.patch ([PATCH] rtl837x: wire board and native policy interfaces)
+  package/kernel/rtl837x/patches/120-wire-native-policy-and-board-interfaces.patch ([PATCH] rtl837x: wire native policy and board interfaces)
+  package/kernel/rtl837x/patches/100-migrate-local-behavior-to-upstream-regmap.patch ([PATCH] rtl837x: migrate local board and forwarding policy to regmap)
+  110-preserve-mdio-and-device-lifecycle.patch ([PATCH] rtl837x: preserve mdio and device lifecycle)
+  package/kernel/rtl837x/patches/100-mdio-transport-and-device-lifecycle.patch ([PATCH] rtl837x: preserve MDIO transport and device lifecycle)
+  120-preserve-board-topology-and-leds.patch ([PATCH] rtl837x: preserve board topology and leds)
+  package/kernel/rtl837x/patches/130-preserve-board-topology-and-led-initialization.patch ([PATCH] rtl837x: preserve board topology and LED initialization)
+  214-configure-switch-leds-from-device-tree.patch ([PATCH] rtl837x: configure switch LEDs from device tree)
+
+Merged from:
+  100-wire-board-and-native-policy-interfaces.patch ([PATCH] rtl837x: wire board and native policy interfaces)
+  110-preserve-mdio-and-device-lifecycle.patch ([PATCH] rtl837x: preserve mdio and device lifecycle)
+  120-preserve-board-topology-and-leds.patch ([PATCH] rtl837x: preserve board topology and leds)
+  214-configure-switch-leds-from-device-tree.patch ([PATCH] rtl837x: configure switch LEDs from device tree)
+
+Signed-off-by: ViKing <viking.yfy@qq.com>
+
+--- a/src/rtl837x.h
++++ b/src/rtl837x.h
+@@ -68,6 +68,7 @@ struct realtek_priv {
+ 	unsigned int num_mib_counters;
+ 	struct mutex mib_lock;		/* Protects MIB counter reads */
+ 
++	struct mutex led_lock;		/* Protect the shared LED sets */
+ 	struct rtl837x_led ports_led[RTL837X_PORT_LED_COUNT *
+ 				      RTL837X_MAX_PORT_COUNT];
+ 	struct rtl837x_led_set led_set[RTL837X_LED_SET_COUNT];
+--- a/src/rtl837x_dbg.c
++++ b/src/rtl837x_dbg.c
+@@ -1011,6 +1011,7 @@ static ssize_t _led_dump_read(struct fil
+ 	if (!buf)
+ 		return -ENOMEM;
+ 
++	mutex_lock(&priv->led_lock);
+ 	/* Software view of the LED sets: reference count plus the four masks */
+ 	len += scnprintf(buf + len, PAGE_SIZE - len, "led sets:\n");
+ 	for (i = 0; i < RTL837X_LED_SET_COUNT; i++) {
+@@ -1041,6 +1042,7 @@ static ssize_t _led_dump_read(struct fil
+ 			break;
+ 	}
+ 
++	mutex_unlock(&priv->led_lock);
+ 	ret = simple_read_from_buffer(ubuf, count, offp, buf, len);
+ 	kfree(buf);
+ 	return ret;
+--- a/src/rtl837x_led.c
++++ b/src/rtl837x_led.c
+@@ -28,12 +28,12 @@
+ #define RTL837X_LED_SET_SEL0_REG(_led_set, _led_id) \
+ 	    (0x652C + (((3 - (_led_set)) * 8) + ((1 - ((_led_id) / 2)) * 4)))
+ #define   RTL837X_LED_SET_SEL0_MASK(_led_id) \
+-	    (0xFFFF << (((_led_id) & 1) * 16))
++	    (0xFFFFU << (((_led_id) & 1) * 16))
+ 
+ #define RTL837X_LED_SET_SEL1_REG(_led_set) \
+ 	    (0x6524 + ((1 - ((_led_set) / 2)) * 4))
+ #define   RTL837X_LED_SET_SEL1_MASK(_led_set, _led_id) \
+-	    (0xF << ((((_led_set) & 1) * 16) + ((_led_id) * 4)))
++	    (0xFU << ((((_led_set) & 1) * 16) + ((_led_id) * 4)))
+ 
+ /*
+  * Highest LED pad number this driver is willing to drive. Pads 0..27 are the
+@@ -169,7 +169,7 @@ static struct rtl837x_led_set *rtl837x_g
+ 	return NULL;
+ }
+ 
+-static int rtl837x_apply_led_set(struct rtl837x_led_set *led_set)
++static int rtl837x_apply_led_set(struct rtl837x_led_set *led_set, const u32 *mask)
+ {
+ 	struct realtek_priv *priv = led_set->priv;
+ 	int ret;
+@@ -177,13 +177,13 @@ static int rtl837x_apply_led_set(struct
+ 	for (int i = 0; i < RTL837X_PORT_LED_COUNT; i++) {
+ 		ret = rtl837x_reg_bits_write(priv, RTL837X_LED_SET_SEL0_REG(led_set->idx, i),
+ 					     RTL837X_LED_SET_SEL0_MASK(i),
+-					led_set->led_cfg_mask[i] & 0xffff
++					mask[i] & 0xffff
+ 				);
+ 		if (ret)
+ 			return ret;
+ 		ret = rtl837x_reg_bits_write(priv, RTL837X_LED_SET_SEL1_REG(led_set->idx),
+ 					     RTL837X_LED_SET_SEL1_MASK(led_set->idx, i),
+-					(led_set->led_cfg_mask[i] >> 16) & 0xf
++					(mask[i] >> 16) & 0xf
+ 				);
+ 		if (ret)
+ 			return ret;
+@@ -192,16 +192,6 @@ static int rtl837x_apply_led_set(struct
+ 	return 0;
+ }
+ 
+-static int rtl837x_apply_port_led_set(struct rtl837x_led *port_led)
+-{
+-	struct realtek_priv *priv = port_led->priv;
+-
+-	return rtl837x_reg_bits_write(priv, RTL837X_PORT_LED_SET_SEL_REG,
+-			    RTL837X_PORT_LED_SET_SEL_MASK(port_led->port_num),
+-			    port_led->led_set->idx
+-			);
+-}
+-
+ static int rtl837x_set_port_led_hw_offload_trigger(struct rtl837x_led *port_led,
+ 						   u32 offload_trigger)
+ {
+@@ -222,32 +212,31 @@ static int rtl837x_set_port_led_hw_offlo
+ 	led_cfg_mask[port_led->led_id] = offload_trigger;
+ 
+ 	led_set = rtl837x_find_led_set(priv, led_cfg_mask);
+-	if (led_set && cur == led_set)
+-		return 0;
+-
+-	if (!led_set && cur && led_set_refread(cur) == 1) {
+-		/* Sole user of the set: update its table in place */
+-		memcpy(cur->led_cfg_mask, led_cfg_mask, sizeof(led_cfg_mask));
+-		return rtl837x_apply_led_set(cur);
+-	}
+-
+ 	if (!led_set) {
+-		led_set = rtl837x_get_free_led_set(priv);
++		led_set = cur && led_set_refread(cur) == 1 ? cur : rtl837x_get_free_led_set(priv);
+ 		if (!led_set)
+ 			return -ENOSPC;
+-		memcpy(led_set->led_cfg_mask, led_cfg_mask, sizeof(led_cfg_mask));
+-		ret = rtl837x_apply_led_set(led_set);
++		ret = rtl837x_apply_led_set(led_set, led_cfg_mask);
+ 		if (ret)
+ 			return ret;
++		memcpy(led_set->led_cfg_mask, led_cfg_mask, sizeof(led_cfg_mask));
+ 	}
+ 
+-	led_set_refinc(led_set);
+-	if (cur)
+-		led_set_refdec(cur);
++	if (led_set != cur) {
++		ret = rtl837x_reg_bits_write(priv, RTL837X_PORT_LED_SET_SEL_REG,
++					     RTL837X_PORT_LED_SET_SEL_MASK(port_led->port_num),
++					     led_set->idx);
++		if (ret)
++			return ret;
+ 
+-	rtl837x_port_bind_led_set(priv, port_led->port_num, led_set);
++		led_set_refinc(led_set);
++		if (cur)
++			led_set_refdec(cur);
++	}
+ 
+-	return rtl837x_apply_port_led_set(port_led);
++	/* A second LED can join a set already selected for its port. */
++	rtl837x_port_bind_led_set(priv, port_led->port_num, led_set);
++	return 0;
+ }
+ 
+ static int rtl837x_parse_netdev(unsigned long rules, u32 *offload_trigger)
+@@ -296,14 +285,13 @@ static int rtl837x_set_led_hw_offload(st
+ 		ret = rtl837x_gpio_led_mode_set(priv, port_led->led_pin, false);
+ 		if (ret)
+ 			return ret;
+-		ret = rtl837x_reg_bits_write(priv, RTL837X_LED_GLB_IO_EN_REG,
+-					     BIT(port_led->led_pin), 1);
+-		if (ret)
+-			return ret;
+ 		ret = rtl837x_reg_bits_write(priv, RTL837X_LED_ACTIVE_LOW_REG,
+ 					     RTL837X_LED_ACTIVE_LOW_MASK(port_led->led_pin),
+-				    !!port_led->active_low
+-				);
++					     port_led->active_low);
++		if (ret)
++			return ret;
++		ret = rtl837x_reg_bits_write(priv, RTL837X_LED_GLB_IO_EN_REG,
++					     BIT(port_led->led_pin), 1);
+ 		if (ret)
+ 			return ret;
+ 	} else {
+@@ -311,8 +299,6 @@ static int rtl837x_set_led_hw_offload(st
+ 		 * Back to GPIO control: drop this port's set reference once no
+ 		 * LED of the port is offloaded anymore, so it can be recycled.
+ 		 */
+-		rtl837x_port_release_led_set(priv, port_led->port_num, port_led);
+-
+ 		ret = rtl837x_gpio_led_mode_set(priv, port_led->led_pin, true);
+ 		if (ret)
+ 			return ret;
+@@ -325,6 +311,7 @@ static int rtl837x_set_led_hw_offload(st
+ 					     BIT(port_led->led_pin), 0);
+ 		if (ret)
+ 			return ret;
++		rtl837x_port_release_led_set(priv, port_led->port_num, port_led);
+ 	}
+ 
+ 	port_led->is_hw_offload = enable;
+@@ -335,17 +322,16 @@ static int rtl837x_led_set_brightness(st
+ 				      enum led_brightness brightness)
+ {
+ 	struct realtek_priv *priv = port_led->priv;
+-	int br_val = port_led->active_low ? 0 : 1;
++	int value = !!brightness ^ port_led->active_low;
+ 	int ret;
+ 
+-	ret = rtl837x_set_led_hw_offload(port_led, false);
++	guard(mutex)(&priv->led_lock);
++	/* Preload the output level before switching the pad to GPIO mode. */
++	ret = rtl837x_gpio_value_set(priv, port_led->led_pin, value);
+ 	if (ret)
+ 		return ret;
+-	if (brightness)
+-		ret = rtl837x_gpio_value_set(priv, port_led->led_pin, br_val);
+-	else
+-		ret = rtl837x_gpio_value_set(priv, port_led->led_pin, !br_val);
+-	return ret;
++
++	return rtl837x_set_led_hw_offload(port_led, false);
+ }
+ 
+ static int rtl837x_led_get_brightness(struct rtl837x_led *port_led,
+@@ -395,6 +381,7 @@ rtl837x_cled_hw_control_set(struct led_c
+ 	if (ret)
+ 		return ret;
+ 
++	guard(mutex)(&priv->led_lock);
+ 	ret = rtl837x_set_port_led_hw_offload_trigger(port_led, offload_trigger);
+ 	if (ret)
+ 		return ret;
+@@ -414,6 +401,7 @@ rtl837x_cled_hw_control_get(struct led_c
+ 	u32 tmp;
+ 	int ret;
+ 
++	guard(mutex)(&priv->led_lock);
+ 	if (!port_led->is_hw_offload || !port_led->led_set)
+ 		return -EINVAL;
+ 
+@@ -440,21 +428,22 @@ rtl837x_cled_hw_control_get(struct led_c
+ 		set_bit(TRIGGER_NETDEV_TX, rules);
+ 	if (offload_trigger & RTL837X_LED_LINK_RX_EN_MASK)
+ 		set_bit(TRIGGER_NETDEV_RX, rules);
+-	if (offload_trigger & RTL837X_LED_LINK_10M_EN_MASK)
+-		set_bit(TRIGGER_NETDEV_LINK_10, rules);
+-	if (offload_trigger & RTL837X_LED_LINK_100M_EN_MASK)
+-		set_bit(TRIGGER_NETDEV_LINK_100, rules);
+-	if (offload_trigger & RTL837X_LED_LINK_1000M_EN_MASK)
+-		set_bit(TRIGGER_NETDEV_LINK_1000, rules);
+-	if (offload_trigger & RTL837X_LED_LINK_2500M_EN_MASK)
+-		set_bit(TRIGGER_NETDEV_LINK_2500, rules);
+-	if (offload_trigger & RTL837X_LED_LINK_5000M_EN_MASK)
+-		set_bit(TRIGGER_NETDEV_LINK_5000, rules);
+-	if (offload_trigger & RTL837X_LED_LINK_10000M_EN_MASK)
+-		set_bit(TRIGGER_NETDEV_LINK_10000, rules);
+-
+-	if ((offload_trigger & RTL837X_LED_LINK_MASK) == RTL837X_LED_LINK_MASK)
++	if ((offload_trigger & RTL837X_LED_LINK_MASK) == RTL837X_LED_LINK_MASK) {
+ 		set_bit(TRIGGER_NETDEV_LINK, rules);
++	} else {
++		if (offload_trigger & RTL837X_LED_LINK_10M_EN_MASK)
++			set_bit(TRIGGER_NETDEV_LINK_10, rules);
++		if (offload_trigger & RTL837X_LED_LINK_100M_EN_MASK)
++			set_bit(TRIGGER_NETDEV_LINK_100, rules);
++		if (offload_trigger & RTL837X_LED_LINK_1000M_EN_MASK)
++			set_bit(TRIGGER_NETDEV_LINK_1000, rules);
++		if (offload_trigger & RTL837X_LED_LINK_2500M_EN_MASK)
++			set_bit(TRIGGER_NETDEV_LINK_2500, rules);
++		if (offload_trigger & RTL837X_LED_LINK_5000M_EN_MASK)
++			set_bit(TRIGGER_NETDEV_LINK_5000, rules);
++		if (offload_trigger & RTL837X_LED_LINK_10000M_EN_MASK)
++			set_bit(TRIGGER_NETDEV_LINK_10000, rules);
++	}
+ 
+ 	if (offload_trigger & RTL837X_LED_LINK_ACT_EN_MASK) {
+ 		set_bit(TRIGGER_NETDEV_TX, rules);
+@@ -498,136 +487,99 @@ static int rtl837x_set_led_mux(struct rt
+ 				      tmp);
+ }
+ 
+-static int rtl837x_parse_port_leds(struct realtek_priv *priv,
+-				   struct fwnode_handle *port, int port_num)
++static int rtl837x_register_led(struct realtek_priv *priv, struct dsa_port *dp,
++				struct fwnode_handle *node, u32 *pads)
+ {
+-	struct led_init_data init_data = {0};
+-	u32 led_id, led_index, led_pin;
+-	enum led_default_state state;
+-	struct rtl837x_led *port_led;
+-	struct fwnode_handle *leds = NULL;
++	struct led_init_data init = {
++		.fwnode = node,
++		.devicename = dp->user->name,
++		.devname_mandatory = true,
++	};
++	struct rtl837x_led *led;
++	u32 id, pin;
+ 	int ret;
+ 
+-	leds = fwnode_get_named_child_node(port, "leds");
+-	if (!leds) {
+-		dev_dbg(priv->dev, "No Leds node specified in device tree for port %d!\n",
+-			port_num);
+-		return 0;
+-	}
+-
+-	fwnode_for_each_child_node_scoped(leds, led) {
+-		if (fwnode_property_read_u32(led, "reg", &led_id))
+-			continue;
+-
+-		if (fwnode_property_read_u32(led, "led-pin", &led_pin)) {
+-			dev_warn(priv->dev, "led-pin for port %d led %d is missing\n",
+-				 port_num, led_id);
+-			continue;
+-		}
+-
+-		if (led_id >= RTL837X_PORT_LED_COUNT) {
+-			dev_warn(priv->dev, "Invalid LED reg %d defined for port %d\n",
+-				 led_id, port_num);
+-			continue;
+-		}
+-
+-		if (led_pin >= RTL837X_LED_PIN_MAX) {
+-			dev_warn(priv->dev, "Invalid LED pin %d for port %d led %d\n",
+-				 led_pin, port_num, led_id);
+-			continue;
+-		}
++	if (fwnode_property_read_u32(node, "reg", &id) ||
++	    id >= RTL837X_PORT_LED_COUNT ||
++	    fwnode_property_read_u32(node, "led-pin", &pin) ||
++	    pin >= RTL837X_LED_PIN_MAX || (*pads & BIT(pin)))
++		return -EINVAL;
+ 
+-		if (port_num >= RTL837X_MAX_PORT_COUNT) {
+-			dev_warn(priv->dev, "Invalid port %d for LED\n", port_num);
+-			continue;
+-		}
++	led = &priv->ports_led[RTL837X_LED_PORT_INDEX(dp->index, id)];
++	if (led->priv)
++		return -EINVAL;
++	led->priv = priv;
++	led->port_num = dp->index;
++	led->led_id = id;
++	led->led_pin = pin;
++	led->active_low = fwnode_property_read_bool(node, "active-low");
++	if (led->active_low && fwnode_property_read_bool(node, "active-high"))
++		return -EINVAL;
+ 
+-		led_index = RTL837X_LED_PORT_INDEX(port_num, led_id);
++	*pads |= BIT(pin);
++	ret = rtl837x_set_led_mux(led);
++	if (ret)
++		return ret;
+ 
+-		port_led = &priv->ports_led[led_index];
+-		port_led->active_low = !!fwnode_property_read_bool(led, "active-low");
+-		port_led->port_num = port_num;
+-		port_led->led_id = led_id;
+-		port_led->led_pin = led_pin;
+-		port_led->priv = priv;
+-		port_led->led_set = NULL;
+-
+-		ret = rtl837x_set_led_mux(port_led);
+-		if (ret) {
+-			dev_warn(priv->dev, "Failed to set LED pin mux for port %d led %d\n",
+-				 port_num, led_id);
+-			continue;
+-		}
++	led->cdev.max_brightness = 1;
++	led->cdev.brightness_set_blocking = rtl837x_brightness_set_blocking;
++	led->cdev.hw_control_is_supported = rtl837x_cled_hw_control_is_supported;
++	led->cdev.hw_control_set = rtl837x_cled_hw_control_set;
++	led->cdev.hw_control_get = rtl837x_cled_hw_control_get;
++	led->cdev.hw_control_get_device = rtl837x_cled_hw_control_get_device;
++	led->cdev.hw_control_trigger = "netdev";
++
++	/* The netdev trigger reads the current hardware policy on activation. */
++	if (fwnode_property_match_string(node, "linux,default-trigger", "netdev") == 0) {
++		unsigned long rules = BIT(TRIGGER_NETDEV_LINK) |
++				      BIT(TRIGGER_NETDEV_RX) | BIT(TRIGGER_NETDEV_TX);
+ 
+-		state = led_init_default_state_get(led);
+-		switch (state) {
+-		case LEDS_DEFSTATE_ON:
+-			port_led->cdev.brightness = 1;
+-			rtl837x_led_set_brightness(port_led, 1);
+-			break;
++		ret = rtl837x_cled_hw_control_set(&led->cdev, rules);
++	} else {
++		switch (led_init_default_state_get(node)) {
+ 		case LEDS_DEFSTATE_KEEP:
+-			rtl837x_led_get_brightness(port_led, &port_led->cdev.brightness);
++			ret = rtl837x_led_get_brightness(led, &led->cdev.brightness);
+ 			break;
++		case LEDS_DEFSTATE_ON:
++			led->cdev.brightness = 1;
++			fallthrough;
+ 		default:
+-			port_led->cdev.brightness = 0;
+-			rtl837x_led_set_brightness(port_led, 0);
+-		}
+-
+-		port_led->cdev.max_brightness = 1;
+-		port_led->cdev.brightness_set_blocking = rtl837x_brightness_set_blocking;
+-		port_led->cdev.hw_control_is_supported = rtl837x_cled_hw_control_is_supported;
+-		port_led->cdev.hw_control_set = rtl837x_cled_hw_control_set;
+-		port_led->cdev.hw_control_get = rtl837x_cled_hw_control_get;
+-		port_led->cdev.hw_control_get_device = rtl837x_cled_hw_control_get_device;
+-		port_led->cdev.hw_control_trigger = "netdev";
+-		init_data.default_label = ":port";
+-		init_data.fwnode = led;
+-		init_data.devname_mandatory = true;
+-		init_data.devicename = kasprintf(GFP_KERNEL, "%s:0%d:0%d",
+-						 priv->bus->id, port_num, led_id
+-						);
+-		if (!init_data.devicename) {
+-			fwnode_handle_put(leds);
+-			return -ENOMEM;
++			ret = rtl837x_led_set_brightness(led, led->cdev.brightness);
+ 		}
+-
+-		ret = devm_led_classdev_register_ext(priv->dev, &port_led->cdev, &init_data);
+-		if (ret)
+-			dev_warn(priv->dev, "Failed to init LED %d for port %d", led_id, port_num);
+-
+-		kfree(init_data.devicename);
+ 	}
++	if (ret)
++		return ret;
+ 
+-	fwnode_handle_put(leds);
+-	return 0;
++	return devm_led_classdev_register_ext(priv->dev, &led->cdev, &init);
+ }
+ 
+ int rtl837x_set_led(struct realtek_priv *priv)
+ {
+-	struct fwnode_handle *ports;
+-	int port_num;
++	struct dsa_port *dp;
++	u32 pads = 0;
+ 	int ret;
+ 
+-	ports = device_get_named_child_node(priv->dev, "ports");
+-	if (!ports)
+-		ports = device_get_named_child_node(priv->dev, "ethernet-ports");
+-
+-	if (!ports) {
+-		dev_info(priv->dev, "No ports node specified in device tree!");
+-		return 0;
+-	}
++	mutex_init(&priv->led_lock);
++	dsa_switch_for_each_user_port(dp, priv->ds) {
++		struct fwnode_handle *leds __free(fwnode_handle) =
++			fwnode_get_named_child_node(of_fwnode_handle(dp->dn), "leds");
+ 
+-	fwnode_for_each_child_node_scoped(ports, port) {
+-		if (fwnode_property_read_u32(port, "reg", &port_num))
++		if (!leds)
+ 			continue;
+-
+-		ret = rtl837x_parse_port_leds(priv, port, port_num);
+-		if (ret) {
+-			fwnode_handle_put(ports);
+-			return ret;
++		if (!dp->user || dp->index >= RTL837X_MAX_PORT_COUNT)
++			return -EINVAL;
++		fwnode_for_each_available_child_node_scoped(leds, node) {
++			ret = rtl837x_register_led(priv, dp, node, &pads);
++			if (ret)
++				return dev_err_probe(priv->dev, ret,
++						     "failed to set up %pfw\n", node);
+ 		}
+ 	}
+ 
+-	fwnode_handle_put(ports);
+-	return 0;
++	/* Leave unconfigured switches and global pad controls untouched. */
++	if (!pads)
++		return 0;
++
++	return regmap_update_bits(priv->map, RTL837X_LED_GLB_IO_EN_REG,
++				  GENMASK(RTL837X_LED_PIN_MAX - 1, 0) & ~pads, 0);
+ }
+--- a/src/rtl837x_mdio.c
++++ b/src/rtl837x_mdio.c
+@@ -277,9 +277,17 @@ static int rtl837x_mdio_probe(struct mdi
+ 	}
+ #endif /* CONFIG_GPIOLIB */
+ 
++	/* LED triggers refer to DSA user netdevs. Release them before DSA. */
++	if (!devres_open_group(dev, priv->ports_led, GFP_KERNEL)) {
++		ret = -ENOMEM;
++		goto err_unregister_switch;
++	}
+ 	ret = rtl837x_set_led(priv);
+-	if (ret)
+-		dev_warn(priv->dev, "Failed to register LEDs: %d\n", ret);
++	devres_close_group(dev, priv->ports_led);
++	if (ret) {
++		devres_release_group(dev, priv->ports_led);
++		goto err_unregister_switch;
++	}
+ 
+ 	ret = rtl837x_debug_proc_init(priv);
+ 	if (ret)
+@@ -300,7 +308,7 @@ static void rtl837x_mdio_remove(struct m
+ 		return;
+ 
+ 	rtl837x_debug_proc_deinit(priv);
+-
++	devres_release_group(priv->dev, priv->ports_led);
+ 
+ 	dsa_unregister_switch(priv->ds);
+ 
+@@ -316,6 +324,7 @@ static void rtl837x_mdio_shutdown(struct
+ 	if (!priv)
+ 		return;
+ 
++	devres_release_group(priv->dev, priv->ports_led);
+ 	dsa_switch_shutdown(priv->ds);
+ 
+ 	dev_set_drvdata(&mdiodev->dev, NULL);

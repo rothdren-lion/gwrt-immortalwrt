@@ -1,0 +1,13 @@
+{
+	"admin/network/usbwan": {
+		"title": "USB 共享网络 (WAN)",
+		"order": 88,
+		"action": {
+			"type": "view",
+			"path": "usbwan/status"
+		},
+		"depends": {
+			"acl": [ "luci-app-usbwan" ]
+		}
+	}
+}
